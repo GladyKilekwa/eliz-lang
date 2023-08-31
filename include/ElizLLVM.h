@@ -1,0 +1,405 @@
+#pragma once
+#ifndef ElizLLVM_h
+#define ElizLLVM_h
+
+#include "ast.h"
+
+namespace eliz
+{
+    std::string wstr_to_str(std::basic_string<wchar_t> ws)
+    {
+        std::string s(ws.begin(), ws.end());
+        return s;
+    }
+    std::string wstr_to_str(std::basic_string<char> ws)
+    {
+        return ws;
+    }
+
+    class Variable;
+    std::map<std::string, Variable*> namedValues;
+    std::map<std::string, Variable*> globalValues; 
+    std::map<std::string, llvm::Type *> typeMap;
+    std::map<llvm::Type*, std::map<std::string, int>> structsFields;
+    std::map<llvm::Type*, std::map<std::string, llvm::Function*>> structsMethods;
+    class ElizLLVM
+    {
+    public:
+        llvm::LLVMContext *ctx;
+        llvm::Module *module;
+        llvm::IRBuilder<> *builder;
+        llvm::Function *currFn = nullptr;
+        llvm::Target *target;
+        std::string fileName;
+        std::string outputFile;
+        std::string targetTriple;
+        llvm::TargetMachine *targetMachine;
+        typedef enum OutputFileType
+        {
+            OBJECT_CODE,
+            ASM_FILE,
+            LLVM_IR,
+            EXECUTABLE_FILE
+        } OutputFileType;
+
+        ElizLLVM(std::string fileName)
+            : fileName(fileName)
+        {
+            moduleInit();
+            setupExternFns();
+        }
+
+        ElizLLVM()
+        {
+            moduleInit();
+            setupExternFns();
+        }
+
+        void produceIR(program *prog, std::string file)
+        {
+            saveModuleToFile(file);
+        }
+
+        int produceOutput(program *prog, std::string outputFilename, OutputFileType outputFileType = OutputFileType::OBJECT_CODE, std::vector<std::string> links = {})
+        {
+            DEBUG << "Start: ELLVM::produceOutput()\n";
+            compile(prog);
+            llvm::verifyModule(*module);
+            
+            std::string stroutll;
+            llvm::raw_string_ostream logll{stroutll};
+            module->print(logll, nullptr);
+            DEBUG << logll.str();
+
+            llvm::CodeGenFileType FileType = llvm::CodeGenFileType::CGFT_Null;
+            std::string Filename = outputFilename;
+            if(Filename.empty()) Filename = wstr_to_str(FS::path(fileName).stem());
+
+            switch (outputFileType)
+            {
+                case eliz::ElizLLVM::OutputFileType::ASM_FILE:
+                    FileType = llvm::CodeGenFileType::CGFT_AssemblyFile;
+                    Filename += ".s";
+                    break;
+                case eliz::ElizLLVM::OutputFileType::OBJECT_CODE:
+                    FileType = llvm::CodeGenFileType::CGFT_ObjectFile;
+                    Filename += ".o";
+                    break;
+                case eliz::ElizLLVM::OutputFileType::LLVM_IR:
+                    Filename += ".ll";
+                    produceIR(prog, Filename);
+                    break;
+                case eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE:
+                    FileType = llvm::CodeGenFileType::CGFT_ObjectFile;
+                    Filename += ".o";
+                    break;
+                default:
+                    std::cerr << "Undefined file output type\n";
+                    break;
+            }
+
+            if (FileType == llvm::CodeGenFileType::CGFT_Null)
+            {
+                outputFile = Filename;
+                DEBUG << "Output file created: '" << Filename << "'\n";
+                return 0;
+            }
+
+            std::error_code EC;
+
+            try {
+                if(FS::path(Filename).has_parent_path())
+                {
+                    if(!FS::is_directory(FS::path(Filename).parent_path()))
+                    {
+                        FS::create_directory(FS::path(Filename).parent_path());
+                    }
+                }
+            } catch(FS::filesystem_error &e)
+            {
+                errLog(e.what(), node_pos({0, 0, "<FILE>"}));
+            }
+
+            llvm::raw_fd_ostream dest(Filename, EC, llvm::sys::fs::OF_None);
+
+            if (EC)
+            {
+                errLog("Could not open file: " + EC.message(), node_pos({0, 0, std::string("<FILE>")}));
+                return (EXIT_FAILURE);
+            }
+
+            llvm::legacy::PassManager pass;
+
+            if (targetMachine->addPassesToEmitFile(pass, dest, nullptr, FileType))
+            {
+                errLog("The target machine can't emit a file of this type", node_pos({0, 0, std::string("<FILE>")}));
+                return (EXIT_FAILURE);
+            }
+
+            pass.run(*module);
+            dest.flush();
+
+            if(!module->getFunction("main")) {
+                eliz::Exception(eliz::COMPILATION_ERROR, 1, "The main function of the program was not found", fileName).log();
+                return 0;
+            }
+
+            if (outputFileType == eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE)
+            {
+                std::string linkStr;
+                std::for_each(
+                    links.begin(),
+                    links.end(),
+                    [&](std::string l){
+                        if(!FS::is_regular_file(l))
+                        {
+                            errLog("Not found library '"+l+"'", node_pos({0, 0, "<FILE>"}));
+                            return;
+                        }
+                        linkStr += " " + l;
+                    }
+                );
+                system(("clang++ -static -o " + wstr_to_str(FS::path(Filename).stem().c_str()) + " " + Filename + " ./import/ESL/lib/ESL.o" + linkStr).c_str());
+                FS::remove(Filename);
+                Filename = wstr_to_str(FS::path(Filename).stem());
+            }
+
+            outputFile = Filename;
+            DEBUG << "Output file created: '" << Filename << "'\n";
+            return 0;
+        }
+
+        llvm::AllocaInst *createEntryBBAlloca(llvm::Function *fn, const std::string &varName, llvm::Type *ty)
+        {
+            llvm::IRBuilder<> TmpB(&fn->getEntryBlock(), fn->getEntryBlock().begin());
+            return TmpB.CreateAlloca(ty, nullptr, varName);
+        }
+
+        llvm::Function *createFn(
+            std::string fnName,
+            llvm::FunctionType *fnType)
+        {
+            llvm::Function *fn = module->getFunction(fnName);
+
+            if (!fn)
+                fn = createFnProto(fnName, fnType);
+
+            if(fnName == "main") fn->setDSOLocal(true);
+
+            createFnBlock(fn);
+            return fn;
+        }
+
+        llvm::Function *createFnProto(
+            std::string fnName,
+            llvm::FunctionType *fnType)
+        {
+            llvm::Function *fn = llvm::Function::Create(
+                fnType,
+                llvm::Function::ExternalLinkage,
+                fnName,
+                *module);
+
+            verifyFunction(*fn);
+            return fn;
+        }
+
+        void createFnBlock(llvm::Function *fn)
+        {
+            llvm::BasicBlock *entry = createBB("entry", fn);
+            builder->SetInsertPoint(entry);
+        }
+
+        llvm::BasicBlock *createBB(std::string name, llvm::Function *fn = nullptr)
+        {
+            return llvm::BasicBlock::Create(*ctx, name, fn);
+        }
+
+        void setupExternFns()
+        {
+            llvm::PointerType *bytePtrTy = builder->getInt8Ty()->getPointerTo();
+            
+            // C printf function
+            module->getOrInsertFunction("printf", llvm::FunctionType::get(
+                                                      builder->getInt32Ty(),
+                                                      bytePtrTy,
+                                                      true));
+            // C scanf function
+            module->getOrInsertFunction("scanf", llvm::FunctionType::get(
+                                                     builder->getInt32Ty(),
+                                                     bytePtrTy,
+                                                     true));
+
+            // C exit function
+            module->getOrInsertFunction("exit", llvm::FunctionType::get(
+                                                    builder->getVoidTy(),
+                                                    builder->getInt32Ty(),
+                                                    false));
+
+            // C malloc function
+            module->getOrInsertFunction("malloc", llvm::FunctionType::get(
+                                                    bytePtrTy,
+                                                    builder->getInt32Ty(),
+                                                    false));
+        }
+
+        llvm::Function *createMethod(llvm::Type *ty, llvm::Function *fn, std::string name)
+        {
+            eliz::structsMethods[ty][name] = fn;
+            return fn;
+        }
+
+        void compile(program *ast)
+        {
+            ast->codegen(CodegenConfig());
+        }
+
+        void errLog(std::string message, node_pos pos)
+        {
+            Exception(COMPILATION_ERROR, 0, message, fileName, pos.line, pos.col).log();
+        }
+
+        void warnLog(std::string message, node_pos pos)
+        {
+            Exception(COMPILATION_ERROR, 1, message, fileName, pos.line, pos.col).log();
+        }
+
+        void notImplErr(std::string feature)
+        {
+            warnLog(feature+" has not been implemented yet", node_pos({0, 0, "<FILE>"}));
+        }
+
+    private:
+        void saveModuleToFile(const std::string &fileName)
+        {
+            std::error_code errorCode;
+            llvm::raw_fd_ostream outLL(fileName, errorCode);
+            outLL << ("; This was an Eliz program (powered by LLVM)\n");
+            module->print(outLL, nullptr);
+        }
+        void moduleInit()
+        {
+            ctx = new llvm::LLVMContext();
+            module = new llvm::Module(fileName, *ctx);
+            builder = new llvm::IRBuilder<>(*ctx);
+
+            typeMap = std::map<std::string, llvm::Type *>({{"void", builder->getVoidTy()},
+                                                           {"i64", builder->getInt64Ty()},
+                                                           {"i32", builder->getInt32Ty()},
+                                                           {"i16", builder->getInt16Ty()},
+                                                           {"i8", builder->getInt8Ty()},
+                                                           {"i1", builder->getInt1Ty()},
+                                                           {"bool", builder->getInt1Ty()},
+                                                           {"float", builder->getFloatTy()},
+                                                           {"double", builder->getDoubleTy()}});
+
+            // Target machine configuration
+            llvm::InitializeAllTargetInfos();
+            llvm::InitializeAllTargets();
+            llvm::InitializeAllTargetMCs();
+            llvm::InitializeAllAsmParsers();
+            llvm::InitializeAllAsmPrinters();
+
+            targetTriple = llvm::sys::getDefaultTargetTriple();
+            module->setTargetTriple(targetTriple);
+            std::string Error;
+            auto Target = llvm::TargetRegistry::lookupTarget(targetTriple, Error);
+
+            // Print an error and exit if we couldn't find the requested target.
+            // This generally occurs if we've forgotten to initialise the
+            // TargetRegistry or we have a bogus target triple.
+            if (!Target)
+            {
+                errLog(Error, node_pos({0, 0, std::string("<FILE>")}));
+                exit(EXIT_FAILURE);
+            }
+
+            auto CPU = "generic";
+            auto Features = "";
+
+            llvm::TargetOptions opt;
+            auto RM = llvm::Reloc::Model();
+            targetMachine =
+                Target->createTargetMachine(targetTriple, CPU, Features, opt, RM);
+
+            module->setDataLayout(targetMachine->createDataLayout());
+            module->setPICLevel(llvm::PICLevel::Level::BigPIC);
+            module->setPIELevel(llvm::PIELevel::Level::Large);
+            module->setFramePointer(llvm::FramePointerKind::All);
+        }
+    };
+
+    ElizLLVM *ELLVM = nullptr;
+    class Variable {
+    private:
+        llvm::Value *pointer;
+        std::string name;
+        bool is_const = false;
+        bool is_global = false;
+    public:
+        Variable(llvm::Value *Pointer, std::string Name, bool IsGlobal = false, llvm::Value *DefaultValue = nullptr, bool IsConst = false)
+            : pointer(Pointer), name(Name), is_const(IsConst), is_global(IsGlobal)
+        {
+            eliz::debug("START: eliz::Variable CTOR");
+            if(DefaultValue != nullptr && Pointer != nullptr) {
+                if(is_global) {
+                    static_cast<llvm::GlobalVariable*>(Pointer)->setInitializer(
+                        static_cast<llvm::Constant*>(DefaultValue) != nullptr ?
+                        static_cast<llvm::Constant*>(DefaultValue) :
+                        llvm::Constant::getNullValue(pointer->getType()->getNonOpaquePointerElementType())
+                    );
+                } else ELLVM->builder->CreateStore(DefaultValue, pointer);
+            }
+            eliz::debug("END: eliz::Variable CTOR");
+        }
+
+        Variable() = default;
+        ~Variable() = default;
+
+        bool isConst()
+        {
+            return this->is_const;
+        }
+
+        std::string getName()
+        {
+            return this->name;
+        }
+
+        llvm::Value *getValue()
+        {
+            return ELLVM->builder->CreateLoad(this->pointer->getType()->getNonOpaquePointerElementType(), this->pointer, "var.load");
+        }
+
+        llvm::Value *getPointer()
+        {
+            return this->pointer;
+        }
+
+        llvm::Type *getType()
+        {
+            return this->pointer->getType()->getNonOpaquePointerElementType();
+        }
+
+        void setName(std::string newName)
+        {
+            this->name = newName;
+        }
+
+        void setValue(llvm::Value *newValue)
+        {
+            if(is_const) {
+                ELLVM->errLog("Cannot change the value of an immutable variable", node_pos({0, 0, "<FILE>"}));
+                return;
+            }
+            ELLVM->builder->CreateStore(newValue, this->pointer);
+        }
+
+        void setPointer(llvm::Value *newPointer)
+        {
+            this->pointer = newPointer;
+        }
+    };
+}
+
+#endif

@@ -1,0 +1,41 @@
+import "ESL/IO";
+import "ESL/Fmt";
+import "ESL/Math";
+
+global const@i32 EXIT_SUCCESS = 0;
+global const@i32 EXIT_FAILURE = 1;
+
+
+struct File {
+    path @*i8,
+    isOpen @bool
+}
+
+funct@File File::new(path @*i8)
+{
+    var @File f = {path, false};
+    return f;
+}
+
+funct@void File::open(&self)
+{
+    (*self).isOpen = true;
+}
+
+funct@void File::log(self)
+{
+    Println("File::log(): ");
+    Println("  Path: {s}", self.path);
+    Println("  Is open: {s}", self.isOpen.toString());
+    Prints("\n");
+}
+
+funct main
+{
+    var@File f = File::new("build.sh");
+    f.log();
+    f.open();
+    f.log();
+
+    return 0;
+}

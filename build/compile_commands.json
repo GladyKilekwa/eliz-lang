@@ -1,0 +1,7 @@
+[
+{
+  "directory": "/mnt/d/Codes/C-C++/eliz-lang/eliz/build",
+  "command": "/usr/bin/clang++  -I/mnt/d/Codes/C-C++/eliz-lang/eliz/include -I/usr/lib/llvm-14/include -std=c++14 -fno-exceptions -D_GNU_SOURCE -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS -L/usr/lib/llvm-14/lib -lLLVM-14 -O3 -std=c++17 -g -w -fexceptions -lstdc++fs -g -std=gnu++17 -o CMakeFiles/eliz.dir/src/main.cpp.o -c /mnt/d/Codes/C-C++/eliz-lang/eliz/src/main.cpp",
+  "file": "/mnt/d/Codes/C-C++/eliz-lang/eliz/src/main.cpp"
+}
+]

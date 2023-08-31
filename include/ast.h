@@ -1,0 +1,617 @@
+#pragma once
+namespace eliz
+{
+    /* Type representation */
+    class EType
+    {
+    public:
+        enum ETypeTag
+        {
+            UNKNOWN_TYPE,
+            BASE_TYPE,
+            POINTER_TO,
+            ARRAY_OF
+        } tag;
+        EType()
+        {
+            tag = UNKNOWN_TYPE;
+        }
+    };
+    class BaseType : public EType
+    {
+    public:
+        std::string id;
+        BaseType(std::string Identifier) : id(Identifier)
+        {
+            tag = BASE_TYPE;
+        }
+        BaseType()
+        {
+            tag = BASE_TYPE;
+        }
+    };
+    class PointerTo : public EType
+    {
+    public:
+        EType *pointed;
+        PointerTo(EType *Pointed) : pointed(Pointed)
+        {
+            tag = POINTER_TO;
+        }
+        PointerTo()
+        {
+            tag = POINTER_TO;
+        }
+    };
+    class ArrayOf : public EType
+    {
+    public:
+        EType *elemType;
+        uint32_t size;
+        ArrayOf(EType *ElementsType, uint32_t ArraySize) : elemType(ElementsType), size(ArraySize)
+        {
+            tag = ARRAY_OF;
+        }
+        ArrayOf()
+        {
+            tag = ARRAY_OF;
+        }
+    };
+
+    class CodegenConfig {
+    public:
+        bool load = true;
+        llvm::BasicBlock *condBB = nullptr;
+        llvm::BasicBlock *endBB  = nullptr;
+
+        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr):
+            load(Load), condBB(CondBB), endBB(EndBB)
+        {}
+
+        CodegenConfig() = default;
+        ~CodegenConfig()
+        {
+            if(condBB) delete condBB;
+            if(endBB)  delete endBB;
+        }
+    };
+
+    /* AST nodes */
+    class stmt
+    {
+    public:
+        enum node_kind
+        {
+            DEFAULT = 0,
+            PROGRAM,
+            // Expressions
+            EXPR,
+            ASSIGN_EXPR,
+            BINARY_EXPR,
+            UNARY_EXPR,
+            IDENTIFIER_EXPR,
+            NUMERIC_LITERAL_EXPR,
+            STRING_LITERAL_EXPR,
+            BOOL_LITERAL_EXPR,
+            CALL_EXPR,
+            MEMBER_EXPR,
+            INIT_LIST_EXPR,
+            SUBSCRIPT_EXPR,
+            SCOPE_RES_EXPR,
+            // Statements
+            VAR_DECL_STMT,
+            FUNC_DEF_STMT,
+            FUNC_PROTO_STMT,
+            IF_STMT,
+            RETURN_STMT,
+            WHILE_STMT,
+            FOR_STMT,
+            SWITCH_STMT,
+            STRUCT_DECL_STMT,
+            ALIAS_STMT,
+            IMPORT_STMT,
+            BLOCK_STMT,
+            CONTINUE_STMT,
+            BREAK_STMT
+        } tag;
+        stmt()
+        {
+            tag = DEFAULT;
+        }
+        virtual ~stmt() {}
+        virtual llvm::Value *codegen(CodegenConfig)
+        {
+            std::cerr << "Uimplemented stmt::codegen()\n";
+            return nullptr;
+        }
+    };
+
+    class program : public stmt
+    {
+    public:
+        std::vector<stmt *> body;
+        program()
+        {
+            tag = PROGRAM;
+        }
+        program(std::vector<stmt *> body)
+            : body(body)
+        {
+            tag = PROGRAM;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class expr : public stmt
+    {
+    public:
+        expr()
+        {
+            tag = EXPR;
+        }
+    };
+
+    class binary_expr : public expr
+    {
+    public:
+        expr *lhs, *rhs;
+        token op;
+        binary_expr(expr *lhs, expr *rhs, token op)
+            : lhs(lhs), rhs(rhs), op(op)
+        {
+            tag = BINARY_EXPR;
+        }
+        binary_expr()
+        {
+            tag = BINARY_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class unary_expr : public expr
+    {
+    public:
+        expr *rhs;
+        token op;
+        unary_expr(expr *rhs, token op)
+            : rhs(rhs), op(op)
+        {
+            tag = UNARY_EXPR;
+        }
+        unary_expr()
+        {
+            tag = UNARY_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class identifier_expr : public expr
+    {
+    public:
+        std::string symbol;
+        identifier_expr(std::string symbol)
+            : symbol(symbol)
+        {
+            tag = IDENTIFIER_EXPR;
+        }
+        identifier_expr()
+        {
+            tag = IDENTIFIER_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class numeric_literal_expr : public expr
+    {
+    public:
+        double value;
+        bool is_fp; // Is floating point
+        numeric_literal_expr(double value, bool is_fp)
+            : value(value), is_fp(is_fp)
+        {
+            tag = NUMERIC_LITERAL_EXPR;
+        }
+        numeric_literal_expr()
+        {
+            tag = NUMERIC_LITERAL_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class string_literal_expr : public expr
+    {
+    public:
+        std::string value;
+        string_literal_expr(std::string value)
+            : value(value)
+        {
+            tag = STRING_LITERAL_EXPR;
+        }
+        string_literal_expr()
+        {
+            tag = STRING_LITERAL_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class bool_literal_expr : public expr
+    {
+    public:
+        bool value;
+        bool_literal_expr(bool value)
+            : value(value)
+        {
+            tag = BOOL_LITERAL_EXPR;
+        }
+        bool_literal_expr()
+        {
+            tag = BOOL_LITERAL_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class var_decl_stmt : public stmt
+    {
+    public:
+        bool is_constant;
+        bool is_global;
+        EType *var_type;
+        std::string identifier;
+        expr *value;
+        
+        var_decl_stmt()
+        {
+            tag = VAR_DECL_STMT;
+        }
+        var_decl_stmt(bool is_constant, bool is_global, EType *var_type, std::string identifier, expr *value)
+            : is_constant(is_constant), is_global(is_global), var_type(var_type), identifier(identifier), value(value)
+        {
+            tag = VAR_DECL_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class func_proto_stmt : public stmt
+    {
+    public:
+        std::vector<bsc::triplet<std::string, EType*, bool>> parameters;
+        expr *symbol;
+        EType *ret_type;
+        bool variadic;
+        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, expr *symbol, EType *ret_type, bool variadic = false)
+            : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic)
+        {
+            tag = FUNC_PROTO_STMT;
+        }
+        func_proto_stmt()
+        {
+            tag = FUNC_PROTO_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class func_def_stmt : public stmt
+    {
+    public:
+        func_proto_stmt *proto;
+        std::vector<stmt*> body;
+        func_def_stmt(func_proto_stmt *proto, std::vector<stmt*> body)
+            : proto(proto), body(body)
+        {
+            tag = FUNC_DEF_STMT;
+        }
+        func_def_stmt()
+        {
+            tag = FUNC_DEF_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class assign_expr : public expr
+    {
+    public:
+        expr *assigne;
+        expr *value;
+        token op;
+        assign_expr()
+        {
+            tag = ASSIGN_EXPR;
+        }
+        assign_expr(expr *assigne, expr *value, token op)
+            : assigne(assigne), value(value), op(op)
+        {
+            tag = ASSIGN_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class call_expr : public expr
+    {
+    public:
+        std::vector<expr *> args;
+        expr *caller;
+        call_expr()
+        {
+            tag = CALL_EXPR;
+        }
+        call_expr(std::vector<expr *> args, expr *caller)
+            : args(args), caller(caller)
+        {
+            tag = CALL_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class member_expr : public expr
+    {
+    public:
+        expr *object;
+        expr *prop;
+        member_expr()
+        {
+            tag = MEMBER_EXPR;
+        }
+        member_expr(expr *object, expr *prop)
+            : object(object), prop(prop)
+        {
+            tag = MEMBER_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class return_stmt : public stmt
+    {
+    public:
+        expr *value;
+        return_stmt(expr *value)
+            : value(value)
+        {
+            tag = RETURN_STMT;
+        }
+        return_stmt()
+        {
+            tag = RETURN_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class if_stmt : public stmt
+    {
+    public:
+        expr *condition;
+        stmt *body;
+        stmt *elseBody;
+        if_stmt(expr *condition, stmt *body, stmt *elseBody = nullptr)
+            : condition(condition), body(body), elseBody(elseBody)
+        {
+            tag = IF_STMT;
+        }
+        if_stmt()
+        {
+            tag = IF_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class struct_decl_stmt : public stmt
+    {
+    public:
+        std::string name;
+        std::vector<std::pair<std::string, EType *>> types;
+        struct_decl_stmt(std::string name, std::vector<std::pair<std::string, EType *>> types)
+            : name(name), types(types)
+        {
+            tag = STRUCT_DECL_STMT;
+        }
+        struct_decl_stmt()
+        {
+            tag = STRUCT_DECL_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class while_stmt : public stmt
+    {
+    public:
+        expr *condition;
+        stmt *body;
+        while_stmt(expr *condition, stmt *body)
+            : condition(condition), body(body)
+        {
+            tag = WHILE_STMT;
+        }
+        while_stmt()
+        {
+            tag = WHILE_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class init_list_expr : public expr
+    {
+    public:
+        std::vector<expr *> values;
+        init_list_expr(std::vector<expr *> values)
+            : values(values)
+        {
+            tag = INIT_LIST_EXPR;
+        }
+        init_list_expr(std::initializer_list<expr *> valuesList)
+        {
+            for (expr *e : valuesList)
+            {
+                values.push_back(e);
+            }
+            tag = INIT_LIST_EXPR;
+        }
+        init_list_expr()
+        {
+            tag = INIT_LIST_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig) {
+            return nullptr;
+        }
+    };
+
+    class subscript_expr : public expr
+    {
+    public:
+        expr *object;
+        expr *index;
+        subscript_expr(expr *object, expr *index)
+            : object(object), index(index)
+        {
+            tag = SUBSCRIPT_EXPR;
+        }
+        subscript_expr()
+        {
+            tag = SUBSCRIPT_EXPR;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class alias_stmt : public stmt
+    {
+    public:
+        std::string identifier;
+        EType *type;
+
+        alias_stmt(std::string identifier, EType *type)
+            : identifier(identifier), type(type)
+        {
+            tag = ALIAS_STMT;
+        }
+        alias_stmt()
+        {
+            tag = ALIAS_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class import_stmt : public stmt
+    {
+    public:
+        std::string path;
+
+        import_stmt(std::string path)
+            : path(path)
+        {
+            tag = IMPORT_STMT;
+        }
+        import_stmt()
+        {
+            tag = IMPORT_STMT;
+        }
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class scope_resolution : public expr
+    {
+    public:
+        expr *lhs;
+        expr *rhs;
+        scope_resolution(expr *lhs, expr *rhs)
+            : rhs(rhs), lhs(lhs)
+        {
+            tag = SCOPE_RES_EXPR;
+        }
+        scope_resolution()
+        {
+            tag = SCOPE_RES_EXPR;
+        }
+    };
+
+    class block_stmt : public stmt
+    {
+    public:
+        std::vector<stmt *> body;
+        block_stmt(std::vector<stmt *> body)
+            : body(body)
+        {
+            tag = BLOCK_STMT;
+        }
+
+        block_stmt()
+        {
+            tag = BLOCK_STMT;
+        }
+
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class continue_stmt : public stmt
+    {
+    public:
+        continue_stmt()
+        {
+            tag = CONTINUE_STMT;
+        }
+
+        llvm::Value *codegen(CodegenConfig) {
+            return nullptr;
+        }
+    };
+
+    class break_stmt : public stmt
+    {
+    public:
+        break_stmt()
+        {
+            tag = BREAK_STMT;
+        }
+
+        llvm::Value *codegen(CodegenConfig) {
+            return nullptr;
+        }
+    };
+
+
+
+    std::string typeToStr(EType *ty)
+    {
+        if (!ty)
+            return "UNDEFINED";
+        switch (ty->tag)
+        {
+        case EType::ETypeTag::BASE_TYPE:
+            return (bsc::getDerivedFromBase<EType, BaseType>(ty))->id;
+        case EType::ETypeTag::POINTER_TO:
+            return std::string("*") + typeToStr(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed);
+        case EType::ETypeTag::ARRAY_OF:
+            return std::string("[") + std::to_string(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size) + "]" + (typeToStr(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType));
+        case EType::ETypeTag::UNKNOWN_TYPE:
+            return "<unknown-type>";
+        default:
+            return "<unknown-type>";
+        }
+    }
+
+    std::string stmtToStr(stmt *s)
+    {
+        switch (s->tag)
+        {
+        case stmt::IDENTIFIER_EXPR:
+            return bsc::getDerivedFromBase<stmt, identifier_expr>(s)->symbol;
+            break;
+        case stmt::MEMBER_EXPR:
+        {
+            std::string res;
+            member_expr *cast = bsc::getDerivedFromBase<stmt, member_expr>(s);
+            res += stmtToStr(cast->object);
+            res += ".";
+            res += stmtToStr(cast->prop);
+            return res;
+        }
+        break;
+        case stmt::SCOPE_RES_EXPR:
+        {
+            scope_resolution *cast = bsc::getDerivedFromBase<stmt, scope_resolution>(s);
+            return stmtToStr(cast->lhs) + "::" + stmtToStr(cast->rhs);
+        }
+        break;
+        default:
+            std::cerr << "AST Node (" << s->tag << ") string not implemented\n";
+            break;
+        }
+    }
+}

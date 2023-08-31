@@ -1,0 +1,393 @@
+#include <iostream>
+#include <string>
+#include <map>
+#include <unordered_map>
+#include <vector>
+#include <array>
+#include <iterator>
+#include <fstream>
+#include <sstream>
+#include <regex>
+#include <optional>
+#include <stdexcept>
+
+#define FILE_NOT_FOUND_MSG "Cannot open file. Inexisting path."
+
+// Copyright (C) 2001-2021 Free Software Foundation, Inc.
+namespace std
+{
+    string to_string(std::basic_string<char> &s__)
+    {
+        return s__;
+    }
+}
+// -------------------------------------------------------
+
+// HYCO-CORP
+// BASIC Library v1.0.0
+// Made by Glady a.k.a "Gkcrafting"
+// Hyco-corp/GK-FOUNDATION 2022
+// July 2022
+// Copyright (C) 2022 Hyco-corp
+
+// BASIC Library makes it easy for tasks that are difficult and tedious.
+namespace bsc
+{
+
+    // Create a triplet of different types
+    template <typename T1, typename T2, typename T3>
+    class triplet
+    {
+    public:
+        triplet(T1 first, T2 second, T3 third)
+            : first(first), second(second), third(third)
+        {}
+
+        triplet() = default;
+
+        bool operator==(const triplet<T1, T2, T3> t)
+        {
+            return (
+                this->first == t.first &&
+                this->second == t.second &&
+                this->third == t.third);
+        }
+
+        T1 first;
+        T2 second;
+        T3 third;
+    };
+
+    // Variant of std::map using bsc::triplet
+    template <typename T1, typename T2, typename T3>
+    class triplet_map : public std::vector<triplet<T1, T2, T3>>
+    {
+    public:
+        triplet_map(std::initializer_list<triplet<T1, T2, T3>> values)
+        {
+            for (triplet<T1, T2, T3> t : values)
+            {
+                triplet_map::push_back(t);
+            }
+        }
+
+        triplet_map() = default;
+
+        // Return the triplet where the first element is equal to i
+        triplet<T1, T2, T3> operator[](const T1 i)
+        {
+            for (auto x{triplet_map::begin()}; x != triplet_map::end(); x++)
+            {
+                if (x->first == i)
+                    return *x;
+            }
+
+            std::cout << "BASIC_ERROR: Could not find triplet using key: " << i << " (returning first element)\n";
+            return *triplet_map::begin();
+        }
+    };
+
+    // Returns the string between "start_i__" index and "last_i__"
+    std::string getSubstr(std::string str__, unsigned int start_i__, unsigned int last_i__)
+    {
+        std::string res;
+
+        for (unsigned int i{start_i__}; i <= last_i__; i++)
+        {
+            res += str__[i];
+        }
+
+        return res;
+    }
+
+    // Split a string and returns *std::vector<std::string>*
+    // "str__" is the string to split
+    std::vector<std::string> split(std::string str__, std::string del__)
+    {
+        std::string::iterator last_del{str__.begin()};
+        std::vector<std::string> res;
+        for (std::string::iterator it_{str__.begin()}; it_ != str__.end(); it_++)
+        {
+            if (std::string(it_, it_ + del__.size()) == del__)
+            {
+                res.push_back(std::string(last_del, it_));
+                last_del = it_ + 1;
+            }
+        }
+
+        res.push_back(std::string(last_del, str__.end()));
+        return res;
+    }
+
+    // Returns an array of groups of two integers
+    std::vector<std::vector<int>> findEnterclosed(std::string str__, char ch1, char ch2)
+    {
+        std::vector<std::vector<int>> res;
+        std::vector<int> __temp__;
+
+        for (long int i{0}; i < str__.size(); i++)
+        {
+            if (str__[i] == ch1 && __temp__.size() == 0)
+            {
+                __temp__.push_back(i);
+            }
+            else if (str__[i] == ch2 && __temp__.size() == 1)
+            {
+                __temp__.push_back(i);
+                res.push_back(__temp__);
+                __temp__.clear();
+            }
+        }
+
+        return res;
+    }
+
+    std::vector<std::vector<int>> findEnterclosed(std::string str__, char ch)
+    {
+        std::vector<std::vector<int>> res;
+        std::vector<int> __temp__;
+
+        for (long int i{0}; i < str__.size(); i++)
+        {
+            if (str__[i] == ch && __temp__.size() == 0)
+            {
+                __temp__.push_back(i);
+            }
+            else if (str__[i] == ch && __temp__.size() == 1)
+            {
+                __temp__.push_back(i);
+                res.push_back(__temp__);
+                __temp__.clear();
+            }
+        }
+
+        return res;
+    }
+
+    // Remove the substring between "i1" and "i2"
+    void removeSubstr(std::string &str__, int i1, int i2)
+    {
+        std::string res{str__};
+        std::string::iterator it{res.begin()};
+
+        for (int i_{i1}; i_ < i2; i_++)
+        {
+            *(it + i_) = char(-1);
+        }
+
+        str__ = res;
+    }
+
+    // Read the content of "path_"
+    // and returns a "std::string"
+    std::optional<std::string> readF(std::string path_)
+    {
+        std::stringstream res;
+        std::fstream f;
+        f.open(path_);
+        if (f.fail())
+            return std::nullopt;
+
+        res << f.rdbuf();
+        f.close();
+        return res.str();
+    }
+
+    enum WriteFileMode
+    {
+        OVERRIDE,
+        APPEND
+    };
+
+    // Write "content" to "path_"
+    // Create a new file if "path_" does not exist
+    // Returns 0 if no errors happened, otherwise returns 1
+    int writeF(std::string path_, std::string content, WriteFileMode mode)
+    {
+        std::ofstream out_file;
+        try
+        {
+            switch(mode)
+            {
+                case OVERRIDE:
+                    out_file.open(path_);
+                case APPEND:
+                    out_file.open(path_, std::ios_base::app);
+            }
+            
+            out_file << content;
+
+            if (out_file.fail())
+                return 1;
+
+            out_file.exceptions(out_file.exceptions() | std::ios::failbit | std::ifstream::badbit);
+        }
+        catch (std::exception &e)
+        {
+            return 1;
+        }
+        out_file.close();
+        return 0;
+    }
+
+    // Find all substrings that match with the regex
+    // Returns a "std::vector" of "std::array"
+    // of the each string start and last index
+    std::vector<std::array<long long, 2>> findStrPos(std::string str__, std::regex regexp)
+    {
+        std::string s{str__};
+        std::vector<std::array<long long, 2>> res;
+        std::array<long long, 2> __temp__;
+
+        for (std::sregex_iterator it{std::sregex_iterator(s.begin(), s.end(), regexp)};
+             it != std::sregex_iterator(); it++)
+        {
+            std::smatch match;
+            match = *it;
+
+            for (unsigned int i{0}; i < match.size(); i++)
+            {
+                __temp__ = {match.position(i), match.length(i) - 1};
+                res.push_back(__temp__);
+                __temp__ = {0, 0};
+            }
+        }
+
+        return res;
+    }
+
+    // Check if the pointer "T" is an instance of "base"
+    template <typename base, typename T>
+    inline bool instanceOf(const T *)
+    {
+        return std::is_base_of<base, T>::value;
+    }
+
+    // Get members of "derived" class from "base" class pointer
+    // Returns a pointer of type "derived"
+    template <typename base, typename derived>
+    derived *getDerivedFromBase(base *baseptr)
+    {
+        return static_cast<derived *>(baseptr);
+    }
+
+    // // Prints to the standard output "content__"
+    // // Returns 0 if no errors happened, otherwise returns 1
+    // template <typename T>
+    // int printLn(T content__)
+    // {
+    //     try
+    //     {
+    //         char *buff;
+    //         buff = (char *)std::to_string(content__).c_str();
+    //         size_t str_len{strlen(buff)};
+    //         unsigned int *written{(unsigned int *)malloc(sizeof(unsigned int *))};
+
+    //         HANDLE std_out{GetStdHandle(-11)};
+
+    //         WriteConsoleA(
+    //             std_out,
+    //             buff,
+    //             str_len,
+    //             written,
+    //             NULL);
+    //     }
+    //     catch (std::bad_alloc &e)
+    //     {
+    //         return 1;
+    //     }
+
+    //     return 0;
+    // }
+
+    template <typename T>
+    bool isXinA(T x, T a[], int n)
+    {
+        int i;
+
+        while(i < n && a[i] != x) i++;
+        return i == n ? false : true;
+    }
+
+    template <typename T>
+    bool isXinA(std::vector<T> a, T x)
+    {
+        int i;
+
+        while (i < a.size() && a[i] != x)
+            i++;
+        return i == a.size() ? false : true;
+    }
+
+    template <typename T>
+    std::vector<T> mergeArray(std::initializer_list<std::vector<T> *> vecs)
+    {
+        size_t size{0};
+        for (auto v : vecs)
+            size += v->size();
+
+        std::vector<T> *res;
+        res->reserve(size);
+        for (auto v : vecs)
+            res->insert(res->end(), v->begin(), v->end());
+
+        return *res;
+    }
+
+    std::string toUpper(std::string s)
+    {
+        std::string res;
+        for(char c : s)
+        {
+            res.push_back(toupper(c));
+        }
+        return res;
+    }
+
+    std::string toLower(std::string s)
+    {
+        std::string res;
+        for (char c : s)
+        {
+            res.push_back(tolower(c));
+        }
+        return res;
+    }
+
+    // Verify if "c" is a white space/blank character
+    inline bool isBlankChar(char c)
+    {
+        return (isspace(c) || c == char(-1) || c == char(32) || c == char(10) || c == char(13) || c == char(0) || c == ' ');
+    }
+
+    // Verify if "first" and "second" are the same
+    inline bool strComp(std::string first, std::string second)
+    {
+        return first == second;
+    }
+
+    std::string replaceSubstr(std::string &str, std::string s1, std::string s2)
+    {
+        for(size_t pos = 0;; pos += s2.length())
+        {
+            pos = str.find(s1, pos);
+            if(pos == std::string::npos) break;
+            str.erase(pos, s1.length());
+            str.insert(pos, s2);
+        }
+
+        return str;
+    }
+
+    std::map<std::string, std::string> parseConfig(std::string str)
+    {
+        std::vector<std::string> lines = bsc::split(str, "\n");
+        std::map<std::string, std::string> res;
+        for(std::string ln : lines)
+        {
+            std::vector<std::string> key_val = bsc::split(ln, "=");
+            res[key_val[0]] = key_val[1];
+        }
+        return res;
+    }
+}

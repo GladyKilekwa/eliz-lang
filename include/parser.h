@@ -1,0 +1,738 @@
+#pragma once
+namespace eliz
+{
+    program *ast = new program;
+
+    class Parser
+    {
+    public:
+        Parser() = default;
+        Parser(token_list TokenList, std::string Filename)
+            : tok_list(TokenList), file(Filename)
+        {
+            curtok_ptr = tok_list.begin();
+            curtok = *curtok_ptr;
+        }
+
+        eliz::token advance()
+        {
+            curtok_ptr++;
+            curtok = *curtok_ptr;
+            return *(curtok_ptr - 1);
+        }
+
+        size_t get_pos()
+        {
+            return std::distance(tok_list.begin(), curtok_ptr) + 1;
+        }
+
+        bool is_eof()
+        {
+            return curtok.type_ == EOFILE;
+        }
+
+        program *produce_ast()
+        {
+            eliz::debug("program *produce_ast()");
+            program *prog = new program;
+            stmt *statement = nullptr;
+            while (!is_eof())
+            {
+                eliz::debug("inside the produce_ast() loop");
+                statement = parse_stmt();
+                if (statement != nullptr)
+                    prog->body.push_back(statement);
+            }
+            eliz::debug("after program *produce_ast()");
+            return prog;
+        }
+
+        void clear_flags()
+        {
+            GlobalFlag = false;
+            VariadicFnFlag = false;
+        }
+
+        stmt *parse_stmt()
+        {
+            eliz::debug("BEGINNING END OF parse_stmt()");
+
+            stmt *res;
+
+            if (curtok.name == "GLOBAL")
+            {
+                GlobalFlag = true;
+                eat(KEYWORD);
+            }
+            else if(curtok.name == "VARIADIC")
+            {
+                VariadicFnFlag = true;
+                eat(KEYWORD);
+            }
+
+            if (curtok.name == "VAR" || curtok.name == "CONST")
+                res = parse_var_decl();
+
+            else if (curtok.name == "FUNCT")
+                res = parse_func_def();
+
+            else if (curtok.name == "RETURN")
+                res = parse_return_stmt();
+
+            else if (curtok.name == "IF")
+                res = parse_if_stmt();
+
+            else if (curtok.name == "STRUCT")
+                res = parse_struct_decl();
+
+            else if (curtok.name == "WHILE")
+                res = parse_while_stmt();
+
+            else if (curtok.name == "ALIAS")
+                res = parse_alias_stmt();
+
+            else if (curtok.name == "IMPORT")
+                res = parse_import_stmt();
+            
+            else if (curtok.value == "{")
+                res = parse_block_stmt();
+
+            else
+                res = parse_expr();
+
+            if (res->tag != stmt::FUNC_DEF_STMT && res->tag != stmt::IF_STMT && res->tag != stmt::STRUCT_DECL_STMT && res->tag != stmt::WHILE_STMT && res->tag != stmt::BLOCK_STMT)
+                eat(TOKENS[eliz::END_OF_EXPR].second, std::string("Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + (curtok_ptr-1)->value) + "'");
+
+            eliz::debug("END OF parse_stmt()");
+            clear_flags();
+            return res;
+        }
+
+        std::vector<stmt*> parse_block()
+        {
+            std::vector<stmt*> res;
+            if(curtok.name == "L_CBRA")
+            {
+                eat(SYMBOL);
+                while(curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
+                {
+                    res.push_back(parse_stmt());
+                }
+                eat("}", "Expected a '}' after the block");
+            } else if (curtok.name == "COLON")
+            {
+                eat(SYMBOL);
+                res.push_back(parse_stmt());
+            }
+            return res;
+        }
+
+        stmt *parse_block_stmt()
+        {
+            return new block_stmt(parse_block());
+        }
+
+        stmt *parse_import_stmt()
+        {
+            eat(KEYWORD);
+            return new import_stmt(eat(STRING).value);
+        }
+
+        stmt *parse_alias_stmt()
+        {
+            eat(KEYWORD);
+            std::string id = eat(IDENTIFIER).value;
+            EType *ty = parse_type();
+            return new alias_stmt(id, ty);
+        }
+
+        stmt *parse_while_stmt()
+        {
+            eat(KEYWORD);
+            expr *condition = parse_expr();
+            stmt *body = parse_stmt();
+
+            return new while_stmt(condition, body);
+        }
+
+        stmt *parse_struct_decl()
+        {
+            eat(KEYWORD);
+            struct_decl_stmt *res = new struct_decl_stmt;
+            res->name = eat(IDENTIFIER).value;
+            std::pair<std::string, EType*> currTy;
+            eat("{", "Expected '{' before structure declaration");
+            while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
+            {
+                currTy.first = eat(IDENTIFIER).value;
+                eat("@", "Need a type for the structure member");
+                currTy.second = parse_type();
+                res->types.push_back(currTy);
+                while(curtok.value == ",")
+                {
+                    eat(SYMBOL);
+                    currTy.first = eat(IDENTIFIER).value;
+                    eat("@", "Need a type for the structure member");
+                    currTy.second = parse_type();
+                    res->types.push_back(currTy);
+                }
+            }
+            eat("}", "Expected '}' after structure declaration");
+            return res;
+        }
+
+        stmt *parse_if_stmt()
+        {
+            eat(KEYWORD);
+            expr *condition = parse_expr();
+            stmt *body = parse_stmt();
+            stmt *elseBody = nullptr;
+
+            if(curtok.name == "ELSE")
+            {
+                eat(KEYWORD);
+                elseBody = parse_stmt();
+            }
+
+            return new if_stmt(condition, body, elseBody);
+        }
+
+        stmt *parse_return_stmt()
+        {
+            eat(KEYWORD);
+            if (curtok.name != END_OF_EXPR)
+                return new return_stmt(parse_expr());
+
+            return new return_stmt(nullptr);
+        }
+
+        stmt *parse_func_proto()
+        {
+            eat(KEYWORD);
+            EType *ret_type;
+            bool variadic = VariadicFnFlag;
+            clear_flags();
+            if (curtok.name == "TYPE_SPEC")
+            {
+                eat(SYMBOL);
+                ret_type = parse_type();
+            }
+            else
+                ret_type = new EType;
+
+            expr *name = parse_scope_res();
+
+            std::vector<expr*> args;
+            std::vector<bsc::triplet<std::string, EType*, bool>> params;
+
+            if (curtok.name == "L_PAR")
+            {
+                eat("(", "Expected a '('");
+                
+                if(curtok.name != "R_PAR")
+                {
+                    do {
+                        bool is_ref = false;
+                        if(curtok.name == "AMPSAND")
+                        {
+                            is_ref = true;
+                            eat(SYMBOL);
+                        }
+                        std::string param_name = eat(IDENTIFIER).value;
+                        EType *param_ty = nullptr;
+                        if(curtok.name == "TYPE_SPEC")
+                        {
+                            eat(SYMBOL);
+                            param_ty = parse_type();
+                        }
+                        params.push_back(bsc::triplet<std::string, EType*, bool>(param_name, param_ty, is_ref));
+                        if (curtok.name != "COMMA")
+                            break;
+
+                    } while (eat(SYMBOL).name == "COMMA");
+                }
+                eat(")", "Expected a ')'");
+            }
+            DEBUG << "FUNC ARGS SIZE: " << args.size() << std::endl;
+
+            return new func_proto_stmt(params, name, ret_type, variadic);
+        }
+
+        stmt *parse_func_def()
+        {
+            func_proto_stmt *proto = bsc::getDerivedFromBase<stmt, func_proto_stmt>(parse_func_proto());
+            std::vector<stmt *> body;
+
+            if(curtok.value == ";")
+            {
+                return proto;
+            }
+            else {
+                body = parse_block();
+            }
+
+            func_def_stmt *fn = new func_def_stmt(proto, body);
+
+            return fn;
+        }
+
+        stmt *parse_var_decl()
+        {
+            const bool is_constant = eat(KEYWORD).name == "CONST";
+            EType *var_type = nullptr;
+            if (curtok.name == "TYPE_SPEC")
+            {
+                eat(SYMBOL);
+                var_type = parse_type();
+            }
+            std::string identifier = eat(IDENTIFIER).value;
+            if (curtok.name == eliz::END_OF_EXPR)
+            {
+                if (is_constant)
+                    throw_syntax_err("Expected a value for the constant variable");
+
+                return new var_decl_stmt(is_constant, GlobalFlag, var_type, identifier, nullptr);
+            }
+            eat(TOKENS["EQ"].second, "Expected '=' after the identifier in variable declaration");
+            var_decl_stmt *decl = new var_decl_stmt(
+                is_constant, GlobalFlag, var_type, identifier, parse_expr());
+            return decl;
+        }
+
+        expr *parse_expr()
+        {
+            return parse_assign_expr();
+        }
+
+        expr *parse_assign_expr()
+        {
+            expr *left = parse_logicalOR_expr();
+
+            if (
+                curtok.name == "EQ" ||
+                curtok.name == "PL_EQ" ||
+                curtok.name == "MI_EQ" ||
+                curtok.name == "TI_EQ" ||
+                curtok.name == "DI_EQ")
+            {
+                token op = eat(OPERATOR);
+                expr *value = parse_assign_expr();
+                // eat(eliz::END_OF_EXPR, "Expected a '" + TOKENS[eliz::END_OF_EXPR].second + "' after variable declaration");
+                return new assign_expr(
+                    left, value, op);
+            }
+
+            // if (curtok.name == eliz::END_OF_EXPR)
+            //     eat(SYMBOL);
+
+            return left;
+        }
+
+        expr *parse_logicalOR_expr()
+        {
+            expr *left = parse_logicalAND_expr();
+
+            while (curtok.value == "||")
+            {
+                token op = advance();
+                expr *right = parse_logicalAND_expr();
+                left = new binary_expr(
+                    left, right, op);
+            }
+
+            return left;
+        }
+
+        expr *parse_logicalAND_expr()
+        {
+            expr *left = parse_equality_expr();
+
+            while (curtok.value == "&&")
+            {
+                token op = advance();
+                expr *right = parse_equality_expr();
+                left = new binary_expr(
+                    left, right, op);
+            }
+
+            return left;
+        }
+
+        expr *parse_equality_expr()
+        {
+            expr *left = parse_comparison_expr();
+
+            while (curtok.value == "==" || curtok.value == "!=")
+            {
+                token op = advance();
+                expr *right = parse_comparison_expr();
+                left = new binary_expr(
+                    left, right, op);
+            }
+
+            return left;
+        }
+
+        expr *parse_comparison_expr()
+        {
+            expr *left = parse_additive_expr();
+
+            while (curtok.value == ">=" ||
+                   curtok.value == "<=" ||
+                   curtok.value == ">" ||
+                   curtok.value == "<")
+            {
+                token op = advance();
+                expr *right = parse_additive_expr();
+                left = new binary_expr(
+                    left, right, op);
+            }
+
+            return left;
+        }
+
+        std::string encode_str(std::string s)
+        {
+            std::string res;
+            for(std::string::const_iterator it = s.begin(); it != s.end();)
+            {
+                char c = *(it++);
+                if(c == '\\' && it != s.end())
+                {
+                    switch(*it++)
+                    {
+                        case '"': /* Backslash */
+                            c = '"';
+                            break;
+                        case 'n': /* Line feed/New line */
+                            c = '\n';
+                            break;
+                        case 't': /* Horizontal tab */
+                            c = '\t';
+                            break;
+                        case 'a': /* Audible bell */
+                            c = '\a';
+                            break;
+                        case 'b': /* Backspace */
+                            c = '\b';
+                            break;
+                        case 'f': /* Form feed/New page */
+                            c = '\f';
+                            break;
+                        case 'r': /* Carriage return */
+                            c = '\r';
+                            break;
+                        case 'v': /* Vertical tab */
+                            c = '\v';
+                            break;
+
+                        default:
+                            throw_warn(std::string("Unknown escape sequence: `")+c+(*it)+"`");
+                            continue;
+                    }
+                }
+                res += c;
+            }
+
+            return res;
+        }
+
+        expr *parse_primary_expr()
+        {
+            token tk = curtok.type_;
+            if (tk == IDENTIFIER)
+            {
+                return new identifier_expr(eat(IDENTIFIER).value);
+            }
+            else if (tk == CONSTANT)
+            {
+                std::string num = eat(CONSTANT).value;
+                if(std::count(num.begin(), num.end(), '.') >= 1)
+                    return new numeric_literal_expr(std::stod(num), true);
+                return new numeric_literal_expr((double)(std::stoi(num)), false);
+            }
+            else if (tk == STRING)
+            {
+                return new string_literal_expr(encode_str(eat(STRING).value));
+            }
+            else if (tk == KEYWORD && (curtok.name == "TRUE" || curtok.name == "FALSE"))
+            {
+                return new bool_literal_expr(eat(KEYWORD).name == "TRUE");
+            }
+            else if (tk == SYMBOL && curtok.name == "L_PAR")
+            {
+                eat(SYMBOL);
+                expr *val = parse_expr();
+                eat(")", "Unexpected token found inside parentheses");
+                return val;
+            }
+            else if (tk == SYMBOL && curtok.name == "L_CBRA")
+            {
+                eat(SYMBOL);
+                init_list_expr *res = new init_list_expr();
+                while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
+                {
+                    res->values.push_back(parse_expr());
+                    while(curtok.name == "COMMA")
+                    {
+                        eat(SYMBOL);
+                        res->values.push_back(parse_expr());
+                    }
+                }
+                eat("}", "Expected a '}' after the initializer list");
+                return res;
+            }
+            else
+            {
+                throw_syntax_err("Unexpected token '" + curtok.value + "'");
+            }
+        }
+
+        expr *parse_unary_expr()
+        {
+            if (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*")
+            {
+                token op = advance();
+                expr *right = parse_unary_expr();
+                return new unary_expr(right, op);
+                // throw_syntax_err("Expected a '-' or '!' for unary expression");
+            }
+            return parse_subscript_expr();
+        }
+
+        expr *parse_power_expr()
+        {
+            expr *left = parse_unary_expr();
+
+            while (curtok.value == "^")
+            {
+                token op = advance();
+                expr *right = parse_unary_expr();
+                left = new binary_expr(
+                    left, right, op);
+            }
+
+            return left;
+        }
+
+        expr *parse_multiplicative_expr()
+        {
+            expr *left = parse_power_expr();
+
+            while (curtok.value == "*" || curtok.value == "/" || curtok.value == "%")
+            {
+                token op = advance();
+                expr *right = parse_power_expr();
+                left = new binary_expr(
+                    left, right, op);
+            }
+
+            return left;
+        }
+
+        expr *parse_call_member_expr()
+        {
+            expr *member = parse_member_expr();
+
+            if (curtok.value == "(")
+            {
+                return parse_call_expr(member);
+            }
+
+            return member;
+        }
+
+        expr *parse_call_expr(expr *caller)
+        {
+            expr *call_exp = new call_expr(
+                parse_args(), caller);
+
+            if (curtok.value == "(")
+            {
+                call_exp = parse_call_expr(call_exp);
+            }
+
+            return call_exp;
+        }
+
+        std::vector<expr *> parse_args()
+        {
+            eat("(", "Expected a '('");
+            std::vector<expr *> empty_arr;
+            // empty_arr.push_back(new expr());
+            std::vector<expr *> args = curtok.value == ")"
+                                           ? empty_arr
+                                           : parse_args_list();
+            eat(")", "Expected a ')'");
+            return args;
+        }
+
+        std::vector<expr *> parse_args_list()
+        {
+            std::vector<expr *> args;
+            args.push_back(parse_assign_expr());
+
+            while (curtok.value == ",")
+            {
+                eat(SYMBOL);
+                args.push_back(parse_assign_expr());
+            }
+
+            return args;
+        }
+
+        expr *parse_scope_res()
+        {
+            expr *left = parse_primary_expr();
+
+            while(curtok.name == "SCOPE")
+            {
+                eat(OPERATOR);
+                left = new scope_resolution(left, parse_primary_expr());
+            }
+
+            return left;
+        }
+
+        expr *parse_member_expr()
+        {
+            expr *object = parse_scope_res();
+
+            while (curtok.name == "DOT")
+            {
+                eat(SYMBOL);
+                expr *prop;
+
+                prop = parse_scope_res();
+                if (prop->tag != stmt::IDENTIFIER_EXPR)
+                {
+                    throw_syntax_err("Missing member to access");
+                }
+
+                object = new member_expr(
+                    object,
+                    prop);
+            }
+
+            return object;
+        }
+
+        expr *parse_subscript_expr()
+        {
+            expr *left = parse_call_member_expr();
+            if (curtok.name == "L_SBRA")
+            {
+                eat(SYMBOL);
+                expr *idx = parse_expr();
+                eat("]", "Expected a ']' after subscript expression");
+                left = new subscript_expr(left, idx);
+            }
+            return left;
+        }
+
+        expr *parse_additive_expr()
+        {
+            expr *left = parse_multiplicative_expr();
+
+            while (curtok.value == "+" || curtok.value == "-")
+            {
+                token op = advance();
+                expr *right = parse_multiplicative_expr();
+                left = new binary_expr(
+                    left, right, op);
+            }
+
+            return left;
+        }
+
+        EType *parse_type()
+        {
+            if (curtok.name == "L_SBRA")
+            {
+                eat(SYMBOL);
+                uint32_t arrSize = 0;
+                EType *elType = nullptr;
+                if(curtok.type_ == CONSTANT)
+                {
+                    arrSize = std::stoi(eat(CONSTANT).value);
+                }
+                eat("]", "Expected a ']' or a size for the array type");
+                elType = parse_type();
+                if(!elType) throw_syntax_err("Expected a type for the array");
+                return new ArrayOf(elType, arrSize);
+            }
+            else if (curtok.name == "MUL")
+            {
+                eat(OPERATOR);
+                EType *pointedTo = parse_type();
+                return new PointerTo(pointedTo);
+            }
+            else if (curtok.type_ == IDENTIFIER)
+            {
+                return new BaseType(eat(IDENTIFIER).value);
+            }
+            else
+            {
+                throw_syntax_err("Unexpected token '"+curtok.value+"' while expecting a type");
+            }
+        }
+
+        void throw_syntax_err(std::string m)
+        {
+            eliz::Exception(SYNTAX_EXCEPTION, 0, m, file, curtok.pos.line, curtok.pos.col).log();
+            exit(EXIT_FAILURE);
+        }
+
+        void throw_warn(std::string m)
+        {
+            eliz::Exception(SYNTAX_EXCEPTION, 1, m, file, curtok.pos.line, curtok.pos.col).log();
+        }
+
+        token eat(token_types Type)
+        {
+            eliz::debug("INSIDE THE eat() function: token_types Type");
+            if (curtok.type_ == EOFILE)
+            {
+                eliz::debug("INSIDE THE first `if` of eat() function: token_types Type");
+
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Expected a '" + eliz::TOKEN_TYPE_TO_STRING[Type] + "' before the end of file"), file, curtok.pos.line, curtok.pos.col).log();
+                exit(EXIT_FAILURE);
+            }
+
+            if (curtok.type_ == Type)
+            {
+                return advance();
+            }
+            else
+            {
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Unexpected token '" + curtok.value + "' (" + eliz::TOKEN_TYPE_TO_STRING[curtok.type_] + ") while expecting a '" + eliz::TOKEN_TYPE_TO_STRING[Type]) + "'", file, curtok.pos.line, curtok.pos.col).log();
+                exit(EXIT_FAILURE);
+            }
+            eliz::debug("END OF THE eat() function: token_types Type");
+        }
+        token eat(std::string Value, std::string Message)
+        {
+            eliz::debug("INSIDE THE eat() function: std::string Value, std::string Message");
+
+            if (curtok.value == Value && curtok.type_ != EOFILE)
+                return advance();
+
+            else 
+            {
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.col).log();
+                exit(EXIT_FAILURE);
+            }
+            eliz::debug("END OF THE eat() function: std::string Value, std::string Message");
+        }
+
+    private:
+        token_list tok_list;
+        std::string file;
+        token_list::iterator curtok_ptr{tok_list.begin()};
+        eliz::token curtok{*curtok_ptr};
+        
+        /* Flags */
+        bool GlobalFlag {false};
+        bool VariadicFnFlag {false};
+    };
+}

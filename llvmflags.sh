@@ -1,0 +1,1 @@
+llvm-config --libdir --cmakedir --cppflags --cflags --cxxflags --ldflags --system-libs --link-static --libs core native orcjit

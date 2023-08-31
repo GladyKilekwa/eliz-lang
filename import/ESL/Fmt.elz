@@ -1,0 +1,11 @@
+// This file is part of the Eliz programming language
+//             HYCO-CORP 2023
+
+// A method of the boolean type that returns its string representation
+// e.g: true.toString();
+
+funct@*i8 bool::toString(self)
+{
+    if self return "true";
+    return "false";
+}

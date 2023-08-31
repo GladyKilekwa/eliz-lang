@@ -1,0 +1,24 @@
+// This file is part of the Eliz programming language
+//             HYCO-CORP 2023
+
+global var@double PI  = 3.1415926535897932385;     // Archimedes' constant (π)
+global var@double E   = 2.7182818284590452354;     // Euler's number (e)
+global var@double TAU = 6.2831853071795864769;     // Circle constant (τ)
+
+funct@double sin(_X@double);
+funct@double cos(_X@double);
+funct@double tan(_X@double);
+funct@double sinh(_X@double);
+funct@double cosh(_X@double);
+funct@double tanh(_X@double);
+funct@double asin(_X@double);
+funct@double acos(_X@double);
+funct@double atan(_X@double);
+funct@double atan2(_Y@double, _X@double);
+funct@double exp(_X@double);
+funct@double log(_X@double);
+funct@double log10(_X@double);
+funct@double pow(_X@double, _Y@double);
+funct@double sqrt(_X@double);
+funct@double ceil(_X@double);
+funct@double floor(_X@double);
