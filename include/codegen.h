@@ -4,7 +4,7 @@ namespace eliz
 {
     const uint32_t DEFAULT_ARRAY_SIZE = 1024;
     llvm::Value *lastGEP = nullptr;
-        std::map<std::string, std::string> OVERLOADED_OP{
+    std::map<std::string, std::string> OVERLOADED_OP{
         {"PLUS", "__add__"},
         {"MINUS", "__sub__"},
         {"MUL", "__mul__"},
@@ -80,7 +80,16 @@ namespace eliz
         case EType::ETypeTag::POINTER_TO:
             return getTyFromEType(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed)->getPointerTo();
         case EType::ETypeTag::ARRAY_OF:
-            return llvm::ArrayType::get(getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType), (bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size >= 1 ? bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size : DEFAULT_ARRAY_SIZE));
+            if(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size >= 1)
+                return llvm::ArrayType::get(
+                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType), bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size
+                );
+            else
+            {
+                return (
+                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType)->getPointerTo()
+                );
+            }
         case EType::ETypeTag::UNKNOWN_TYPE:
             return ELLVM->builder->getInt32Ty();
         default:
@@ -699,6 +708,9 @@ namespace eliz
             }
         }
 
+        if(varTy->isPointerTy() && !v)
+            ELLVM->warnLog("Pointers must always be allocated or initialized, otherwise segmentation faults may occur", node_pos({0, 0, "<FILE>"}));
+
         namedValues[identifier] = new Variable(alloca, identifier, false, v, is_constant);
         return alloca;
     }
@@ -852,9 +864,13 @@ namespace eliz
         llvm::Value *obj = object->codegen(CodegenConfig(false));
         llvm::Value *memberPtr = nullptr;
 
+        // i8** (The variable pointer / obj)
+        // i8*  (The pointer itself)
+        // i8 <- Load this
         if (obj->getType()->getNonOpaquePointerElementType()->isPointerTy())
         {
-            memberPtr = ELLVM->builder->CreateGEP(obj->getType()->getNonOpaquePointerElementType(), obj, index->codegen(CodegenConfig()), "subscript.ptr");
+            memberPtr = ELLVM->builder->CreateLoad(obj->getType()->getNonOpaquePointerElementType(), obj, "subscript.ptr.load");
+            memberPtr = ELLVM->builder->CreateGEP(memberPtr->getType()->getNonOpaquePointerElementType(), memberPtr, index->codegen(CodegenConfig()), "subscript.ptr");
         }
         else
         {

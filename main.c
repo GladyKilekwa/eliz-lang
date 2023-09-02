@@ -3,6 +3,7 @@
 
 int main()
 {
-    int x[10] = {5};
-    printf("%lu", sizeof(x));
+    int errcode = system("./app");
+    printf("%d\n", WEXITSTATUS(errcode));
+    return 0;
 }

@@ -159,7 +159,7 @@ namespace eliz
                         linkStr += " " + l;
                     }
                 );
-                system(("clang++ -static -o " + wstr_to_str(FS::path(Filename).stem().c_str()) + " " + Filename + " ./import/ESL/lib/ESL.o" + linkStr).c_str());
+                system(("cc -no-pie -lm -o " + wstr_to_str(FS::path(Filename).stem().c_str()) + " " + Filename + " ./import/ESL/lib/ESL.o" + linkStr).c_str());
                 FS::remove(Filename);
                 Filename = wstr_to_str(FS::path(Filename).stem());
             }

@@ -1,49 +1,5 @@
 import "ESL/IO";
 import "ESL/Fmt";
 
-struct Number {
-    value @i64,
-    label @*i8
-}
 
-funct@i64 Number::__add__(self, v @i32)
-{
-    Println("{d} + {d}", self.value, v);
-    return self.value + v;
-}
-funct@bool Number::__eq__(self, rhs@Number)
-{
-    return (self.value == rhs.value);
-}
-
-funct@bool Number::__ne__(self, rhs@Number)
-{
-    return (self.value != rhs.value);
-}
-
-funct Number::print(&self)
-{
-    Println("Number: ");
-    Println("  Value: {d}", (*self).value);
-    Println("  Label: {s}", (*self).label);
-}
-
-funct main()
-{
-    var@Number x = {45, "n1"};
-    x.print();
-    var@Number y = {89, "n2"};
-    y.print();
-
-    Println("{p}", &x[1]);
-    Println("{p}", &x[0]);
-    Println("{p}", &x);
-
-    Println("{s}", (x == y).toString());
-    Println("{s}", (x != y).toString());
-
-    y.value = x.value;
-    y.print();
-    Println("{s}", (x == y).toString());
-    Println("{s}", (x != y).toString());
-}
+funct main():

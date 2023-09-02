@@ -119,9 +119,10 @@ namespace eliz
                     res.push_back(parse_stmt());
                 }
                 eat("}", "Expected a '}' after the block");
-            } else if (curtok.name == "COLON")
+            } 
+            else
             {
-                eat(SYMBOL);
+                eat(":", "Expected a '{' or ':' before the block");
                 res.push_back(parse_stmt());
             }
             return res;
@@ -654,9 +655,13 @@ namespace eliz
                 EType *elType = nullptr;
                 if(curtok.type_ == CONSTANT)
                 {
+                    if(std::stoi(curtok.value) == 0)
+                        throw_syntax_err("Array types must be sized or unsized, not 0-sized");
+
                     arrSize = std::stoi(eat(CONSTANT).value);
                 }
                 eat("]", "Expected a ']' or a size for the array type");
+
                 elType = parse_type();
                 if(!elType) throw_syntax_err("Expected a type for the array");
                 return new ArrayOf(elType, arrSize);

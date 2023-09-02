@@ -636,8 +636,8 @@ int handle_argv(std::vector<std::string> argv)
 
             const int errcode = system(("./"+eliz::ELLVM->outputFile).c_str()); 
 
-            _PRINTCOLORED(("\nProcess finished with exit code: "+std::to_string(errcode)+"\n").c_str(), (
-                errcode != 0 ? _RED : _GREEN 
+            _PRINTCOLORED(("\nProcess finished with exit code: "+std::to_string(WEXITSTATUS(errcode))+"\n").c_str(), (
+                WEXITSTATUS(errcode) != 0 ? _RED : _GREEN 
             ));
         }
     }

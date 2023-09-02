@@ -1,0 +1,20 @@
+// This file is part of the Eliz programming language
+//             HYCO-CORP 2023
+
+alias str *i8;
+
+// Eliz standard library (ESL) *i8::size function
+// Returns the length of a C-Style string
+funct@i64 str::size(self)
+{
+    var@i64 i = 0;
+    var@i8  c = self[0];
+
+    while c != 0
+    {
+        c = self[i];
+        i = i + 1;
+    }
+
+    return i - 1;
+}
