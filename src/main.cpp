@@ -652,8 +652,6 @@ int main(int argc, char *argv[])
     if (argc <= 1)
         eliz::repl();
 
-    bool ignore_ext_flag = false;
-
     std::vector<std::string> argvec = argv_to_vec(argc, argv);
     int res = handle_argv(argvec);
     delete eliz::ast;
@@ -663,6 +661,7 @@ int main(int argc, char *argv[])
     std::chrono::duration<double> elapsed_sec = chend - chstart;
 
     DEBUG << "Elapsed time: " << elapsed_sec.count() << "s\n";
+    DEBUG << "Size of i32: " << eliz::getTySizeInBits(eliz::typeMap["i64"]) << "\n";
 
     return res;
 }

@@ -1,16 +1,46 @@
 #pragma once
+#include "ast.h"
 namespace eliz
 {
     const uint32_t DEFAULT_ARRAY_SIZE = 1024;
     llvm::Value *lastGEP = nullptr;
-    bool loadNeeded = true;
+        std::map<std::string, std::string> OVERLOADED_OP{
+        {"PLUS", "__add__"},
+        {"MINUS", "__sub__"},
+        {"MUL", "__mul__"},
+        {"LOW", "__lt__"},
+        {"SUP", "__gt__"},
+        {"NOT_EQ", "__ne__"},
+        {"DOUBLE_EQ", "__eq__"},
+        {"LOW_EQ", "__le__"},
+        {"SUP_EQ", "__ge__"}};
+
+    std::string getOverloadedOp(token &Operator)
+    {
+        auto x = OVERLOADED_OP.find(Operator.name);
+        if (x != OVERLOADED_OP.end())
+            return OVERLOADED_OP[Operator.name];
+
+        ELLVM->errLog("No overloaded operator possible for '" + Operator.value + "'", node_pos({0, 0, "<FILE>"}));
+        exit(1);
+        return "<no-op>";
+    }
+
+    void LogInexistingMemoryAddress(CodegenConfig cfg)
+    {
+        if(!cfg.load) {
+            ELLVM->errLog("Inexisting memory address to use the '&' operator", node_pos({0, 0, "<FILE>"}));
+            exit(1);
+        }
+    }
 
     std::string tyToStr(llvm::Type *Ty)
     {
         eliz::debug("======= START: tyToStr() =======");
         std::string type_str;
 
-        if(!Ty) {
+        if (!Ty)
+        {
             return "<unknown-type>";
         }
 
@@ -181,6 +211,20 @@ namespace eliz
         return fn;
     }
 
+    uint64_t getTySizeInBytes(llvm::Type *ty)
+    {
+        llvm::DataLayout *dl = new llvm::DataLayout(ELLVM->module);
+        uint64_t ret = 0;
+        ret = dl->getTypeAllocSize(ty);
+        delete dl;
+        return ret;
+    }
+
+    uint64_t getTySizeInBits(llvm::Type *ty)
+    {
+        return getTySizeInBytes(ty) * 8;
+    }
+
     llvm::Value *program::codegen(CodegenConfig cfg)
     {
         for (stmt *s : body)
@@ -204,7 +248,8 @@ namespace eliz
                     ELLVM->warnLog("The 'self' special identifier has always the type of the method type", node_pos({0, 0, "<FILE>"}));
             }
 
-            if(p.third) ty = ty->getPointerTo();
+            if (p.third)
+                ty = ty->getPointerTo();
             param_tys.push_back(ty);
         }
         unsigned Idx = 0;
@@ -237,7 +282,8 @@ namespace eliz
                     ELLVM->warnLog("The 'self' special identifier has always the type of the method type", node_pos({0, 0, "<FILE>"}));
             }
 
-            if(p.third) ty = ty->getPointerTo();
+            if (p.third)
+                ty = ty->getPointerTo();
             param_tys.push_back(ty);
         }
         unsigned Idx = 0;
@@ -261,9 +307,8 @@ namespace eliz
 
             llvm::Value *alloca = ELLVM->createEntryBBAlloca(func, proto->parameters[Idx].first, param_tys[Idx]);
             ELLVM->builder->CreateStore(&(*AI), alloca);
-            if(proto->parameters[Idx].third) 
+            if (proto->parameters[Idx].third)
             {
-                AI->addAttr(llvm::Attribute::AttrKind::Dereferenceable);
                 AI->addAttr(llvm::Attribute::AttrKind::ByRef);
             }
             namedValues[std::string(AI->getName())] = new Variable(alloca, std::string(AI->getName()));
@@ -296,6 +341,7 @@ namespace eliz
     }
     llvm::Value *numeric_literal_expr::codegen(CodegenConfig cfg)
     {
+        LogInexistingMemoryAddress(cfg);
         if (!is_fp)
             return llvm::ConstantInt::get(ELLVM->builder->getInt32Ty(), std::round(value));
         return llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), value);
@@ -339,10 +385,12 @@ namespace eliz
     }
     llvm::Value *string_literal_expr::codegen(CodegenConfig cfg)
     {
+        LogInexistingMemoryAddress(cfg);
         return ELLVM->builder->CreateGlobalStringPtr(value, "const.str");
     }
     llvm::Value *call_expr::codegen(CodegenConfig cfg)
     {
+        LogInexistingMemoryAddress(cfg);
         llvm::Function *func = getFn(caller);
         unsigned int i = 0;
         std::vector<llvm::Value *> args_;
@@ -356,16 +404,17 @@ namespace eliz
 
         if (caller->tag == stmt::MEMBER_EXPR)
         {
-            loadNeeded = true;
-            if(!func->isVarArg())
+            CodegenConfig call_cfg;
+            call_cfg.load = true;
+            if (!func->isVarArg())
             {
-                if(func->arg_begin()->hasAttribute(llvm::Attribute::AttrKind::Dereferenceable))
+                if (func->arg_begin()->hasAttribute(llvm::Attribute::AttrKind::ByRef))
                 {
                     eliz::debug("HAS ATTR: Dereferenceable");
-                    loadNeeded = false;
+                    call_cfg.load = false;
                 }
             }
-            args_.push_back(bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(CodegenConfig()));
+            args_.push_back(bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(call_cfg));
             i++;
         }
 
@@ -373,16 +422,17 @@ namespace eliz
         for (expr *arg : args)
         {
             eliz::debug("[SECTION 1] For-loop: call");
-            loadNeeded = true;
-            if(!func->isVarArg())
+            CodegenConfig call_cfg;
+            call_cfg.load = true;
+            if (!func->isVarArg())
             {
-                if((func->arg_begin() + i)->hasAttribute(llvm::Attribute::AttrKind::Dereferenceable))
+                if ((func->arg_begin() + i)->hasAttribute(llvm::Attribute::AttrKind::ByRef))
                 {
                     eliz::debug("HAS ATTR: Dereferenceable");
-                    loadNeeded = false;
+                    call_cfg.load = false;
                 }
             }
-            llvm::Value *tValue = arg->codegen(CodegenConfig());
+            llvm::Value *tValue = arg->codegen(CodegenConfig(call_cfg));
             if (tValue != nullptr)
             {
                 eliz::debug("[SECTION 1.1] tValue != nullptr: call");
@@ -404,136 +454,101 @@ namespace eliz
     }
     llvm::Value *binary_expr::codegen(CodegenConfig cfg)
     {
-        llvm::Value *L;
+        LogInexistingMemoryAddress(cfg);
+        llvm::Value *left = lhs->codegen(CodegenConfig());
+        llvm::Value *right = rhs->codegen(CodegenConfig());
+
+        if (left->getType()->isStructTy())
+        {
+            llvm::Function *meth = nullptr;
+            meth = structsMethods[left->getType()][getOverloadedOp(op)];
+            if (meth != nullptr)
+                return ELLVM->builder->CreateCall(meth, {left, right}, "call.overload");
+        }
+
+        if (right->getType() != left->getType())
+            right = castTo(right, left->getType());
 
         if (op.name == "PLUS")
-        {
-            return ELLVM->builder->CreateAdd(lhs->codegen(CodegenConfig()), rhs->codegen(CodegenConfig()), "bin.add");
-        }
+            return ELLVM->builder->CreateAdd(left, right, "bin.add");
+
         else if (op.name == "MINUS")
-        {
-            return ELLVM->builder->CreateSub(lhs->codegen(CodegenConfig()), rhs->codegen(CodegenConfig()), "bin.sub");
-        }
+            return ELLVM->builder->CreateSub(left, right, "bin.sub");
+
         else if (op.name == "MUL")
-        {
-            return ELLVM->builder->CreateMul(lhs->codegen(CodegenConfig()), rhs->codegen(CodegenConfig()), "bin.mul");
-        }
+            return ELLVM->builder->CreateMul(left, right, "bin.mul");
+
         else if (op.name == "LOW")
         {
-            llvm::Value *left = lhs->codegen(CodegenConfig());
-            llvm::Value *right = rhs->codegen(CodegenConfig());
-
             if (right->getType() != ELLVM->builder->getDoubleTy())
-            {
                 right = castTo(right, ELLVM->builder->getDoubleTy());
-            }
 
             if (left->getType() != ELLVM->builder->getDoubleTy())
-            {
                 left = castTo(left, ELLVM->builder->getDoubleTy());
-            }
 
-            L = ELLVM->builder->CreateFCmpOLT(
+            left = ELLVM->builder->CreateFCmpOLT(
                 left,
                 right,
                 "cmp.olt");
         }
         else if (op.name == "SUP")
         {
-            llvm::Value *left = lhs->codegen(CodegenConfig());
-            llvm::Value *right = rhs->codegen(CodegenConfig());
-
             if (right->getType() != ELLVM->builder->getDoubleTy())
-            {
                 right = castTo(right, ELLVM->builder->getDoubleTy());
-            }
 
             if (left->getType() != ELLVM->builder->getDoubleTy())
-            {
                 left = castTo(left, ELLVM->builder->getDoubleTy());
-            }
 
-            L = ELLVM->builder->CreateFCmpOGT(
+            left = ELLVM->builder->CreateFCmpOGT(
                 left,
                 right,
                 "cmp.ogt");
         }
         else if (op.name == "NOT_EQ")
         {
-            llvm::Value *left = lhs->codegen(CodegenConfig());
-            llvm::Value *right = rhs->codegen(CodegenConfig());
-
             if (right->getType() != left->getType())
-            {
                 right = castTo(right, left->getType());
-            }
 
-            L = ELLVM->builder->CreateICmpNE(
+            left = ELLVM->builder->CreateICmpNE(
                 left,
                 right,
                 "cmp.ne");
         }
         else if (op.name == "DOUBLE_EQ")
         {
-            llvm::Value *left = lhs->codegen(CodegenConfig());
-            llvm::Value *right = rhs->codegen(CodegenConfig());
-
             if (right->getType() != left->getType())
-            {
                 right = castTo(right, left->getType());
-            }
 
-            L = ELLVM->builder->CreateICmpEQ(
+            left = ELLVM->builder->CreateICmpEQ(
                 left,
                 right,
                 "cmp.eq");
         }
         else if (op.name == "LOW_EQ")
         {
-            llvm::Value *left = lhs->codegen(CodegenConfig());
-            llvm::Value *right = rhs->codegen(CodegenConfig());
-
             if (right->getType() != ELLVM->builder->getDoubleTy())
-            {
                 right = castTo(right, ELLVM->builder->getDoubleTy());
-            }
 
             if (left->getType() != ELLVM->builder->getDoubleTy())
-            {
                 left = castTo(left, ELLVM->builder->getDoubleTy());
-            }
 
-            L = ELLVM->builder->CreateFCmpOLE(
+            left = ELLVM->builder->CreateFCmpOLE(
                 left,
                 right,
                 "cmp.ole");
         }
         else if (op.name == "SUP_EQ")
         {
-            llvm::Value *left = lhs->codegen(CodegenConfig());
-            llvm::Value *right = rhs->codegen(CodegenConfig());
-
             if (right->getType() != ELLVM->builder->getDoubleTy())
-            {
                 right = castTo(right, ELLVM->builder->getDoubleTy());
-            }
 
             if (left->getType() != ELLVM->builder->getDoubleTy())
-            {
                 left = castTo(left, ELLVM->builder->getDoubleTy());
-            }
 
-            L = ELLVM->builder->CreateFCmpOGE(
+            left = ELLVM->builder->CreateFCmpOGE(
                 left,
                 right,
                 "cmp.oge");
-        }
-        else if (op.name == "OR")
-        {
-            ELLVM->builder->CreateIntCast(
-                lhs->codegen(CodegenConfig()),
-                ELLVM->builder->getFloatTy(),
-                true);
         }
         else
         {
@@ -541,10 +556,11 @@ namespace eliz
             exit(1);
         }
 
-        return ELLVM->builder->CreateUIToFP(L, llvm::Type::getInt1Ty(*ELLVM->ctx), "booltmp");
+        return castTo(left, ELLVM->builder->getInt1Ty());
     }
     llvm::Value *bool_literal_expr::codegen(CodegenConfig cfg)
     {
+        LogInexistingMemoryAddress(cfg);
         return ELLVM->builder->getInt1(value);
     }
     llvm::Value *if_stmt::codegen(CodegenConfig cfg)
@@ -586,7 +602,13 @@ namespace eliz
 
     llvm::Value *var_decl_stmt::codegen(CodegenConfig cfg)
     {
-        if(!ELLVM->currFn && !this->is_global)
+        if(namedValues.find(identifier) != namedValues.end())
+        {
+            ELLVM->errLog("Variable name '"+identifier+"' already in use", node_pos({0, 0, "<FILE>"}));
+            return nullptr;
+        }
+
+        if (!ELLVM->currFn && !this->is_global)
         {
             ELLVM->errLog("Variable declaration without scope. Try using the 'global' keyword before the declaration", node_pos({0, 0, "<FILE>"}));
             return nullptr;
@@ -603,9 +625,16 @@ namespace eliz
             varTy = getTyFromEType(var_type);
         else if (v != nullptr && !var_type)
             varTy = v->getType();
-        else varTy = ELLVM->builder->getInt32Ty();
+        else
+            varTy = ELLVM->builder->getInt32Ty();
 
-        eliz::debug("[VAR_DECL] SECTION 1: "+tyToStr(varTy));
+        eliz::debug("[VAR_DECL] SECTION 1: " + tyToStr(varTy));
+
+        if(namedValues.find(identifier) != namedValues.end() && varTy == namedValues[identifier]->getType())
+        {
+            ELLVM->errLog("A variable with the same name '"+identifier+"' and type was already declared in this scope", node_pos({0, 0, "<FILE>"}));
+            return nullptr;
+        }
 
         if (is_global)
         {
@@ -661,7 +690,7 @@ namespace eliz
             }
         }
 
-        if(v != nullptr)
+        if (v != nullptr)
         {
             if (varTy != v->getType())
             {
@@ -684,11 +713,8 @@ namespace eliz
             exit(EXIT_FAILURE);
         }
 
-        if (!loadNeeded)
-        {
-            loadNeeded = true;
+        if (!cfg.load)
             return var->getPointer();
-        }
 
         return var->getValue();
     }
@@ -696,8 +722,7 @@ namespace eliz
     {
         eliz::debug("START: assign_expr::codegen(CodegenConfig cfg)");
         llvm::Value *var = nullptr;
-        loadNeeded = false;
-        var = assigne->codegen(CodegenConfig());
+        var = assigne->codegen(CodegenConfig(false));
 
         if (!var)
         {
@@ -712,12 +737,6 @@ namespace eliz
             ELLVM->errLog("Undefined value to assign to the variable", node_pos({0, 0, "<FILE>"}));
         }
 
-        // if (toAssign->getType() != var->getType()->getNonOpaquePointerElementType())
-        // {
-        //     ELLVM->errLog("Value type (" + tyToStr(toAssign->getType()) + ") does not match with the variable type (" + tyToStr(var->getType()->getNonOpaquePointerElementType()) + ")", node_pos({0, 0, std::string("<FILE>")}));
-        //     toAssign = castTo(toAssign, var->getType()->getNonOpaquePointerElementType());
-        // }
-
         if (op.name == "EQ")
         {
             ELLVM->builder->CreateStore(toAssign, var);
@@ -727,6 +746,8 @@ namespace eliz
             ELLVM->errLog("Unsupported assignement operator: '" + op.value + "'", node_pos({0, 0, "<FILE>"}));
             exit(EXIT_FAILURE);
         }
+
+        if(!cfg.load) return var;
 
         eliz::debug("END: assign_expr::codegen(CodegenConfig cfg)");
         return toAssign;
@@ -779,7 +800,7 @@ namespace eliz
         }
         else if (op.name == "MUL")
         {
-            llvm::Value *v = rhs->codegen(CodegenConfig());
+            llvm::Value *v = rhs->codegen(CodegenConfig(false));
             DEBUG << "[debug] " << tyToStr(v->getType()) << "\n";
             llvm::LoadInst *res = ELLVM->builder->CreateLoad(v->getType()->getNonOpaquePointerElementType(), v, "deref");
             DEBUG << "[debug] " << tyToStr(res->getType()) << "\n";
@@ -793,10 +814,8 @@ namespace eliz
     }
     llvm::Value *member_expr::codegen(CodegenConfig cfg)
     {
-        bool load = loadNeeded;
         llvm::Value *obj = nullptr;
-        loadNeeded = false;
-        obj = object->codegen(CodegenConfig());
+        obj = object->codegen(CodegenConfig(false));
 
         if (!obj)
         {
@@ -822,43 +841,45 @@ namespace eliz
 
         llvm::Value *memberPtr = ELLVM->builder->CreateGEP(obj->getType()->getNonOpaquePointerElementType(), obj, indices, "member.ptr");
 
-        if (!load)
-        {
-            loadNeeded = true;
+        if (!cfg.load)
             return memberPtr;
-        }
 
         return ELLVM->builder->CreateLoad(memberPtr->getType()->getNonOpaquePointerElementType(), memberPtr, "member.load");
     }
     llvm::Value *subscript_expr::codegen(CodegenConfig cfg)
     {
-        bool load = loadNeeded;
-        // ELLVM->notImplErr("codegen() method for `subscript_expr`");
         eliz::debug("--------- SUBSCRIPT --------");
-        llvm::Value *indices[2] = {
-            llvm::ConstantInt::get(*ELLVM->ctx, llvm::APInt(32, 0, true)),
-            castTo(index->codegen(CodegenConfig()), ELLVM->builder->getInt32Ty())};
+        llvm::Value *obj = object->codegen(CodegenConfig(false));
+        llvm::Value *memberPtr = nullptr;
 
-        if (!indices[1])
+        if (obj->getType()->getNonOpaquePointerElementType()->isPointerTy())
         {
-            ELLVM->errLog("Invalid index for subscript expression", node_pos({0, 0, "<FILE>"}));
-            exit(EXIT_FAILURE);
+            memberPtr = ELLVM->builder->CreateGEP(obj->getType()->getNonOpaquePointerElementType(), obj, index->codegen(CodegenConfig()), "subscript.ptr");
+        }
+        else
+        {
+            llvm::Value *indices[2] = {
+                llvm::ConstantInt::get(*ELLVM->ctx, llvm::APInt(32, 0, true)),
+                castTo(index->codegen(CodegenConfig()), ELLVM->builder->getInt32Ty())};
+
+            if (!indices[1])
+            {
+                ELLVM->errLog("Invalid index for subscript expression", node_pos({0, 0, "<FILE>"}));
+                exit(EXIT_FAILURE);
+            }
+
+            if (!obj)
+            {
+                ELLVM->errLog("Invalid object for accessing", node_pos({0, 0, "<FILE>"}));
+                exit(EXIT_FAILURE);
+            }
+            eliz::debug("--------- SUBSCRIPT MIDDLE ---------");
+            memberPtr = ELLVM->builder->CreateGEP(obj->getType()->getNonOpaquePointerElementType(), obj, indices, "subscript.ptr");
         }
 
-        loadNeeded = false;
-        llvm::Value *obj = object->codegen(CodegenConfig());
-        if (!obj)
-        {
-            ELLVM->errLog("Invalid object for accessing", node_pos({0, 0, "<FILE>"}));
-            exit(EXIT_FAILURE);
-        }
-        eliz::debug("--------- SUBSCRIPT MIDDLE ---------");
-        llvm::Value *memberPtr = ELLVM->builder->CreateGEP(obj->getType()->getNonOpaquePointerElementType(), obj, indices, "subscript.ptr");
-        if (!load)
-        {
-            loadNeeded = true;
+        if (!cfg.load)
             return memberPtr;
-        }
+
         eliz::debug("--------- SUBSCRIPT END --------");
 
         return ELLVM->builder->CreateLoad(memberPtr->getType()->getNonOpaquePointerElementType(), memberPtr, "subscript.load");

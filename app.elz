@@ -1,41 +1,49 @@
 import "ESL/IO";
 import "ESL/Fmt";
-import "ESL/Math";
 
-global const@i32 EXIT_SUCCESS = 0;
-global const@i32 EXIT_FAILURE = 1;
-
-
-struct File {
-    path @*i8,
-    isOpen @bool
+struct Number {
+    value @i64,
+    label @*i8
 }
 
-funct@File File::new(path @*i8)
+funct@i64 Number::__add__(self, v @i32)
 {
-    var @File f = {path, false};
-    return f;
+    Println("{d} + {d}", self.value, v);
+    return self.value + v;
+}
+funct@bool Number::__eq__(self, rhs@Number)
+{
+    return (self.value == rhs.value);
 }
 
-funct@void File::open(&self)
+funct@bool Number::__ne__(self, rhs@Number)
 {
-    (*self).isOpen = true;
+    return (self.value != rhs.value);
 }
 
-funct@void File::log(self)
+funct Number::print(&self)
 {
-    Println("File::log(): ");
-    Println("  Path: {s}", self.path);
-    Println("  Is open: {s}", self.isOpen.toString());
-    Prints("\n");
+    Println("Number: ");
+    Println("  Value: {d}", (*self).value);
+    Println("  Label: {s}", (*self).label);
 }
 
-funct main
+funct main()
 {
-    var@File f = File::new("build.sh");
-    f.log();
-    f.open();
-    f.log();
+    var@Number x = {45, "n1"};
+    x.print();
+    var@Number y = {89, "n2"};
+    y.print();
 
-    return 0;
+    Println("{p}", &x[1]);
+    Println("{p}", &x[0]);
+    Println("{p}", &x);
+
+    Println("{s}", (x == y).toString());
+    Println("{s}", (x != y).toString());
+
+    y.value = x.value;
+    y.print();
+    Println("{s}", (x == y).toString());
+    Println("{s}", (x != y).toString());
 }
