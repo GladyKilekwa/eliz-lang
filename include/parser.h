@@ -501,14 +501,34 @@ namespace eliz
             return parse_subscript_expr();
         }
 
+        expr *parse_sizeof_expr()
+        {
+            if (curtok.value == "sizeof")
+            {
+                eat(KEYWORD);
+                std::variant<EType*, expr*> val;
+                bool isexpr = true;
+                if(curtok.value == "@") {
+                    eat(SYMBOL);
+                    val = (parse_type());
+                    isexpr = false;
+                }
+                else val = parse_unary_expr();
+
+                if(isexpr) return new sizeof_expr(std::get<expr*>(val));
+                else return new sizeof_expr(std::get<EType*>(val));
+            }
+            return parse_unary_expr();
+        }
+
         expr *parse_power_expr()
         {
-            expr *left = parse_unary_expr();
+            expr *left = parse_sizeof_expr();
 
             while (curtok.value == "^")
             {
                 token op = advance();
-                expr *right = parse_unary_expr();
+                expr *right = parse_sizeof_expr();
                 left = new binary_expr(
                     left, right, op);
             }

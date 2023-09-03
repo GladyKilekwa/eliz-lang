@@ -48,6 +48,7 @@ namespace eliz
             {"IMPORT", "import", KEYWORD},
             {"CONTINUE", "continue", KEYWORD},
             {"BREAK", "break", KEYWORD},
+            {"SIZEOF", "sizeof", KEYWORD},
             /* Arithmetic tokens */
             {"OR", "||", OPERATOR},
             {"AND", "&&", OPERATOR},

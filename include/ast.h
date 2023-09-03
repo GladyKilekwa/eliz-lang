@@ -98,6 +98,7 @@ namespace eliz
             INIT_LIST_EXPR,
             SUBSCRIPT_EXPR,
             SCOPE_RES_EXPR,
+            SIZEOF_EXPR,
             // Statements
             VAR_DECL_STMT,
             FUNC_DEF_STMT,
@@ -550,6 +551,28 @@ namespace eliz
         llvm::Value *codegen(CodegenConfig) {
             return nullptr;
         }
+    };
+
+    class sizeof_expr : public expr {
+    public:
+        bool is_expr = true;
+        std::variant<EType*, expr*> value;
+
+        sizeof_expr(EType *ty)
+        {
+            value = ty;
+            is_expr = false;
+            tag = SIZEOF_EXPR;
+        }
+
+        sizeof_expr(expr *exp)
+        {
+            value = exp;
+            tag = SIZEOF_EXPR;
+        }
+
+        sizeof_expr() = default;
+        llvm::Value *codegen(CodegenConfig);
     };
 
     class break_stmt : public stmt

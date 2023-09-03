@@ -28,7 +28,8 @@ namespace eliz
 
     void LogInexistingMemoryAddress(CodegenConfig cfg)
     {
-        if(!cfg.load) {
+        if (!cfg.load)
+        {
             ELLVM->errLog("Inexisting memory address to use the '&' operator", node_pos({0, 0, "<FILE>"}));
             exit(1);
         }
@@ -80,15 +81,13 @@ namespace eliz
         case EType::ETypeTag::POINTER_TO:
             return getTyFromEType(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed)->getPointerTo();
         case EType::ETypeTag::ARRAY_OF:
-            if(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size >= 1)
+            if (bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size >= 1)
                 return llvm::ArrayType::get(
-                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType), bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size
-                );
+                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType), bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size);
             else
             {
                 return (
-                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType)->getPointerTo()
-                );
+                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType)->getPointerTo());
             }
         case EType::ETypeTag::UNKNOWN_TYPE:
             return ELLVM->builder->getInt32Ty();
@@ -461,6 +460,55 @@ namespace eliz
         eliz::debug("[END] Args: call");
         return ELLVM->builder->CreateCall(func, args_);
     }
+    llvm::Value *llvmdiv(llvm::Value *lhs, llvm::Value *rhs)
+    {
+        rhs = castTo(rhs, ELLVM->builder->getDoubleTy());
+        lhs = castTo(lhs, ELLVM->builder->getDoubleTy());
+        eliz::debug("[START] LLVM-DIV function ()");
+        llvm::Value *zerov = llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), 0.0);
+        if(!zerov)
+        {
+            eliz::debug("[SECTION 5] LLVM-DIV function ()");
+        }
+        
+        if(!rhs || !lhs)
+        {
+            eliz::debug("[SECTION 6] LLVM-DIV function ()");
+        }
+
+        eliz::debug("[SECTION 3] LLVM-DIV function ()");
+        llvm::Value *iszero = ELLVM->builder->CreateFCmpUEQ(
+            rhs, zerov, "zerodivcheck.cond"
+        );
+
+        eliz::debug("[SECTION 1] LLVM-DIV function ()");
+        llvm::BasicBlock *ZeroBB = ELLVM->createBB("zerodivcheck.zeroexception", ELLVM->currFn);
+        llvm::BasicBlock *ElseBB = ELLVM->createBB("zerodivcheck.ok", ELLVM->currFn);
+        ELLVM->builder->CreateCondBr(
+            iszero,
+            ZeroBB,
+            ElseBB);
+
+        eliz::debug("[SECTION 2] LLVM-DIV function ()");
+        
+        ELLVM->builder->SetInsertPoint(ZeroBB);
+        ELLVM->builder->CreateCall(ELLVM->module->getOrInsertFunction("printf", llvm::FunctionType::get(
+                                                      ELLVM->builder->getInt32Ty(),
+                                                      ELLVM->builder->getInt8Ty()->getPointerTo(),
+                                                      true)), {ELLVM->builder->CreateGlobalStringPtr("[ELIZ] (DivisionByZeroError): Division by zero not possible!", "zerodivcheck.msg")});
+        ELLVM->builder->CreateCall(ELLVM->module->getOrInsertFunction("exit", llvm::FunctionType::get(
+                                                      ELLVM->builder->getVoidTy(),
+                                                      ELLVM->builder->getInt32Ty(),
+                                                      false)), {ELLVM->builder->getInt32(1)});
+        
+        eliz::debug("[SECTION 4] LLVM-DIV function ()");
+        ELLVM->builder->CreateBr(ElseBB);
+        ELLVM->builder->SetInsertPoint(ElseBB);
+
+        eliz::debug("[END] LLVM-DIV function ()");
+        return ELLVM->builder->CreateFDiv(
+            lhs, rhs, "bin.div");
+    }
     llvm::Value *binary_expr::codegen(CodegenConfig cfg)
     {
         LogInexistingMemoryAddress(cfg);
@@ -486,6 +534,9 @@ namespace eliz
 
         else if (op.name == "MUL")
             return ELLVM->builder->CreateMul(left, right, "bin.mul");
+
+        else if (op.name == "DIV")
+            return llvmdiv(left, right);
 
         else if (op.name == "LOW")
         {
@@ -611,9 +662,9 @@ namespace eliz
 
     llvm::Value *var_decl_stmt::codegen(CodegenConfig cfg)
     {
-        if(namedValues.find(identifier) != namedValues.end())
+        if (namedValues.find(identifier) != namedValues.end())
         {
-            ELLVM->errLog("Variable name '"+identifier+"' already in use", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Variable name '" + identifier + "' already in use", node_pos({0, 0, "<FILE>"}));
             return nullptr;
         }
 
@@ -639,9 +690,9 @@ namespace eliz
 
         eliz::debug("[VAR_DECL] SECTION 1: " + tyToStr(varTy));
 
-        if(namedValues.find(identifier) != namedValues.end() && varTy == namedValues[identifier]->getType())
+        if (namedValues.find(identifier) != namedValues.end() && varTy == namedValues[identifier]->getType())
         {
-            ELLVM->errLog("A variable with the same name '"+identifier+"' and type was already declared in this scope", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("A variable with the same name '" + identifier + "' and type was already declared in this scope", node_pos({0, 0, "<FILE>"}));
             return nullptr;
         }
 
@@ -708,7 +759,7 @@ namespace eliz
             }
         }
 
-        if(varTy->isPointerTy() && !v)
+        if (varTy->isPointerTy() && !v)
             ELLVM->warnLog("Pointers must always be allocated or initialized, otherwise segmentation faults may occur", node_pos({0, 0, "<FILE>"}));
 
         namedValues[identifier] = new Variable(alloca, identifier, false, v, is_constant);
@@ -759,7 +810,8 @@ namespace eliz
             exit(EXIT_FAILURE);
         }
 
-        if(!cfg.load) return var;
+        if (!cfg.load)
+            return var;
 
         eliz::debug("END: assign_expr::codegen(CodegenConfig cfg)");
         return toAssign;
@@ -817,6 +869,15 @@ namespace eliz
             llvm::LoadInst *res = ELLVM->builder->CreateLoad(v->getType()->getNonOpaquePointerElementType(), v, "deref");
             DEBUG << "[debug] " << tyToStr(res->getType()) << "\n";
             return res;
+        }
+        else if (op.name == "BANG")
+        {
+            llvm::Value *v = rhs->codegen(CodegenConfig());
+            v = castTo(v, ELLVM->builder->getInt1Ty());
+            v = ELLVM->builder->CreateICmpEQ(
+                v, ELLVM->builder->getInt1(0), "logical.not");
+            v = castTo(v, ELLVM->builder->getInt1Ty());
+            return v;
         }
         else
         {
@@ -946,6 +1007,21 @@ namespace eliz
             v = s->codegen(CodegenConfig());
         }
         return v;
+    }
+    llvm::Value *sizeof_expr::codegen(CodegenConfig cfg)
+    {
+        if (!is_expr)
+        {
+            // Get the size of the type
+            return ELLVM->builder->getInt64(
+                getTySizeInBytes(
+                    getTyFromEType(std::get<EType *>(this->value))));
+        }
+
+        // Get the size of the type of the expression
+        return ELLVM->builder->getInt64(
+            getTySizeInBytes(
+                (std::get<expr *>(this->value))->codegen(CodegenConfig())->getType()));
     }
     // llvm::Value *continue_stmt::codegen(CodegenConfig cfg);
     // llvm::Value *break_stmt::codegen(CodegenConfig cfg);

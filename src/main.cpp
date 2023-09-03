@@ -16,10 +16,11 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <variant>
 #include <stdlib.h>
 #include <stdio.h>
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 
 #ifdef DEBUG_MODE
     #define DEBUG std::cout
