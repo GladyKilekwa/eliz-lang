@@ -1,9 +1,19 @@
-#include <stdio.h>
-#include <stdlib.h>
+typedef struct Result {
+    char code;
+    char *message;
+    char *source;
+} Result;
+
+Result *ResultGet(char code, char *message, char *source)
+{
+    Result res = {
+        code, message, source
+    };
+    return &res;
+}
 
 int main()
 {
-    int errcode = system("./app");
-    printf("%d\n", WEXITSTATUS(errcode));
-    return 0;
+    int res; 
+    ResultGet(0, "Exit success", "main");
 }

@@ -115,6 +115,7 @@ namespace eliz
             CONTINUE_STMT,
             BREAK_STMT
         } tag;
+        eliz::node_pos position;
         stmt()
         {
             tag = DEFAULT;
@@ -615,7 +616,7 @@ namespace eliz
         {
         case stmt::IDENTIFIER_EXPR:
             return bsc::getDerivedFromBase<stmt, identifier_expr>(s)->symbol;
-            break;
+
         case stmt::MEMBER_EXPR:
         {
             std::string res;
@@ -625,13 +626,18 @@ namespace eliz
             res += stmtToStr(cast->prop);
             return res;
         }
-        break;
+
         case stmt::SCOPE_RES_EXPR:
         {
             scope_resolution *cast = bsc::getDerivedFromBase<stmt, scope_resolution>(s);
             return stmtToStr(cast->lhs) + "::" + stmtToStr(cast->rhs);
         }
-        break;
+
+        case stmt::STRING_LITERAL_EXPR:
+            return bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value;
+
+        case stmt::RETURN_STMT:
+            return "return " + stmtToStr(bsc::getDerivedFromBase<stmt, return_stmt>(s)->value);
         default:
             std::cerr << "AST Node (" << s->tag << ") string not implemented\n";
             break;

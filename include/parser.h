@@ -160,6 +160,7 @@ namespace eliz
         {
             eat(KEYWORD);
             struct_decl_stmt *res = new struct_decl_stmt;
+            res->position = curtok.pos;
             res->name = eat(IDENTIFIER).value;
             std::pair<std::string, EType*> currTy;
             eat("{", "Expected '{' before structure declaration");
@@ -273,6 +274,7 @@ namespace eliz
             }
 
             func_def_stmt *fn = new func_def_stmt(proto, body);
+            fn->position = curtok.pos;
 
             return fn;
         }
@@ -297,6 +299,7 @@ namespace eliz
             eat(TOKENS["EQ"].second, "Expected '=' after the identifier in variable declaration");
             var_decl_stmt *decl = new var_decl_stmt(
                 is_constant, GlobalFlag, var_type, identifier, parse_expr());
+            decl->position = curtok.pos;
             return decl;
         }
 
@@ -471,6 +474,7 @@ namespace eliz
             {
                 eat(SYMBOL);
                 init_list_expr *res = new init_list_expr();
+                res->position = curtok.pos;
                 while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
                 {
                     res->values.push_back(parse_expr());
@@ -531,6 +535,7 @@ namespace eliz
                 expr *right = parse_sizeof_expr();
                 left = new binary_expr(
                     left, right, op);
+                left->position = curtok.pos;
             }
 
             return left;
@@ -546,6 +551,7 @@ namespace eliz
                 expr *right = parse_power_expr();
                 left = new binary_expr(
                     left, right, op);
+                left->position = curtok.pos;
             }
 
             return left;
@@ -553,6 +559,7 @@ namespace eliz
 
         expr *parse_call_member_expr()
         {
+            eliz::debug("expr *parse_call_member_expr()");
             expr *member = parse_member_expr();
 
             if (curtok.value == "(")
@@ -565,8 +572,11 @@ namespace eliz
 
         expr *parse_call_expr(expr *caller)
         {
+            eliz::debug("expr *parse_call_expr(expr *caller)");
             expr *call_exp = new call_expr(
                 parse_args(), caller);
+
+            call_exp->position = curtok.pos;
 
             if (curtok.value == "(")
             {
@@ -604,12 +614,14 @@ namespace eliz
 
         expr *parse_scope_res()
         {
+            eliz::debug("expr *parse_scope_res()");
             expr *left = parse_primary_expr();
 
             while(curtok.name == "SCOPE")
             {
                 eat(OPERATOR);
                 left = new scope_resolution(left, parse_primary_expr());
+                left->position = curtok.pos;
             }
 
             return left;
@@ -617,6 +629,7 @@ namespace eliz
 
         expr *parse_member_expr()
         {
+            eliz::debug("expr *parse_member_expr()");
             expr *object = parse_scope_res();
 
             while (curtok.name == "DOT")
@@ -633,6 +646,7 @@ namespace eliz
                 object = new member_expr(
                     object,
                     prop);
+                object->position = curtok.pos;
             }
 
             return object;
@@ -640,6 +654,7 @@ namespace eliz
 
         expr *parse_subscript_expr()
         {
+            eliz::debug("expr *parse_subscript_expr()");
             expr *left = parse_call_member_expr();
             if (curtok.name == "L_SBRA")
             {
@@ -647,6 +662,7 @@ namespace eliz
                 expr *idx = parse_expr();
                 eat("]", "Expected a ']' after subscript expression");
                 left = new subscript_expr(left, idx);
+                left->position = curtok.pos;
             }
             return left;
         }
@@ -661,6 +677,7 @@ namespace eliz
                 expr *right = parse_multiplicative_expr();
                 left = new binary_expr(
                     left, right, op);
+                left->position = curtok.pos;
             }
 
             return left;

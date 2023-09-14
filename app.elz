@@ -1,27 +1,21 @@
-import "ESL/IO";
+alias argc_ty i32;
+alias argv_ty **i8;
 
-funct main()
+struct Result {
+    code @i8,
+    message @*i8,
+    source @*i8
+}
+
+funct @*Result Result::get(code @i8, message @*i8, source @*i8)
 {
-    var@i8 op;
-    var@i32 n1 = 0;
-    var@i32 n2 = 0;
+    var @Result res = {
+        code, message, source
+    };
+    return &res;
+}
 
-    Prints("Enter number 1: ");
-    scanf(" %d", &n1);
-    Prints("Enter number 2: ");
-    scanf(" %d", &n2);
-    Prints("Enter the operator: ");
-    scanf(" %c", &op);
-
-    Println("{d} {c} {d}", n1, op, n2);
-
-    var@*i8 ops = "+-*/";
-    if op == ops[0]
-        Println("{d}", n1+n2);
-    else if op == ops[1]
-        Println("{d}", n1-n2);
-    else if op == ops[2]
-        Println("{d}", n1*n2);
-    else if op == ops[3]
-        Println("{f}", n1/n2);
+funct main(argc @argc_ty, argv @argv_ty)
+{
+    (*Result::get(0, "Exit", "main")).get();
 }

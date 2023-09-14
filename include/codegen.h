@@ -30,7 +30,7 @@ namespace eliz
     {
         if (!cfg.load)
         {
-            ELLVM->errLog("Inexisting memory address to use the '&' operator", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Inexisting memory address for expression", node_pos({0, 0, "<FILE>"}));
             exit(1);
         }
     }
@@ -207,6 +207,11 @@ namespace eliz
             DEBUG << "[debug] SYMBOL: " << sym << "\n";
             fn = structsMethods[(bsc::getDerivedFromBase<expr, member_expr>(caller)->object)->codegen(CodegenConfig())->getType()][stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop)];
             break;
+        case stmt::STRING_LITERAL_EXPR:
+            eliz::debug("STRING EXPR GETFN");
+            sym = stmtToStr(caller);
+            fn = ELLVM->module->getFunction(sym);
+            break;
         default:
             break;
         }
@@ -297,6 +302,10 @@ namespace eliz
         unsigned Idx = 0;
         llvm::Function::arg_iterator AI, AE;
         bool return_stmt_encountered = false;
+        if(proto->symbol->tag == stmt::STRING_LITERAL_EXPR)
+        {
+            ELLVM->warnLog("Functions with string symbols are not recommended, because they can override Eliz's name-mangled functions", node_pos({0, 0, "<FILE>"}));
+        }
         llvm::Function *func = ELLVM->createFn(
             stmtToStr(proto->symbol),
             llvm::FunctionType::get(getTyFromEType(proto->ret_type), param_tys, proto->variadic));
@@ -338,7 +347,7 @@ namespace eliz
                 return nullptr;
             }
 
-            ELLVM->warnLog("Expected at least one return statement for a non-void function", node_pos({0, 0, std::string("<FILE>")}));
+            ELLVM->warnLog("Expected at least one return statement for a non-void function", position);
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
 
@@ -363,6 +372,9 @@ namespace eliz
         if (ELLVM->currFn->getReturnType() == typeMap["void"])
         {
             eliz::debug("===== FN RET TYPE VOID : RETURN VOID ======");
+            if(value != nullptr)
+                ELLVM->warnLog("Unnecessary return value passed for a void function", position);
+
             return ELLVM->builder->CreateRet(nullptr);
         }
 
@@ -383,7 +395,7 @@ namespace eliz
         if (ret_value->getType() != ELLVM->currFn->getReturnType() && eliz::debug("======= SECTION 5: return_stmt::codegen(CodegenConfig cfg) ======="))
         {
             eliz::debug("======= SECTION 6: return_stmt::codegen(CodegenConfig cfg) =======");
-            ELLVM->warnLog("Return value type (" + tyToStr(ret_value->getType()) + ") does not match with the function return type (" + tyToStr(ELLVM->currFn->getReturnType()) + ")", node_pos({0, 0, std::string("<FILE>")}));
+            ELLVM->warnLog("Return value type (" + tyToStr(ret_value->getType()) + ") does not match with the function return type (" + tyToStr(ELLVM->currFn->getReturnType()) + ")", position);
             eliz::debug("======= SECTION 7: return_stmt::codegen(CodegenConfig cfg) =======");
         }
 
@@ -406,7 +418,7 @@ namespace eliz
 
         if (args.size() != func->arg_size() && !func->isVarArg() && caller->tag != stmt::MEMBER_EXPR)
         {
-            ELLVM->errLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", node_pos({0, 0, std::string("<FILE>")}));
+            ELLVM->errLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", position);
             exit(1);
         }
 
@@ -446,7 +458,7 @@ namespace eliz
                 eliz::debug("[SECTION 1.1] tValue != nullptr: call");
                 if (tValue->getType() != (func->arg_begin() + i)->getType() && !func->isVarArg())
                 {
-                    ELLVM->warnLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", node_pos({0, 0, std::string("<FILE>")}));
+                    ELLVM->warnLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", position);
                     tValue = castTo(tValue, (func->arg_begin() + i)->getType());
                     if (!tValue)
                         exit(EXIT_FAILURE);
@@ -466,20 +478,19 @@ namespace eliz
         lhs = castTo(lhs, ELLVM->builder->getDoubleTy());
         eliz::debug("[START] LLVM-DIV function ()");
         llvm::Value *zerov = llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), 0.0);
-        if(!zerov)
+        if (!zerov)
         {
             eliz::debug("[SECTION 5] LLVM-DIV function ()");
         }
-        
-        if(!rhs || !lhs)
+
+        if (!rhs || !lhs)
         {
             eliz::debug("[SECTION 6] LLVM-DIV function ()");
         }
 
         eliz::debug("[SECTION 3] LLVM-DIV function ()");
         llvm::Value *iszero = ELLVM->builder->CreateFCmpUEQ(
-            rhs, zerov, "zerodivcheck.cond"
-        );
+            rhs, zerov, "zerodivcheck.cond");
 
         eliz::debug("[SECTION 1] LLVM-DIV function ()");
         llvm::BasicBlock *ZeroBB = ELLVM->createBB("zerodivcheck.zeroexception", ELLVM->currFn);
@@ -490,17 +501,19 @@ namespace eliz
             ElseBB);
 
         eliz::debug("[SECTION 2] LLVM-DIV function ()");
-        
+
         ELLVM->builder->SetInsertPoint(ZeroBB);
         ELLVM->builder->CreateCall(ELLVM->module->getOrInsertFunction("printf", llvm::FunctionType::get(
-                                                      ELLVM->builder->getInt32Ty(),
-                                                      ELLVM->builder->getInt8Ty()->getPointerTo(),
-                                                      true)), {ELLVM->builder->CreateGlobalStringPtr("[ELIZ] (DivisionByZeroError): Division by zero not possible!", "zerodivcheck.msg")});
+                                                                                    ELLVM->builder->getInt32Ty(),
+                                                                                    ELLVM->builder->getInt8Ty()->getPointerTo(),
+                                                                                    true)),
+                                   {ELLVM->builder->CreateGlobalStringPtr("[ELIZ] (DivisionByZeroError): Division by zero not possible.", "zerodivcheck.msg")});
         ELLVM->builder->CreateCall(ELLVM->module->getOrInsertFunction("exit", llvm::FunctionType::get(
-                                                      ELLVM->builder->getVoidTy(),
-                                                      ELLVM->builder->getInt32Ty(),
-                                                      false)), {ELLVM->builder->getInt32(1)});
-        
+                                                                                  ELLVM->builder->getVoidTy(),
+                                                                                  ELLVM->builder->getInt32Ty(),
+                                                                                  false)),
+                                   {ELLVM->builder->getInt32(1)});
+
         eliz::debug("[SECTION 4] LLVM-DIV function ()");
         ELLVM->builder->CreateBr(ElseBB);
         ELLVM->builder->SetInsertPoint(ElseBB);
@@ -569,20 +582,34 @@ namespace eliz
             if (right->getType() != left->getType())
                 right = castTo(right, left->getType());
 
-            left = ELLVM->builder->CreateICmpNE(
-                left,
-                right,
-                "cmp.ne");
+            if (left->getType()->isFloatingPointTy())
+                left = ELLVM->builder->CreateFCmpUNE(
+                    left,
+                    right,
+                    "fcmp.ne");
+
+            else
+                left = ELLVM->builder->CreateICmpNE(
+                    left,
+                    right,
+                    "cmp.ne");
         }
         else if (op.name == "DOUBLE_EQ")
         {
             if (right->getType() != left->getType())
                 right = castTo(right, left->getType());
 
-            left = ELLVM->builder->CreateICmpEQ(
-                left,
-                right,
-                "cmp.eq");
+            if (left->getType()->isFloatingPointTy())
+                left = ELLVM->builder->CreateFCmpUNE(
+                    left,
+                    right,
+                    "fcmp.eq");
+
+            else
+                left = ELLVM->builder->CreateICmpEQ(
+                    left,
+                    right,
+                    "cmp.eq");
         }
         else if (op.name == "LOW_EQ")
         {
@@ -612,7 +639,7 @@ namespace eliz
         }
         else
         {
-            ELLVM->errLog("Unsupported binary operator: '" + op.value + "'", node_pos({0, 0, std::string("<FILE>")}));
+            ELLVM->errLog("Unsupported binary operator: '" + op.value + "'", position);
             exit(1);
         }
 
@@ -664,13 +691,13 @@ namespace eliz
     {
         if (namedValues.find(identifier) != namedValues.end())
         {
-            ELLVM->errLog("Variable name '" + identifier + "' already in use", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Variable name '" + identifier + "' already in use", position);
             return nullptr;
         }
 
         if (!ELLVM->currFn && !this->is_global)
         {
-            ELLVM->errLog("Variable declaration without scope. Try using the 'global' keyword before the declaration", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Variable declaration without scope. Try using the 'global' keyword before the declaration", position);
             return nullptr;
         }
         llvm::Type *varTy = nullptr;
@@ -692,7 +719,7 @@ namespace eliz
 
         if (namedValues.find(identifier) != namedValues.end() && varTy == namedValues[identifier]->getType())
         {
-            ELLVM->errLog("A variable with the same name '" + identifier + "' and type was already declared in this scope", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("A variable with the same name '" + identifier + "' and type was already declared in this scope", position);
             return nullptr;
         }
 
@@ -722,7 +749,7 @@ namespace eliz
             {
                 if (!varTy->isStructTy() && !varTy->isArrayTy())
                 {
-                    ELLVM->errLog("Can only use initialization lists with Structs and Arrays", node_pos({0, 0, "<FILE>"}));
+                    ELLVM->errLog("Can only use initialization lists with Structs and Arrays", position);
                     exit(EXIT_FAILURE);
                 }
                 init_list_expr *initList = bsc::getDerivedFromBase<expr, init_list_expr>(value);
@@ -738,7 +765,7 @@ namespace eliz
 
                     if (member->getType() != memberPtr->getType()->getNonOpaquePointerElementType())
                     {
-                        ELLVM->warnLog("Value type (" + tyToStr(member->getType()) + ") does not match with the struct member type (" + tyToStr(memberPtr->getType()->getNonOpaquePointerElementType()) + ")", node_pos({0, 0, std::string("<FILE>")}));
+                        ELLVM->warnLog("Value type (" + tyToStr(member->getType()) + ") does not match with the struct member type (" + tyToStr(memberPtr->getType()->getNonOpaquePointerElementType()) + ")", position);
                         member = castTo(member, memberPtr->getType()->getNonOpaquePointerElementType());
                     }
 
@@ -754,13 +781,13 @@ namespace eliz
         {
             if (varTy != v->getType())
             {
-                ELLVM->warnLog("Value type (" + tyToStr(v->getType()) + ") does not match with the variable type (" + tyToStr(varTy) + ")", node_pos({0, 0, std::string("<FILE>")}));
+                ELLVM->warnLog("Value type (" + tyToStr(v->getType()) + ") does not match with the variable type (" + tyToStr(varTy) + ")", position);
                 v = castTo(v, varTy);
             }
         }
 
         if (varTy->isPointerTy() && !v)
-            ELLVM->warnLog("Pointers must always be allocated or initialized, otherwise segmentation faults may occur", node_pos({0, 0, "<FILE>"}));
+            ELLVM->warnLog("Pointers must always be allocated or initialized, otherwise segmentation faults may occur", position);
 
         namedValues[identifier] = new Variable(alloca, identifier, false, v, is_constant);
         return alloca;
@@ -772,7 +799,7 @@ namespace eliz
 
         if (!var)
         {
-            ELLVM->errLog("Undefined identifier symbol: '" + symbol + "'", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Undefined identifier symbol: '" + symbol + "'", position);
             exit(EXIT_FAILURE);
         }
 
@@ -789,7 +816,7 @@ namespace eliz
 
         if (!var)
         {
-            ELLVM->errLog("The variable '" + stmtToStr(assigne) + "' has not been defined in this scope", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("The variable '" + stmtToStr(assigne) + "' has not been defined in this scope", position);
             exit(EXIT_FAILURE);
         }
 
@@ -797,7 +824,7 @@ namespace eliz
 
         if (!toAssign)
         {
-            ELLVM->errLog("Undefined value to assign to the variable", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Undefined value to assign to the variable", position);
         }
 
         if (op.name == "EQ")
@@ -806,7 +833,7 @@ namespace eliz
         }
         else
         {
-            ELLVM->errLog("Unsupported assignement operator: '" + op.value + "'", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Unsupported assignement operator: '" + op.value + "'", position);
             exit(EXIT_FAILURE);
         }
 
@@ -881,7 +908,7 @@ namespace eliz
         }
         else
         {
-            ELLVM->errLog("Unsupported unary operator", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Unsupported unary operator", position);
             return rhs->codegen(CodegenConfig());
         }
     }
@@ -892,19 +919,19 @@ namespace eliz
 
         if (!obj)
         {
-            ELLVM->errLog("Could not access `" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` members", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Could not access `" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` members", position);
             return nullptr;
         }
 
         if (structsFields.find(obj->getType()->getNonOpaquePointerElementType()) == structsFields.end())
         {
-            ELLVM->errLog("The `" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` type has no members because it is neither a structure nor a class", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("The `" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` type has no members because it is neither a structure nor a class", position);
             exit(EXIT_FAILURE);
         }
 
         if (structsFields[obj->getType()->getNonOpaquePointerElementType()].find(bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol) == structsFields[obj->getType()->getNonOpaquePointerElementType()].end())
         {
-            ELLVM->errLog("`" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` has no member named `" + bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol + "`", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("`" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` has no member named `" + bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol + "`", position);
             exit(EXIT_FAILURE);
         }
         const int memberIdx = structsFields[obj->getType()->getNonOpaquePointerElementType()][bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol];
@@ -941,13 +968,13 @@ namespace eliz
 
             if (!indices[1])
             {
-                ELLVM->errLog("Invalid index for subscript expression", node_pos({0, 0, "<FILE>"}));
+                ELLVM->errLog("Invalid index for subscript expression", position);
                 exit(EXIT_FAILURE);
             }
 
             if (!obj)
             {
-                ELLVM->errLog("Invalid object for accessing", node_pos({0, 0, "<FILE>"}));
+                ELLVM->errLog("Invalid object for accessing", position);
                 exit(EXIT_FAILURE);
             }
             eliz::debug("--------- SUBSCRIPT MIDDLE ---------");
@@ -978,7 +1005,7 @@ namespace eliz
         std::ifstream modFile(path);
         if (!modFile.good())
         {
-            ELLVM->errLog("Unable to open file `" + path + "`", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Unable to open file `" + path + "`", position);
             return nullptr;
         }
         std::string mod((std::istreambuf_iterator<char>(modFile)),

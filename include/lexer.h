@@ -2,9 +2,9 @@
 namespace eliz
 {
     typedef struct node_pos{
-        unsigned long line;
-        unsigned long col;
-        std::string file;
+        unsigned long line = 0;
+        unsigned long col  = 0;
+        std::string file   = "<file>";
     } node_pos;
 
     enum token_types
