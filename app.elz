@@ -1,21 +1,25 @@
-alias argc_ty i32;
-alias argv_ty **i8;
+import "ESL/IO";
 
-struct Result {
-    code @i8,
-    message @*i8,
-    source @*i8
+// The Point structure
+struct Point {
+    x @i64,
+    y @i64
 }
 
-funct @*Result Result::get(code @i8, message @*i8, source @*i8)
+funct @void Point::print(self)
 {
-    var @Result res = {
-        code, message, source
-    };
-    return &res;
+    Println("Point { x: {d}, y: {d} }", self.x, self.y);
 }
 
-funct main(argc @argc_ty, argv @argv_ty)
+funct @(i64, i64) getOtherPt()
 {
-    (*Result::get(0, "Exit", "main")).get();
+    return @Point { x: 0, y: 0 };
+}
+
+funct main()
+{
+    var p = @Point { x: (56), y: (18) };
+    var p2 = getOtherPt();
+    p.print();
+    p2.print();
 }

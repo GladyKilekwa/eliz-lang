@@ -10,7 +10,8 @@ namespace eliz
             UNKNOWN_TYPE,
             BASE_TYPE,
             POINTER_TO,
-            ARRAY_OF
+            ARRAY_OF,
+            TUPLE_TYPE
         } tag;
         EType()
         {
@@ -58,6 +59,22 @@ namespace eliz
         }
     };
 
+    class TupleTy : public EType
+    {
+    public:
+        std::vector<EType*> elements;
+
+        TupleTy(std::vector<EType*> Elements) : elements(Elements)
+        {
+            tag = TUPLE_TYPE;
+        }
+
+        TupleTy()
+        {
+            tag = TUPLE_TYPE;
+        }
+    };
+
     class CodegenConfig {
     public:
         bool load = true;
@@ -93,6 +110,7 @@ namespace eliz
             NUMERIC_LITERAL_EXPR,
             STRING_LITERAL_EXPR,
             BOOL_LITERAL_EXPR,
+            STRUCT_LITERAL_EXPR,
             CALL_EXPR,
             MEMBER_EXPR,
             INIT_LIST_EXPR,
@@ -587,6 +605,25 @@ namespace eliz
         llvm::Value *codegen(CodegenConfig) {
             return nullptr;
         }
+    };
+
+    class struct_literal_expr : public expr {
+    public:
+        EType *struct_type;
+        std::unordered_map<std::string, expr*> fields;
+
+        struct_literal_expr(EType *Type, std::unordered_map<std::string, expr*> Fields)
+            : struct_type(Type), fields(Fields)
+        {
+            tag = STRUCT_LITERAL_EXPR;
+        }
+
+        struct_literal_expr()
+        {
+            tag = STRUCT_LITERAL_EXPR;
+        }
+
+        llvm::Value *codegen(CodegenConfig);
     };
 
 

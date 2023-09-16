@@ -218,6 +218,17 @@ namespace eliz
                       << "  LEFT: " << repr_(bsc::getDerivedFromBase<stmt, scope_resolution>(s)->lhs) << "\n"
                       << "  RIGHT: " << repr_(bsc::getDerivedFromBase<stmt, scope_resolution>(s)->rhs) << "\n";
             return res;
+        case stmt::STRUCT_LITERAL_EXPR:
+            res = "  STRUCT LITERAL\n}\n";
+            DEBUG << "{\n"
+                  << "  FIELDS: {\n";
+            for(auto p: bsc::getDerivedFromBase<stmt, struct_literal_expr>(s)->fields)
+            {
+                DEBUG << "   " << p.first << ": " << repr_(p.second) << "\n";
+            }
+            DEBUG      << "  }\n";
+            return res;
+
         default:
             DEBUG << "No available repr_().\n";
             return "";

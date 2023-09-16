@@ -64,7 +64,7 @@ namespace eliz
                 GlobalFlag = true;
                 eat(KEYWORD);
             }
-            else if(curtok.name == "VARIADIC")
+            else if (curtok.name == "VARIADIC")
             {
                 VariadicFnFlag = true;
                 eat(KEYWORD);
@@ -93,7 +93,7 @@ namespace eliz
 
             else if (curtok.name == "IMPORT")
                 res = parse_import_stmt();
-            
+
             else if (curtok.value == "{")
                 res = parse_block_stmt();
 
@@ -101,25 +101,25 @@ namespace eliz
                 res = parse_expr();
 
             if (res->tag != stmt::FUNC_DEF_STMT && res->tag != stmt::IF_STMT && res->tag != stmt::STRUCT_DECL_STMT && res->tag != stmt::WHILE_STMT && res->tag != stmt::BLOCK_STMT)
-                eat(TOKENS[eliz::END_OF_EXPR].second, std::string("Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + (curtok_ptr-1)->value) + "'");
+                eat(TOKENS[eliz::END_OF_EXPR].second, std::string("Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + (curtok_ptr - 1)->value) + "'");
 
             eliz::debug("END OF parse_stmt()");
             clear_flags();
             return res;
         }
 
-        std::vector<stmt*> parse_block()
+        std::vector<stmt *> parse_block()
         {
-            std::vector<stmt*> res;
-            if(curtok.name == "L_CBRA")
+            std::vector<stmt *> res;
+            if (curtok.name == "L_CBRA")
             {
                 eat(SYMBOL);
-                while(curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
+                while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
                 {
                     res.push_back(parse_stmt());
                 }
                 eat("}", "Expected a '}' after the block");
-            } 
+            }
             else
             {
                 eat(":", "Expected a '{' or ':' before the block");
@@ -162,7 +162,7 @@ namespace eliz
             struct_decl_stmt *res = new struct_decl_stmt;
             res->position = curtok.pos;
             res->name = eat(IDENTIFIER).value;
-            std::pair<std::string, EType*> currTy;
+            std::pair<std::string, EType *> currTy;
             eat("{", "Expected '{' before structure declaration");
             while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
             {
@@ -170,7 +170,7 @@ namespace eliz
                 eat("@", "Need a type for the structure member");
                 currTy.second = parse_type();
                 res->types.push_back(currTy);
-                while(curtok.value == ",")
+                while (curtok.value == ",")
                 {
                     eat(SYMBOL);
                     currTy.first = eat(IDENTIFIER).value;
@@ -190,7 +190,7 @@ namespace eliz
             stmt *body = parse_stmt();
             stmt *elseBody = nullptr;
 
-            if(curtok.name == "ELSE")
+            if (curtok.name == "ELSE")
             {
                 eat(KEYWORD);
                 elseBody = parse_stmt();
@@ -224,30 +224,31 @@ namespace eliz
 
             expr *name = parse_scope_res();
 
-            std::vector<expr*> args;
-            std::vector<bsc::triplet<std::string, EType*, bool>> params;
+            std::vector<expr *> args;
+            std::vector<bsc::triplet<std::string, EType *, bool>> params;
 
             if (curtok.name == "L_PAR")
             {
                 eat("(", "Expected a '('");
-                
-                if(curtok.name != "R_PAR")
+
+                if (curtok.name != "R_PAR")
                 {
-                    do {
+                    do
+                    {
                         bool is_ref = false;
-                        if(curtok.name == "AMPSAND")
+                        if (curtok.name == "AMPSAND")
                         {
                             is_ref = true;
                             eat(SYMBOL);
                         }
                         std::string param_name = eat(IDENTIFIER).value;
                         EType *param_ty = nullptr;
-                        if(curtok.name == "TYPE_SPEC")
+                        if (curtok.name == "TYPE_SPEC")
                         {
                             eat(SYMBOL);
                             param_ty = parse_type();
                         }
-                        params.push_back(bsc::triplet<std::string, EType*, bool>(param_name, param_ty, is_ref));
+                        params.push_back(bsc::triplet<std::string, EType *, bool>(param_name, param_ty, is_ref));
                         if (curtok.name != "COMMA")
                             break;
 
@@ -265,11 +266,12 @@ namespace eliz
             func_proto_stmt *proto = bsc::getDerivedFromBase<stmt, func_proto_stmt>(parse_func_proto());
             std::vector<stmt *> body;
 
-            if(curtok.value == ";")
+            if (curtok.value == ";")
             {
                 return proto;
             }
-            else {
+            else
+            {
                 body = parse_block();
             }
 
@@ -398,41 +400,41 @@ namespace eliz
         std::string encode_str(std::string s)
         {
             std::string res;
-            for(std::string::const_iterator it = s.begin(); it != s.end();)
+            for (std::string::const_iterator it = s.begin(); it != s.end();)
             {
                 char c = *(it++);
-                if(c == '\\' && it != s.end())
+                if (c == '\\' && it != s.end())
                 {
-                    switch(*it++)
+                    switch (*it++)
                     {
-                        case '"': /* Backslash */
-                            c = '"';
-                            break;
-                        case 'n': /* Line feed/New line */
-                            c = '\n';
-                            break;
-                        case 't': /* Horizontal tab */
-                            c = '\t';
-                            break;
-                        case 'a': /* Audible bell */
-                            c = '\a';
-                            break;
-                        case 'b': /* Backspace */
-                            c = '\b';
-                            break;
-                        case 'f': /* Form feed/New page */
-                            c = '\f';
-                            break;
-                        case 'r': /* Carriage return */
-                            c = '\r';
-                            break;
-                        case 'v': /* Vertical tab */
-                            c = '\v';
-                            break;
+                    case '"': /* Backslash */
+                        c = '"';
+                        break;
+                    case 'n': /* Line feed/New line */
+                        c = '\n';
+                        break;
+                    case 't': /* Horizontal tab */
+                        c = '\t';
+                        break;
+                    case 'a': /* Audible bell */
+                        c = '\a';
+                        break;
+                    case 'b': /* Backspace */
+                        c = '\b';
+                        break;
+                    case 'f': /* Form feed/New page */
+                        c = '\f';
+                        break;
+                    case 'r': /* Carriage return */
+                        c = '\r';
+                        break;
+                    case 'v': /* Vertical tab */
+                        c = '\v';
+                        break;
 
-                        default:
-                            throw_warn(std::string("Unknown escape sequence: `")+c+(*it)+"`");
-                            continue;
+                    default:
+                        throw_warn(std::string("Unknown escape sequence: `") + c + (*it) + "`");
+                        continue;
                     }
                 }
                 res += c;
@@ -451,7 +453,7 @@ namespace eliz
             else if (tk == CONSTANT)
             {
                 std::string num = eat(CONSTANT).value;
-                if(std::count(num.begin(), num.end(), '.') >= 1)
+                if (std::count(num.begin(), num.end(), '.') >= 1)
                     return new numeric_literal_expr(std::stod(num), true);
                 return new numeric_literal_expr((double)(std::stoi(num)), false);
             }
@@ -478,7 +480,7 @@ namespace eliz
                 while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
                 {
                     res->values.push_back(parse_expr());
-                    while(curtok.name == "COMMA")
+                    while (curtok.name == "COMMA")
                     {
                         eat(SYMBOL);
                         res->values.push_back(parse_expr());
@@ -486,6 +488,10 @@ namespace eliz
                 }
                 eat("}", "Expected a '}' after the initializer list");
                 return res;
+            }
+            else if (tk == SYMBOL && curtok.value == "@")
+            {
+                return parse_struct_literal();
             }
             else
             {
@@ -510,17 +516,21 @@ namespace eliz
             if (curtok.value == "sizeof")
             {
                 eat(KEYWORD);
-                std::variant<EType*, expr*> val;
+                std::variant<EType *, expr *> val;
                 bool isexpr = true;
-                if(curtok.value == "@") {
+                if (curtok.value == "@")
+                {
                     eat(SYMBOL);
                     val = (parse_type());
                     isexpr = false;
                 }
-                else val = parse_unary_expr();
+                else
+                    val = parse_unary_expr();
 
-                if(isexpr) return new sizeof_expr(std::get<expr*>(val));
-                else return new sizeof_expr(std::get<EType*>(val));
+                if (isexpr)
+                    return new sizeof_expr(std::get<expr *>(val));
+                else
+                    return new sizeof_expr(std::get<EType *>(val));
             }
             return parse_unary_expr();
         }
@@ -617,7 +627,7 @@ namespace eliz
             eliz::debug("expr *parse_scope_res()");
             expr *left = parse_primary_expr();
 
-            while(curtok.name == "SCOPE")
+            while (curtok.name == "SCOPE")
             {
                 eat(OPERATOR);
                 left = new scope_resolution(left, parse_primary_expr());
@@ -625,6 +635,32 @@ namespace eliz
             }
 
             return left;
+        }
+
+        expr *parse_struct_literal()
+        {
+            eliz::debug("expr *parse_struct_literal()");
+            eat(SYMBOL);
+            std::unordered_map<std::string, expr*> res_map;
+            EType *str_type = parse_type();
+            eat("{", "Expected a '{' after struct literal type");
+            eliz::debug("[LOOP] expr *parse_struct_literal()");
+            while (curtok.value != "}" && curtok.type_ != EOFILE)
+            {
+                std::pair<std::string, expr *> field;
+                field.first = eat(IDENTIFIER).value;
+                eat(":", "Expected a ':' after struct field name, in struct literal");
+                field.second = parse_expr();
+                res_map.insert(field);
+                if(curtok.value != "}")
+                {
+                    eat(",", "Expected a ',' or a '}' after field, in struct literal");
+                }
+            }
+            eat("}", "Expected a '}' after struct literal");
+            eliz::debug("[END] expr *parse_struct_literal()");
+
+            return new struct_literal_expr(str_type, res_map);
         }
 
         expr *parse_member_expr()
@@ -690,9 +726,9 @@ namespace eliz
                 eat(SYMBOL);
                 uint32_t arrSize = 0;
                 EType *elType = nullptr;
-                if(curtok.type_ == CONSTANT)
+                if (curtok.type_ == CONSTANT)
                 {
-                    if(std::stoi(curtok.value) == 0)
+                    if (std::stoi(curtok.value) == 0)
                         throw_syntax_err("Array types must be sized or unsized, not 0-sized");
 
                     arrSize = std::stoi(eat(CONSTANT).value);
@@ -700,7 +736,8 @@ namespace eliz
                 eat("]", "Expected a ']' or a size for the array type");
 
                 elType = parse_type();
-                if(!elType) throw_syntax_err("Expected a type for the array");
+                if (!elType)
+                    throw_syntax_err("Expected a type for the array");
                 return new ArrayOf(elType, arrSize);
             }
             else if (curtok.name == "MUL")
@@ -709,13 +746,28 @@ namespace eliz
                 EType *pointedTo = parse_type();
                 return new PointerTo(pointedTo);
             }
+            else if (curtok.name == "L_PAR")
+            {
+                eat(SYMBOL);
+                std::vector<EType*> tys;
+                while (curtok.name != "R_PAR" && curtok.type_ != EOFILE)
+                {
+                    tys.push_back(parse_type());
+                    if(curtok.name != "R_PAR")
+                    {
+                        eat(",", "Expected a ',' as type separator, in tuple type");
+                    }
+                }
+                eat(")", "Expected a ')' to close the tuple type");
+                return new TupleTy(tys);
+            }
             else if (curtok.type_ == IDENTIFIER)
             {
                 return new BaseType(eat(IDENTIFIER).value);
             }
             else
             {
-                throw_syntax_err("Unexpected token '"+curtok.value+"' while expecting a type");
+                throw_syntax_err("Unexpected token '" + curtok.value + "' while expecting a type");
             }
         }
 
@@ -759,7 +811,7 @@ namespace eliz
             if (curtok.value == Value && curtok.type_ != EOFILE)
                 return advance();
 
-            else 
+            else
             {
                 eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.col).log();
                 exit(EXIT_FAILURE);
@@ -772,9 +824,9 @@ namespace eliz
         std::string file;
         token_list::iterator curtok_ptr{tok_list.begin()};
         eliz::token curtok{*curtok_ptr};
-        
+
         /* Flags */
-        bool GlobalFlag {false};
-        bool VariadicFnFlag {false};
+        bool GlobalFlag{false};
+        bool VariadicFnFlag{false};
     };
 }

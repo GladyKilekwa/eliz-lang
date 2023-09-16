@@ -5,7 +5,8 @@
             "includePath": [
                 "${workspaceFolder}/**",
                 "/usr/include/llvm-14",
-                "/usr/include/llvm-c-14"
+                "/usr/include/llvm-c-14",
+                "C:/Program Files/msys64/mingw64/include/llvm/Support"
             ],
             "defines": [],
             "intelliSenseMode": "linux-clang-x64"
