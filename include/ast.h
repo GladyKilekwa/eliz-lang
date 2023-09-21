@@ -62,9 +62,9 @@ namespace eliz
     class TupleTy : public EType
     {
     public:
-        std::vector<EType*> elements;
+        std::vector<EType *> elements;
 
-        TupleTy(std::vector<EType*> Elements) : elements(Elements)
+        TupleTy(std::vector<EType *> Elements) : elements(Elements)
         {
             tag = TUPLE_TYPE;
         }
@@ -75,21 +75,24 @@ namespace eliz
         }
     };
 
-    class CodegenConfig {
+    class CodegenConfig
+    {
     public:
         bool load = true;
         llvm::BasicBlock *condBB = nullptr;
-        llvm::BasicBlock *endBB  = nullptr;
+        llvm::BasicBlock *endBB = nullptr;
 
-        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr):
-            load(Load), condBB(CondBB), endBB(EndBB)
-        {}
+        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr) : load(Load), condBB(CondBB), endBB(EndBB)
+        {
+        }
 
         CodegenConfig() = default;
         ~CodegenConfig()
         {
-            if(condBB) delete condBB;
-            if(endBB)  delete endBB;
+            if (condBB)
+                delete condBB;
+            if (endBB)
+                delete endBB;
         }
     };
 
@@ -278,7 +281,7 @@ namespace eliz
         EType *var_type;
         std::string identifier;
         expr *value;
-        
+
         var_decl_stmt()
         {
             tag = VAR_DECL_STMT;
@@ -294,7 +297,7 @@ namespace eliz
     class func_proto_stmt : public stmt
     {
     public:
-        std::vector<bsc::triplet<std::string, EType*, bool>> parameters;
+        std::vector<bsc::triplet<std::string, EType *, bool>> parameters;
         expr *symbol;
         EType *ret_type;
         bool variadic;
@@ -314,8 +317,8 @@ namespace eliz
     {
     public:
         func_proto_stmt *proto;
-        std::vector<stmt*> body;
-        func_def_stmt(func_proto_stmt *proto, std::vector<stmt*> body)
+        std::vector<stmt *> body;
+        func_def_stmt(func_proto_stmt *proto, std::vector<stmt *> body)
             : proto(proto), body(body)
         {
             tag = FUNC_DEF_STMT;
@@ -468,7 +471,8 @@ namespace eliz
         {
             tag = INIT_LIST_EXPR;
         }
-        llvm::Value *codegen(CodegenConfig) {
+        llvm::Value *codegen(CodegenConfig)
+        {
             return nullptr;
         }
     };
@@ -567,15 +571,17 @@ namespace eliz
             tag = CONTINUE_STMT;
         }
 
-        llvm::Value *codegen(CodegenConfig) {
+        llvm::Value *codegen(CodegenConfig)
+        {
             return nullptr;
         }
     };
 
-    class sizeof_expr : public expr {
+    class sizeof_expr : public expr
+    {
     public:
         bool is_expr = true;
-        std::variant<EType*, expr*> value;
+        std::variant<EType *, expr *> value;
 
         sizeof_expr(EType *ty)
         {
@@ -602,18 +608,22 @@ namespace eliz
             tag = BREAK_STMT;
         }
 
-        llvm::Value *codegen(CodegenConfig) {
+        llvm::Value *codegen(CodegenConfig)
+        {
             return nullptr;
         }
     };
 
-    class struct_literal_expr : public expr {
+    class struct_literal_expr : public expr
+    {
     public:
         EType *struct_type;
-        std::unordered_map<std::string, expr*> fields;
+        std::map<std::string, expr *> fields;
+        bool is_unnamed = false;
+        bool is_cast    = false;
 
-        struct_literal_expr(EType *Type, std::unordered_map<std::string, expr*> Fields)
-            : struct_type(Type), fields(Fields)
+        struct_literal_expr(EType *Type, std::map<std::string, expr *> Fields, bool isUnnamed = false, bool isCast = false)
+            : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast)
         {
             tag = STRUCT_LITERAL_EXPR;
         }
@@ -625,8 +635,6 @@ namespace eliz
 
         llvm::Value *codegen(CodegenConfig);
     };
-
-
 
     std::string typeToStr(EType *ty)
     {
@@ -673,9 +681,14 @@ namespace eliz
         case stmt::STRING_LITERAL_EXPR:
             return bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value;
 
+        case stmt::NUMERIC_LITERAL_EXPR:
+            return bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->is_fp ? std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value) : std::to_string((uint64_t) std::round(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value));
+
         case stmt::RETURN_STMT:
             return "return " + stmtToStr(bsc::getDerivedFromBase<stmt, return_stmt>(s)->value);
+
         default:
+            return "<tag-"+std::to_string((int) s->tag)+">";
             std::cerr << "AST Node (" << s->tag << ") string not implemented\n";
             break;
         }

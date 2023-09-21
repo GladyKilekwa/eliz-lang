@@ -91,8 +91,8 @@ namespace eliz
             }
         case EType::ETypeTag::TUPLE_TYPE:
         {
-            std::vector<llvm::Type*> tys;
-            for (EType* t: bsc::getDerivedFromBase<EType, TupleTy>(ty)->elements)
+            std::vector<llvm::Type *> tys;
+            for (EType *t : bsc::getDerivedFromBase<EType, TupleTy>(ty)->elements)
             {
                 tys.push_back(getTyFromEType(t));
             }
@@ -178,6 +178,12 @@ namespace eliz
 
             res = ELLVM->builder->CreateIntToPtr(v, ty, "cast.inttoptr");
         }
+        else if (vTy->isStructTy() && ty->isStructTy())
+        {
+            eliz::debug("======== struct && struct: castTo() ========");
+
+            res = v;
+        }
 
         if (vTy == ty)
         {
@@ -216,12 +222,10 @@ namespace eliz
             DEBUG << "[debug] SYMBOL: " << sym << "\n";
             fn = structsMethods[(bsc::getDerivedFromBase<expr, member_expr>(caller)->object)->codegen(CodegenConfig())->getType()][stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop)];
             break;
-        case stmt::STRING_LITERAL_EXPR:
-            eliz::debug("STRING EXPR GETFN");
+        default:
+            eliz::debug("OTHER EXPR GETFN");
             sym = stmtToStr(caller);
             fn = ELLVM->module->getFunction(sym);
-            break;
-        default:
             break;
         }
         if (!fn)
@@ -646,6 +650,22 @@ namespace eliz
                 right,
                 "cmp.oge");
         }
+        else if (op.name == "AND")
+        {
+            // &&/and
+            left = castTo(left, ELLVM->builder->getInt1Ty());
+            right = castTo(right, ELLVM->builder->getInt1Ty());
+
+            left = ELLVM->builder->CreateAnd(left, right, "bin.and");
+        }
+        else if (op.name == "OR")
+        {
+            // ||/or
+            left = castTo(left, ELLVM->builder->getInt1Ty());
+            right = castTo(right, ELLVM->builder->getInt1Ty());
+
+            left = ELLVM->builder->CreateOr(left, right, "bin.or");
+        }
         else
         {
             ELLVM->errLog("Unsupported binary operator: '" + op.value + "'", position);
@@ -1063,47 +1083,57 @@ namespace eliz
     llvm::Value *struct_literal_expr::codegen(CodegenConfig cfg)
     {
         llvm::Type *ty = getTyFromEType(this->struct_type);
-        llvm::AllocaInst *var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
-        for (auto p : this->fields)
+        if (ty->isStructTy())
         {
-            uint64_t fieldIdx = 0;
-            if (structsFields.find(ty) != structsFields.end())
+            if (bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getNumElements() < fields.size())
             {
-                if (structsFields.at(ty).find(p.first) != structsFields.at(ty).end())
-                    fieldIdx = structsFields.at(ty).at(p.first);
+                ELLVM->errLog("More fields than expected in struct literal", this->position);
+            }
+        }
+        llvm::AllocaInst *var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
+        uint64_t counter = 0;
+        eliz::debug("[START] llvm::Value *struct_literal_expr::codegen() -> count: " + std::to_string(fields.size()));
+        for (auto const& p : this->fields)
+        {
+            uint64_t fieldIdx = counter;
+            if (!this->is_unnamed)
+            {
+                if (structsFields.find(ty) != structsFields.end())
+                {
+                    if (structsFields.at(ty).find(p.first) != structsFields.at(ty).end())
+                        fieldIdx = structsFields.at(ty).at(p.first);
 
+                    else
+                    {
+                        ELLVM->errLog("The field '" + p.first + "' is not a valid field", this->position);
+                    }
+                }
                 else
                 {
-                    ELLVM->errLog("The field '" + p.first + "' is not a valid field", this->position);
+                    ELLVM->errLog("The type '" + tyToStr(ty) + "' does not have any fields", this->position);
                     exit(1);
                 }
             }
-            else
-            {
-                ELLVM->errLog("The type '" + tyToStr(ty) + "' does not have any fields", this->position);
-                exit(1);
-            }
 
-            llvm::Value *fieldPtr = ELLVM->builder->CreateGEP(ty, var, {
-                ELLVM->builder->getInt32(0),
-                ELLVM->builder->getInt32(fieldIdx)
-            }, "structlit.access."+std::to_string(fieldIdx));
+            llvm::Value *fieldPtr = ELLVM->builder->CreateGEP(ty, var, {ELLVM->builder->getInt32(0), ELLVM->builder->getInt32(fieldIdx)}, "structlit.access." + std::to_string(fieldIdx));
             llvm::Value *fieldVal = p.second->codegen(CodegenConfig());
-            if(!fieldVal)
+            if (!fieldVal)
             {
                 ELLVM->errLog("Bad value for struct literal", p.second->position);
                 exit(1);
             }
 
-            if(fieldVal->getType() != bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx))
+            if (fieldVal->getType() != bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx))
             {
-                ELLVM->warnLog("Value type ("+tyToStr(fieldVal->getType())+") does not match with field type ("+tyToStr(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx))+")", this->position);
+                ELLVM->warnLog("Value type (" + tyToStr(fieldVal->getType()) + ") does not match with field type (" + tyToStr(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)) + ")", this->position);
             }
 
             ELLVM->builder->CreateStore(fieldVal, fieldPtr);
+            counter++;
         }
 
-        if(!cfg.load) return var;
+        if (!cfg.load)
+            return var;
 
         return ELLVM->builder->CreateLoad(ty, var, "structlit.load");
     }

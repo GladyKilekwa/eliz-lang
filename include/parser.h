@@ -256,6 +256,11 @@ namespace eliz
                 }
                 eat(")", "Expected a ')'");
             }
+
+            if (curtok.value == "->") {
+                throw_syntax_err("Functions return type are mentionned after the 'funct' keyword; e.g: \"funct@...\"");
+            }
+
             DEBUG << "FUNC ARGS SIZE: " << args.size() << std::endl;
 
             return new func_proto_stmt(params, name, ret_type, variadic);
@@ -641,26 +646,41 @@ namespace eliz
         {
             eliz::debug("expr *parse_struct_literal()");
             eat(SYMBOL);
-            std::unordered_map<std::string, expr*> res_map;
+            std::map<std::string, expr *> res_map;
             EType *str_type = parse_type();
+            bool isunnamed = false;
+            if (curtok.value == "->")
+            {
+                isunnamed = true;
+                advance();
+            }
+
             eat("{", "Expected a '{' after struct literal type");
             eliz::debug("[LOOP] expr *parse_struct_literal()");
+            uint64_t counter = 0;
             while (curtok.value != "}" && curtok.type_ != EOFILE)
             {
                 std::pair<std::string, expr *> field;
-                field.first = eat(IDENTIFIER).value;
-                eat(":", "Expected a ':' after struct field name, in struct literal");
+                field.first = std::to_string(counter);
+                if (!isunnamed)
+                {
+                    field.first = eat(IDENTIFIER).value;
+                    eat(":", "Expected a ':' after struct field name, in struct literal");
+                }
                 field.second = parse_expr();
-                res_map.insert(field);
-                if(curtok.value != "}")
+                res_map.insert(res_map.end(), field);
+                eliz::debug("Field of struct literal counter: " + std::to_string(counter) + "\n");
+                if (curtok.value != "}")
                 {
                     eat(",", "Expected a ',' or a '}' after field, in struct literal");
                 }
+
+                counter++;
             }
             eat("}", "Expected a '}' after struct literal");
-            eliz::debug("[END] expr *parse_struct_literal()");
+            eliz::debug("\n[END] COUNTER: "+std::to_string(counter+1)+" expr *parse_struct_literal()\n");
 
-            return new struct_literal_expr(str_type, res_map);
+            return new struct_literal_expr(str_type, res_map, isunnamed);
         }
 
         expr *parse_member_expr()
@@ -676,7 +696,7 @@ namespace eliz
                 prop = parse_scope_res();
                 if (prop->tag != stmt::IDENTIFIER_EXPR)
                 {
-                    throw_syntax_err("Missing member to access");
+                    throw_syntax_err("The member to access must always be an identifier");
                 }
 
                 object = new member_expr(
@@ -749,11 +769,11 @@ namespace eliz
             else if (curtok.name == "L_PAR")
             {
                 eat(SYMBOL);
-                std::vector<EType*> tys;
+                std::vector<EType *> tys;
                 while (curtok.name != "R_PAR" && curtok.type_ != EOFILE)
                 {
                     tys.push_back(parse_type());
-                    if(curtok.name != "R_PAR")
+                    if (curtok.name != "R_PAR")
                     {
                         eat(",", "Expected a ',' as type separator, in tuple type");
                     }

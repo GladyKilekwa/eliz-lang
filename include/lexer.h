@@ -72,6 +72,7 @@ namespace eliz
             {"POW", "^", OPERATOR},
             {"ARROW", "->", OPERATOR},
             {"SCOPE", "::", OPERATOR},
+            {"PIPE", "|", OPERATOR},
             /* Symbols */
             {"TYPE_SPEC", "@", SYMBOL},
             {"PERCENT", "%", SYMBOL},
@@ -261,7 +262,7 @@ namespace eliz
             #define incit {if(it != code.end()){ it++; col++;} else break;}
             #define notend it != code.end()
             #define _end it == code.end()
-            #define get_curr_pos() node_pos({line, col, "<FILE>"})
+            #define get_curr_pos() node_pos({line, col, this->file_name})
             #define check_and_inc_ln() if(dit == '\n'){ line++; col = 0;}
 
             while(it != code.end())

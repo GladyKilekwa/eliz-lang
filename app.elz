@@ -1,25 +1,24 @@
-import "ESL/IO";
+import "ESL/IO"; // Println, Printf, Prints...
 
-// The Point structure
 struct Point {
-    x @i64,
-    y @i64
+    x @i32,
+    y @i32
 }
 
-funct @void Point::print(self)
+funct @Point Point::new()
 {
-    Println("Point { x: {d}, y: {d} }", self.x, self.y);
+    return @Point -> { 0, 0 };
 }
 
-funct @(i64, i64) getOtherPt()
+funct @Point Point::__add__(self, p @Point)
 {
-    return @Point { x: 0, y: 0 };
+    return ( @Point -> {self.x + p.x, self.y + p.y} );
 }
 
 funct main()
 {
-    var p = @Point { x: (56), y: (18) };
-    var p2 = getOtherPt();
-    p.print();
-    p2.print();
+    var @Point p1;
+    p1 = @Point { x: 90, y: 40 } + @Point { x: 10, y: 50 };
+
+    Println("({d}, {d})", p1.x, p1.y);
 }

@@ -21,21 +21,21 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 
 #ifdef DEBUG_MODE
-    #define DEBUG std::cout
+#define DEBUG std::cout
 #else
-    #define DEBUG std::ostringstream()
+#define DEBUG std::ostringstream()
 #endif
 
 #if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
-    #include <windows.h>
-    #include <filesystem>
-    namespace FS = std::filesystem;
+#include <windows.h>
+#include <filesystem>
+namespace FS = std::filesystem;
 #else
-    #include <experimental/filesystem>
-    namespace FS = std::experimental::filesystem;
+#include <experimental/filesystem>
+namespace FS = std::experimental::filesystem;
 #endif
 
 #include "../include/basic.hpp" // By HYCO-CORP
@@ -89,156 +89,95 @@
 namespace eliz
 {
     const std::string VERSION = "0.0.3";
+    uint64_t repr_width = 0;
     std::string repr_args(std::vector<expr *> args);
     std::string repr_cmpd(std::vector<stmt *> args);
     std::string repr_args(std::vector<std::string> args);
     std::string repr_(stmt *s)
     {
-        std::string res;
-        if (s == nullptr || !s)
-        {
+#define GETW std::setw(repr_width * 3) << ""
+
+        std::stringstream res;
+        if (!s)
             return "NULLPTR";
-        }
+
+        res << "[" << s->position.file << " | line " << s->position.line << " | col " << s->position.col << "]\n";
+
         switch (s->tag)
         {
         case stmt::NUMERIC_LITERAL_EXPR:
-            return (
-                "NUMERIC LITERAL: " + std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value) + "\n");
+            res << GETW << ("NUMERIC LITERAL: " + std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value));
             break;
         case stmt::IDENTIFIER_EXPR:
-            return (
-                "IDENTIFIER EXPR: " + bsc::getDerivedFromBase<stmt, identifier_expr>(s)->symbol + "\n");
+            res << GETW << ("IDENTIFIER EXPR: " + bsc::getDerivedFromBase<stmt, identifier_expr>(s)->symbol);
             break;
         case stmt::STRING_LITERAL_EXPR:
-            return (
-                "STRING LITERAL: \"" + bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value + "\" \n");
+            res << GETW << ("STRING LITERAL: \"" + bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value + "\"");
             break;
         case stmt::BINARY_EXPR:
-            res = "  BINARY EXPR (Operator: " + bsc::getDerivedFromBase<stmt, binary_expr>(s)->op.value + ")\n}\n";
-            DEBUG << "{\n"
-                      << "  " << repr_(bsc::getDerivedFromBase<stmt, binary_expr>(s)->lhs)
-                      << "  " << repr_(bsc::getDerivedFromBase<stmt, binary_expr>(s)->rhs);
-            return res;
-            // return repr_(new stmt(*bsc::getDerivedFromBase<expr, binary_expr>(bsc::getDerivedFromBase<stmt, expr>(s))->lhs)) + bsc::getDerivedFromBase<expr, binary_expr>(bsc::getDerivedFromBase<stmt, expr>(s))->op.value + repr_(new stmt(*bsc::getDerivedFromBase<expr, binary_expr>(bsc::getDerivedFromBase<stmt, expr>(s))->rhs));
+            res << GETW << "BINARY EXPR (Operator: " + bsc::getDerivedFromBase<stmt, binary_expr>(s)->op.value + ") {\n";
+            repr_width++;
+            res << GETW << "LHS: " << repr_(bsc::getDerivedFromBase<stmt, binary_expr>(s)->lhs)
+                << GETW << "RHS: " << repr_(bsc::getDerivedFromBase<stmt, binary_expr>(s)->rhs);
+            repr_width--;
+            res << GETW << "}";
             break;
         case stmt::VAR_DECL_STMT:
-            res = "  VAR DECL\n}\n";
-            DEBUG << std::boolalpha;
-            DEBUG << "{\n"
-                      << "  NAME: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier << "\n"
-                      << "  VALUE: " << (bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->value != nullptr ? repr_(bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->value) : "UNDEFINED\n")
-                      << "  TYPE: " << typeToStr(bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->var_type) << "\n"
-                      << "  CONSTANT: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->is_constant << "\n"
-                      << "  GLOBAL: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->is_global << "\n";
-            return res;
-        case stmt::FUNC_DEF_STMT:
-            res = "  FUNC DEF\n}\n";
-            DEBUG << "{\n"
-                      << "  NAME: " << stmtToStr(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->symbol) << "\n"
-                      << "  RET TYPE: " << (bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type != nullptr ? (typeToStr(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type) + "\n") : "UNDEFINED\n")
-                      << "  BODY: " << repr_cmpd(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->body) << "\n";
-            return res;
-        case stmt::FUNC_PROTO_STMT:
-            res = "  FUNC PROTO\n}\n";
-            DEBUG << "{\n"
-                      << "  NAME: " << stmtToStr(bsc::getDerivedFromBase<stmt, func_proto_stmt>(s)->symbol) << "\n"
-                      << "  RET TYPE: " << (bsc::getDerivedFromBase<stmt, func_proto_stmt>(s)->ret_type != nullptr ? (typeToStr(bsc::getDerivedFromBase<stmt, func_proto_stmt>(s)->ret_type) + "\n") : "UNDEFINED\n")
-                      << "\n";
-            return res;
-        case stmt::IF_STMT:
-            res = "  IF STMT\n}\n";
-            DEBUG << "{\n"
-                      << "  CONDITION: " << repr_(bsc::getDerivedFromBase<stmt, if_stmt>(s)->condition) << "\n"
-                      << "  BODY: " << repr_(bsc::getDerivedFromBase<stmt, if_stmt>(s)->body) << "\n";
-            return res;
-        case stmt::ASSIGN_EXPR:
-            res = "  ASSIGNMENT EXPR\n}\n";
-            DEBUG << "{\n"
-                      << "  ASSIGNE: " << repr_(bsc::getDerivedFromBase<stmt, assign_expr>(s)->assigne) << "\n"
-                      << "  VALUE: " << repr_(bsc::getDerivedFromBase<stmt, assign_expr>(s)->value) << "\n"
-                      << "  OP: " << bsc::getDerivedFromBase<stmt, assign_expr>(s)->op.value << "\n";
-            return res;
-        case stmt::MEMBER_EXPR:
-            res = "  MEMBER EXPR\n}\n";
-            DEBUG << "{\n"
-                      << "  OBJECT: " << repr_(bsc::getDerivedFromBase<stmt, member_expr>(s)->object) << "\n"
-                      << "  PROPERTY: " << repr_(bsc::getDerivedFromBase<stmt, member_expr>(s)->prop) << "\n";
-            return res;
-        case stmt::CALL_EXPR:
-            res = "  CALL EXPR\n}\n";
-            DEBUG << "{\n"
-                      << "  CALLER: " << repr_(bsc::getDerivedFromBase<stmt, call_expr>(s)->caller) << "\n"
-                      << "  ARGS: {" << repr_args(bsc::getDerivedFromBase<stmt, call_expr>(s)->args) << "}\n";
-            return res;
-        case stmt::UNARY_EXPR:
-            res = "  UNARY EXPR\n}\n";
-            DEBUG << "{\n"
-                      << "  VALUE: " << repr_(bsc::getDerivedFromBase<stmt, unary_expr>(s)->rhs) << "\n"
-                      << "  OP: " << bsc::getDerivedFromBase<stmt, unary_expr>(s)->op.value << "\n";
-            return res;
-        case stmt::BOOL_LITERAL_EXPR:
-            return (
-                "BOOLEAN LITERAL: " + std::to_string(bsc::getDerivedFromBase<stmt, bool_literal_expr>(s)->value) + "\n");
+            res << std::boolalpha;
+            res << GETW << "VAR DECL {\n";
+            repr_width++;
+            res << GETW << "NAME: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier << "\n"
+                << GETW << "VALUE: " << (bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->value != nullptr ? repr_(bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->value) + "\n" : "UNDEFINED\n")
+                << GETW << "TYPE: " << typeToStr(bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->var_type) << "\n"
+                << GETW << "CONSTANT: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->is_constant << "\n"
+                << GETW << "GLOBAL: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->is_global << "\n";
+            repr_width--;
+            res << GETW << "}";
             break;
-        case stmt::STRUCT_DECL_STMT:
-            res = "  STRUCT DECLARATION\n}\n";
-            DEBUG << "{\n";
-            DEBUG << "  TYPES:\n";
-            for (auto p : bsc::getDerivedFromBase<stmt, struct_decl_stmt>(s)->types)
+
+        case stmt::FUNC_DEF_STMT:
+            res << GETW << "FUNCTION DEFINITION {\n";
+            repr_width++;
+            res << GETW << "SYMBOL: " << stmtToStr(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->symbol) << "\n"
+                << GETW << "RETURN TYPE: " << (bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type != nullptr ? (typeToStr(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type) + "\n") : "UNDEFINED\n")
+                << GETW << "BODY: {\n";
+
+            repr_width++;
+            for (stmt *&t : bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->body)
             {
-                DEBUG << "\t " << p.first << "(" << typeToStr(p.second) << ")\n";
+                res << repr_(t) << ",\n";
             }
-            DEBUG << "  NAME: " << bsc::getDerivedFromBase<stmt, struct_decl_stmt>(s)->name << "\n";
-            return res;
-        case stmt::RETURN_STMT:
-            res = "  RETURN STMT\n}\n";
-            DEBUG << "{\n"
-                      << "  VALUE: " << (bsc::getDerivedFromBase<stmt, return_stmt>(s)->value == nullptr ? "<none>" : repr_(bsc::getDerivedFromBase<stmt, return_stmt>(s)->value)) << "\n";
-            return res;
-        case stmt::INIT_LIST_EXPR:
-            res = "  INIT LIST EXPR\n}\n";
-            DEBUG << "{\n"
-                      << "  VALUES: {" << repr_args(bsc::getDerivedFromBase<stmt, init_list_expr>(s)->values) << "}\n";
-            return res;
-        case stmt::SUBSCRIPT_EXPR:
-            res = "  SUBSCRIPT EXPR\n}\n";
-            DEBUG << "{\n"
-                      << "  OBJECT: " << repr_(bsc::getDerivedFromBase<stmt, subscript_expr>(s)->object) << "\n"
-                      << "  INDEX: " << repr_(bsc::getDerivedFromBase<stmt, subscript_expr>(s)->index) << "\n";
-            return res;
-        case stmt::ALIAS_STMT:
-            res = "  ALIAS STMT\n}\n";
-            DEBUG << "{\n"
-                      << "  ALIAS: " << (bsc::getDerivedFromBase<stmt, alias_stmt>(s)->identifier) << "\n"
-                      << "  TYPE: " << typeToStr(bsc::getDerivedFromBase<stmt, alias_stmt>(s)->type) << "\n";
-            return res;
-        case stmt::SCOPE_RES_EXPR:
-            res = "  SCOPRE RESOLUTION\n}\n";
-            DEBUG << "{\n"
-                      << "  LEFT: " << repr_(bsc::getDerivedFromBase<stmt, scope_resolution>(s)->lhs) << "\n"
-                      << "  RIGHT: " << repr_(bsc::getDerivedFromBase<stmt, scope_resolution>(s)->rhs) << "\n";
-            return res;
-        case stmt::STRUCT_LITERAL_EXPR:
-            res = "  STRUCT LITERAL\n}\n";
-            DEBUG << "{\n"
-                  << "  FIELDS: {\n";
-            for(auto p: bsc::getDerivedFromBase<stmt, struct_literal_expr>(s)->fields)
-            {
-                DEBUG << "   " << p.first << ": " << repr_(p.second) << "\n";
-            }
-            DEBUG      << "  }\n";
-            return res;
+            repr_width--;
+            res << GETW << "}\n";
+            repr_width--;
+            res << GETW << "}";
+            break;
+
+        case stmt::CALL_EXPR:
+            res << GETW << "CALL EXPRESSION {\n";
+            repr_width++;
+            res << GETW << "CALLER: " << repr_(bsc::getDerivedFromBase<stmt, call_expr>(s)->caller) << "\n"
+                << GETW << "ARGS: {\n";
+            repr_width++;
+            std::for_each(bsc::getDerivedFromBase<stmt, call_expr>(s)->args.begin(), bsc::getDerivedFromBase<stmt, call_expr>(s)->args.end(), [&](auto e)
+                          { res << repr_(e) << ",\n"; });
+            repr_width--;
+            res << GETW << "}\n";
+            repr_width--;
+            res << GETW << "}";
+            break;
 
         default:
-            DEBUG << "No available repr_().\n";
-            return "";
+            res << GETW << "<no-ast-representation> (" << (int)s->tag << ")";
             break;
         }
+
+        return res.str();
     }
 
     std::string repr_args(std::vector<expr *> args)
     {
-        std::string res{""};
+        std::string res;
         for (auto a = args.begin(); a != args.end(); a++)
         {
             res += repr_(*a) + (a != (args.end() - 1) ? "," : "");
@@ -248,17 +187,17 @@ namespace eliz
 
     std::string repr_cmpd(std::vector<stmt *> args)
     {
-        std::string res{""};
+        std::string res;
         for (auto a = args.begin(); a != args.end(); a++)
         {
-            res += repr_(*a) + (a != (args.end() - 1) ? "," : "");
+            res += repr_(*a) + (a != (args.end() - 1) ? ",\n" : "");
         }
         return res;
     }
 
     std::string repr_args(std::vector<std::string> args)
     {
-        std::string res{""};
+        std::string res;
         for (auto a = args.begin(); a != args.end(); a++)
         {
             res += *a + (a != (args.end() - 1) ? "," : "");
@@ -278,9 +217,8 @@ namespace eliz
         //                       (new literal_expr(new eliz::token(CONSTANT, "5"), NUMERIC_LIT)),
         //                       (new literal_expr(new eliz::token(CONSTANT, "12"), NUMERIC_LIT)));
 
-
         std::optional<std::string> codeOpt = bsc::readF(file);
-        if(!codeOpt.has_value())
+        if (!codeOpt.has_value())
         {
             eliz::Exception(UNHANDLED_EXCEPTION, 0, ("File '" + file + "' was not found or unreadable"), file, 0, 0).log();
             return (EXIT_FAILURE);
@@ -302,7 +240,7 @@ namespace eliz
         lexer.scan(lex_out);
 
         eliz::debug("--------- PARSING... ---------");
-        Parser parser {lex_out, file};
+        Parser parser{lex_out, file};
         eliz::debug("--------- PRODUCING AST -------");
         ast = parser.produce_ast();
         eliz::debug("--------- AFTER PRODUCING AST -------");
@@ -336,15 +274,18 @@ namespace eliz
         }
         // out_file.close();
         DEBUG << "\n\nLEXING TERMINATED. Total tokens found: " << lex_out.size() << std::endl;
-
         DEBUG << "PROGRAM AST:\n"
-                  << std::endl;
+              << std::endl;
+
+        
+        bsc::writeF("eliz.AST", "", bsc::OVERRIDE);
         for (stmt *s : ast->body)
         {
-            DEBUG << repr_(s) << std::endl;
+            DEBUG << repr_(s) << "\n"
+                  << std::endl;
+            bsc::writeF("eliz.AST", repr_(s) + "\n\n", bsc::WriteFileMode::APPEND);
         }
         DEBUG << "\n\nPARSING TERMINATED. Total nodes found: " << ast->body.size() << std::endl;
-
         DEBUG << "COMPILATION TERMINATED." << std::endl;
         return 0;
     }
@@ -387,10 +328,10 @@ std::map<std::string, std::string> CL_CMD{
 std::string get_usage()
 {
     std::string usage_ = "Tip: To compile a program in eliz, type 'eliz <input> -o <output>'\n\n"
-        "<...>     : required parameter\n"
-        "[...]     : optional parameter\n"
-        "[a] | [b] : [a] or [b]\n\n"
-        "Available options:\n";
+                         "<...>     : required parameter\n"
+                         "[...]     : optional parameter\n"
+                         "[a] | [b] : [a] or [b]\n\n"
+                         "Available options:\n";
 
     std::stringstream usgss;
     for (auto opt : CL_OPTIONS)
@@ -410,15 +351,15 @@ std::string get_usage()
 
 /**
  * @brief Convert a `char *argv[]` to std::vector<std::string>
- * 
- * @param argc 
- * @param argv 
- * @return std::vector<std::string> 
+ *
+ * @param argc
+ * @param argv
+ * @return std::vector<std::string>
  */
 std::vector<std::string> argv_to_vec(int argc, char *argv[])
 {
     std::vector<std::string> res;
-    for(int i = 1; i < argc; i++)
+    for (int i = 1; i < argc; i++)
     {
         res.push_back(std::string(argv[i]));
     }
@@ -427,10 +368,10 @@ std::vector<std::string> argv_to_vec(int argc, char *argv[])
 }
 
 /**
- * @brief 
- * 
+ * @brief
+ *
  * @param argv
- * @return std::map<std::string> 
+ * @return std::map<std::string>
  */
 int handle_argv(std::vector<std::string> argv)
 {
@@ -438,7 +379,8 @@ int handle_argv(std::vector<std::string> argv)
     eliz::ElizLLVM::OutputFileType output_file_type{eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE};
     std::string input_file;
     std::vector<std::string> links;
-    enum {
+    enum
+    {
         BUILD,
         RUN,
         NONE
@@ -450,38 +392,40 @@ int handle_argv(std::vector<std::string> argv)
         std::cout << " " << file << "...\n";
     };
 
-    for(std::vector<std::string>::iterator it = argv.begin(); it != argv.end(); it++)
+    for (std::vector<std::string>::iterator it = argv.begin(); it != argv.end(); it++)
     {
-        #define NEXT_EXISTS() (it+1 != argv.end())
+#define NEXT_EXISTS() (it + 1 != argv.end())
         std::string arg = *it;
 
-        if(arg == "--help" || arg == "-h")
+        if (arg == "--help" || arg == "-h")
         {
-            if(!NEXT_EXISTS())
+            if (!NEXT_EXISTS())
             {
                 std::cout << get_usage();
                 return 0;
             }
 
             std::string command = *++it;
-            if(CL_CMD.find(command) == CL_CMD.end())
+            if (CL_CMD.find(command) == CL_CMD.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Cannnot provide help about inexisting command '"+command+"'").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Cannnot provide help about inexisting command '" + command + "'").log();
                 return 1;
             }
             std::cout << command << ": " << CL_CMD[command] << "\n";
             return 0;
         }
-        else if(arg == "build")
+        else if (arg == "build")
         {
-            if(!NEXT_EXISTS()) {
+            if (!NEXT_EXISTS())
+            {
                 input_file = "."; // Defaulting to the current directory
                 break;
             }
 
             input_file = *++it;
-            if(!FS::is_regular_file(input_file)) {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '"+input_file+"' does not exist").log();
+            if (!FS::is_regular_file(input_file))
+            {
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '" + input_file + "' does not exist").log();
                 continue;
             }
             execution_type = BUILD;
@@ -490,14 +434,16 @@ int handle_argv(std::vector<std::string> argv)
         }
         else if (arg == "run")
         {
-            if(!NEXT_EXISTS()) {
+            if (!NEXT_EXISTS())
+            {
                 input_file = "."; // Defaulting to the current directory
                 break;
             }
 
             input_file = *++it;
-            if(!FS::is_regular_file(input_file)) {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '"+input_file+"' does not exist").log();
+            if (!FS::is_regular_file(input_file))
+            {
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '" + input_file + "' does not exist").log();
                 continue;
             }
             execution_type = RUN;
@@ -507,7 +453,8 @@ int handle_argv(std::vector<std::string> argv)
         else if (arg == "new")
         {
             std::string project_name;
-            if(it+1 == argv.end()) {
+            if (it + 1 == argv.end())
+            {
                 eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Project name not specified").log();
                 return 1;
             }
@@ -570,7 +517,7 @@ int handle_argv(std::vector<std::string> argv)
         {
             output_file_type = eliz::ElizLLVM::OutputFileType::ASM_FILE;
         }
-        else if(arg == "-OBJ")
+        else if (arg == "-OBJ")
         {
             output_file_type = eliz::ElizLLVM::OutputFileType::OBJECT_CODE;
         }
@@ -586,32 +533,33 @@ int handle_argv(std::vector<std::string> argv)
         }
         else if (arg == "-o" || arg == "--output")
         {
-            if(!NEXT_EXISTS())
+            if (!NEXT_EXISTS())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Missing arguments for '"+arg+"'").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Missing arguments for '" + arg + "'").log();
                 break;
             }
             output_file = *++it;
 
-            if(FS::path(output_file).filename().empty())
+            if (FS::path(output_file).filename().empty())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "'"+output_file+"' is not a valid file path").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "'" + output_file + "' is not a valid file path").log();
                 return EXIT_FAILURE;
             }
             continue;
         }
-        else if(arg == "-l" || arg == "--link")
+        else if (arg == "-l" || arg == "--link")
         {
-            if(!NEXT_EXISTS())
+            if (!NEXT_EXISTS())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Missing arguments for '"+arg+"'").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Missing arguments for '" + arg + "'").log();
                 break;
             }
             links.push_back(*++it);
             continue;
         }
-        else {
-            eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Unknown command line argument '"+arg+"'").log();
+        else
+        {
+            eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Unknown command line argument '" + arg + "'").log();
             continue;
         }
     }
@@ -620,7 +568,8 @@ int handle_argv(std::vector<std::string> argv)
     DEBUG << "[DEBUG] Input file: " << input_file << "\n";
     DEBUG << "[DEBUG] Output file: " << output_file << "\n";
 
-    if(execution_type != NONE) {
+    if (execution_type != NONE)
+    {
         eliz::compile(input_file);
 
 #if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
@@ -633,25 +582,25 @@ int handle_argv(std::vector<std::string> argv)
         eliz::ELLVM->produceOutput(eliz::ast, output_file, output_file_type, links);
         DEBUG << "That's it!\n";
 
-        if(execution_type == RUN) {
-            if(output_file_type != eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE)
+        if (execution_type == RUN)
+        {
+            if (output_file_type != eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE)
             {
                 eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "The generated output file is not an executable, therefore cannot be run").log();
                 return 0;
             }
             logBuild("Running", eliz::ELLVM->outputFile);
 
-            if(eliz::ELLVM->outputFile.empty())
+            if (eliz::ELLVM->outputFile.empty())
             {
                 eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Could not create the output").log();
                 return EXIT_FAILURE;
             }
 
-            const int errcode = system(("./"+eliz::ELLVM->outputFile).c_str()); 
+            const int errcode = system(("./" + eliz::ELLVM->outputFile).c_str());
 
-            _PRINTCOLORED(("\nProcess finished with exit code: "+std::to_string(WEXITSTATUS(errcode))+"\n").c_str(), (
-                WEXITSTATUS(errcode) != 0 ? _RED : _GREEN 
-            ));
+            _PRINTCOLORED(("\nProcess finished with exit code: " + std::to_string(WEXITSTATUS(errcode)) + "\n").c_str(), (
+                                                                                                                             WEXITSTATUS(errcode) != 0 ? _RED : _GREEN));
         }
     }
 
@@ -669,12 +618,10 @@ int main(int argc, char *argv[])
     int res = handle_argv(argvec);
     delete eliz::ast;
 
-
     std::chrono::time_point<std::chrono::system_clock> chend = std::chrono::system_clock::now();
     std::chrono::duration<double> elapsed_sec = chend - chstart;
 
     DEBUG << "Elapsed time: " << elapsed_sec.count() << "s\n";
-    DEBUG << "Size of i32: " << eliz::getTySizeInBits(eliz::typeMap["i64"]) << "\n";
 
     return res;
 }
