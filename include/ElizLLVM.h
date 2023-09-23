@@ -17,8 +17,8 @@ namespace eliz
     }
 
     class Variable;
-    std::map<std::string, Variable*> namedValues;
-    std::map<std::string, Variable*> globalValues; 
+    std::unordered_map<std::string, Variable*> namedValues;
+    std::unordered_map<std::string, Variable*> globalValues; 
     std::map<std::string, llvm::Type *> typeMap;
     std::map<llvm::Type*, std::map<std::string, int>> structsFields;
     std::map<llvm::Type*, std::map<std::string, llvm::Function*>> structsMethods;

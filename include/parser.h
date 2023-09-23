@@ -454,7 +454,9 @@ namespace eliz
             token tk = curtok.type_;
             if (tk == IDENTIFIER)
             {
-                return new identifier_expr(eat(IDENTIFIER).value);
+                auto id = new identifier_expr(eat(IDENTIFIER).value);
+                id->position = this->curtok.pos;
+                return id;
             }
             else if (tk == CONSTANT)
             {

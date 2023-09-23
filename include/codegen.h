@@ -13,7 +13,8 @@ namespace eliz
         {"NOT_EQ", "__ne__"},
         {"DOUBLE_EQ", "__eq__"},
         {"LOW_EQ", "__le__"},
-        {"SUP_EQ", "__ge__"}};
+        {"SUP_EQ", "__ge__"},
+        {"DESTROY", "__destroy__"}};
 
     std::string getOverloadedOp(token &Operator)
     {
@@ -718,6 +719,7 @@ namespace eliz
 
     llvm::Value *var_decl_stmt::codegen(CodegenConfig cfg)
     {
+        eliz::debug("[START] var_decl_stmt::codegen()");
         if (namedValues.find(identifier) != namedValues.end())
         {
             ELLVM->errLog("Variable name '" + identifier + "' already in use", position);
@@ -818,7 +820,18 @@ namespace eliz
         if (varTy->isPointerTy() && !v)
             ELLVM->warnLog("Pointers must always be allocated or initialized, otherwise segmentation faults may occur", position);
 
+        eliz::debug("[SECTION 1] var_decl_stmt::codegen()");
+
         namedValues[identifier] = new Variable(alloca, identifier, false, v, is_constant);
+        // if(namedValues.find(identifier) != namedValues.end())
+        // {
+        //     ELLVM->errLog("Variable '"+identifier+"' already defined", position);
+        //     exit(1);
+        // }
+        // namedValues.insert({identifier, new Variable(alloca, identifier, false, v, is_constant)});
+
+        eliz::debug("[SECTION 2] var_decl_stmt::codegen()");
+
         return alloca;
     }
     llvm::Value *identifier_expr::codegen(CodegenConfig cfg)
@@ -1059,11 +1072,36 @@ namespace eliz
     }
     llvm::Value *block_stmt::codegen(CodegenConfig cfg)
     {
+        eliz::debug("[START] block_stmt::codegen()");
         llvm::Value *v = nullptr;
+        std::vector<std::string> declared;
         for (stmt *s : this->body)
         {
+            if(s->tag == stmt::VAR_DECL_STMT)
+                declared.push_back(
+                    bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier
+                );
+
             v = s->codegen(CodegenConfig());
         }
+        eliz::debug("[VARIABLES DECLARED] " + std::to_string(declared.size()) + " block_stmt::codegen()");
+        for (auto it = declared.begin(); it != declared.end(); it++)
+        {
+            eliz::debug("[SECTION 1] block_stmt::codegen()");
+            if (namedValues[*it]->getType()->isStructTy() && (structsMethods.find(namedValues[*it]->getType()) != structsMethods.end()))
+            {
+                auto stm = structsMethods.at(namedValues[*it]->getType());
+                if (stm.find(OVERLOADED_OP["DESTROY"]) != stm.end())
+                {
+                    auto fn = stm.at(OVERLOADED_OP["DESTROY"]);
+                    ELLVM->builder->CreateCall(fn, {fn->getArg(0)->hasAttribute(llvm::Attribute::ByRef) ? namedValues[*it]->getPointer() : namedValues[*it]->getValue()});
+                }
+            }
+            eliz::debug("[SECTION 2] block_stmt::codegen()");
+            namedValues.erase(*it);
+        }
+        eliz::debug("[SECTION 3] block_stmt::codegen()");
+
         return v;
     }
     llvm::Value *sizeof_expr::codegen(CodegenConfig cfg)

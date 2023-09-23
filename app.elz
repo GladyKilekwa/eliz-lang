@@ -1,11 +1,30 @@
 import "ESL/IO";
-import "ESL/Filesystem";
+
+struct Pointer {
+    ptr @*i8
+}
+
+funct @Pointer Pointer::new()
+{
+    return @Pointer {
+        ptr: malloc(1)
+    };
+}
+
+funct Pointer::__destroy__(&self)
+{
+    Println("Pointer dtor called!");
+    return 0;
+}
 
 funct main()
 {
-    var f = File::open("file.txt", "r");
-    if !f.failed {
-        Println("{s}", f.read());
+    {
+        var p = Pointer::new();
+        var p1 = Pointer::new();
+        Println("{p}", p.ptr);
+        Println("{p}", p1.ptr);
     }
-    f.close();
+    // Println("{p}", p.ptr);
+    // Println("{p}", p1.ptr);
 }
