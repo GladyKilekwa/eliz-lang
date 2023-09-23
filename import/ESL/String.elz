@@ -18,3 +18,4 @@ funct@i64 str::size(self)
 
     return i - 1;
 }
+

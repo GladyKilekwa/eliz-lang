@@ -1,24 +1,11 @@
-import "ESL/IO"; // Println, Printf, Prints...
-
-struct Point {
-    x @i32,
-    y @i32
-}
-
-funct @Point Point::new()
-{
-    return @Point -> { 0, 0 };
-}
-
-funct @Point Point::__add__(self, p @Point)
-{
-    return ( @Point -> {self.x + p.x, self.y + p.y} );
-}
+import "ESL/IO";
+import "ESL/Filesystem";
 
 funct main()
 {
-    var @Point p1;
-    p1 = @Point { x: 90, y: 40 } + @Point { x: 10, y: 50 };
-
-    Println("({d}, {d})", p1.x, p1.y);
+    var f = File::open("file.txt", "r");
+    if !f.failed {
+        Println("{s}", f.read());
+    }
+    f.close();
 }

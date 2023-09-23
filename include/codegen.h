@@ -26,11 +26,11 @@ namespace eliz
         return "<no-op>";
     }
 
-    void LogInexistingMemoryAddress(CodegenConfig cfg)
+    void LogInexistingMemoryAddress(CodegenConfig cfg, expr *exp)
     {
         if (!cfg.load)
         {
-            ELLVM->errLog("Inexisting memory address for expression", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("Inexisting memory address for expression", exp->position);
             exit(1);
         }
     }
@@ -371,7 +371,7 @@ namespace eliz
     }
     llvm::Value *numeric_literal_expr::codegen(CodegenConfig cfg)
     {
-        LogInexistingMemoryAddress(cfg);
+        LogInexistingMemoryAddress(cfg, this);
         if (!is_fp)
             return llvm::ConstantInt::get(ELLVM->builder->getInt32Ty(), std::round(value));
         return llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), value);
@@ -418,12 +418,12 @@ namespace eliz
     }
     llvm::Value *string_literal_expr::codegen(CodegenConfig cfg)
     {
-        LogInexistingMemoryAddress(cfg);
+        LogInexistingMemoryAddress(cfg, this);
         return ELLVM->builder->CreateGlobalStringPtr(value, "const.str");
     }
     llvm::Value *call_expr::codegen(CodegenConfig cfg)
     {
-        LogInexistingMemoryAddress(cfg);
+        LogInexistingMemoryAddress(cfg, this);
         llvm::Function *func = getFn(caller);
         unsigned int i = 0;
         std::vector<llvm::Value *> args_;
@@ -537,7 +537,7 @@ namespace eliz
     }
     llvm::Value *binary_expr::codegen(CodegenConfig cfg)
     {
-        LogInexistingMemoryAddress(cfg);
+        LogInexistingMemoryAddress(cfg, this);
         llvm::Value *left = lhs->codegen(CodegenConfig());
         llvm::Value *right = rhs->codegen(CodegenConfig());
 
@@ -676,7 +676,7 @@ namespace eliz
     }
     llvm::Value *bool_literal_expr::codegen(CodegenConfig cfg)
     {
-        LogInexistingMemoryAddress(cfg);
+        LogInexistingMemoryAddress(cfg, this);
         return ELLVM->builder->getInt1(value);
     }
     llvm::Value *if_stmt::codegen(CodegenConfig cfg)
@@ -1050,7 +1050,9 @@ namespace eliz
         lex.scan(lexOut);
         eliz::Parser parser{lexOut, path};
         program *progOut;
+        eliz::debug("[IMPORT STMT] progOut = parser.produce_ast();");
         progOut = parser.produce_ast();
+        eliz::debug("[IMPORT STMT_end] progOut = parser.produce_ast();");
         ELLVM->compile(progOut);
         FS::current_path(old_path);
         return nullptr;
@@ -1093,7 +1095,7 @@ namespace eliz
         llvm::AllocaInst *var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
         uint64_t counter = 0;
         eliz::debug("[START] llvm::Value *struct_literal_expr::codegen() -> count: " + std::to_string(fields.size()));
-        for (auto const& p : this->fields)
+        for (auto const &p : this->fields)
         {
             uint64_t fieldIdx = counter;
             if (!this->is_unnamed)

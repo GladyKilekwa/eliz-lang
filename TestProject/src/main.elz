@@ -1,0 +1,5 @@
+// TestProject
+import "ESL/IO";
+funct main {
+	Println("Hello, world!");
+}

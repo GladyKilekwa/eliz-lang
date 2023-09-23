@@ -1,0 +1,55 @@
+struct CFile {
+    _ptr  @*i8,    // char* _ptr;
+    _cnt  @i32,    // int   _cnt;
+    _base @*i8,    // char* _base;
+    _flag @i32,    // int   _flag;
+    _file @i32,    // int   _file;
+    _charbuf @i32  // int   _charbuf;
+    _bufsize @i32  // int   _bufsiz;
+    _tmpfname @*i8 // char* _tmpfname;
+}
+
+struct File {
+    file @*CFile,
+    path @*i8,
+    failed @bool
+}
+
+// C stdlib functions
+funct @*CFile fopen(filename @*i8, mode @*i8);
+funct @i32 fclose(stream @*CFile);
+variadic funct @i32 fprintf(stream @*CFile, format @*i8);
+funct @i32 fgets(string @*i8, length @i32, stream @*CFile);
+funct @i32 feof(stream @*CFile);
+funct @i32 ferror(stream @*CFile);
+funct @void free(pointer @*void);
+
+funct @File File::open(path @*i8, mode @*i8)
+{
+    var@*CFile f = fopen(path, mode);
+    if (f == 0)
+        return @File { path: path, failed: true };
+
+    return @File { file: f, path: path, failed: false };
+}
+
+funct @*i8 File::read(self)
+{
+    const @i32 MAXLEN = 1024;
+    var @*i8 buffer = malloc(MAXLEN);
+    while !feof(self.file) {
+        fgets(buffer, MAXLEN, self.file);
+        if ferror(self.file) {
+            free(buffer);
+            return 0;
+        }
+    }
+    return buffer;
+}
+
+funct @i32 File::close(&self)
+{
+    if (*self).file != 0 {
+        return fclose((*self).file);
+    }
+}

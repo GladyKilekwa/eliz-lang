@@ -257,7 +257,8 @@ namespace eliz
                 eat(")", "Expected a ')'");
             }
 
-            if (curtok.value == "->") {
+            if (curtok.value == "->")
+            {
                 throw_syntax_err("Functions return type are mentionned after the 'funct' keyword; e.g: \"funct@...\"");
             }
 
@@ -577,9 +578,9 @@ namespace eliz
             eliz::debug("expr *parse_call_member_expr()");
             expr *member = parse_member_expr();
 
-            if (curtok.value == "(")
+            while (curtok.value == "(")
             {
-                return parse_call_expr(member);
+                member = parse_call_expr(member);
             }
 
             return member;
@@ -678,7 +679,7 @@ namespace eliz
                 counter++;
             }
             eat("}", "Expected a '}' after struct literal");
-            eliz::debug("\n[END] COUNTER: "+std::to_string(counter+1)+" expr *parse_struct_literal()\n");
+            eliz::debug("\n[END] COUNTER: " + std::to_string(counter + 1) + " expr *parse_struct_literal()\n");
 
             return new struct_literal_expr(str_type, res_map, isunnamed);
         }
@@ -693,7 +694,7 @@ namespace eliz
                 eat(SYMBOL);
                 expr *prop;
 
-                prop = parse_scope_res();
+                prop = parse_primary_expr();
                 if (prop->tag != stmt::IDENTIFIER_EXPR)
                 {
                     throw_syntax_err("The member to access must always be an identifier");
@@ -712,7 +713,7 @@ namespace eliz
         {
             eliz::debug("expr *parse_subscript_expr()");
             expr *left = parse_call_member_expr();
-            if (curtok.name == "L_SBRA")
+            while (curtok.name == "L_SBRA")
             {
                 eat(SYMBOL);
                 expr *idx = parse_expr();

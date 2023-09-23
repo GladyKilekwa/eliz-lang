@@ -1,55 +1,39 @@
 [<file> | line 0 | col 0]
 <no-ast-representation> (27)
 
-[app.elz | line 3 | col 13]
-<no-ast-representation> (25)
-
-[app.elz | line 13 | col 6]
-FUNCTION DEFINITION {
-   SYMBOL: Point::new
-   RETURN TYPE: Point
-   BODY: {
 [<file> | line 0 | col 0]
-      <no-ast-representation> (21),
-   }
-}
+<no-ast-representation> (27)
 
-[app.elz | line 18 | col 6]
-FUNCTION DEFINITION {
-   SYMBOL: Point::__add__
-   RETURN TYPE: Point
-   BODY: {
-[<file> | line 0 | col 0]
-      <no-ast-representation> (21),
-   }
-}
-
-[app.elz | line 24 | col 2]
+[app.elz | line 11 | col 2]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[<file> | line 0 | col 0]
+[app.elz | line 6 | col 27]
       VAR DECL {
-         NAME: p1
-         VALUE: UNDEFINED
-         TYPE: Point
+         NAME: f
+         VALUE: [app.elz | line 6 | col 27]
+         CALL EXPRESSION {
+            CALLER: [app.elz | line 6 | col 23]
+            <no-ast-representation> (15)
+            ARGS: {
+[<file> | line 0 | col 0]
+               STRING LITERAL: "file.txt",
+[<file> | line 0 | col 0]
+               STRING LITERAL: "r",
+            }
+         }
+         TYPE: UNDEFINED
          CONSTANT: false
          GLOBAL: false
       },
 [<file> | line 0 | col 0]
-      <no-ast-representation> (3),
-[app.elz | line 23 | col 26]
+      <no-ast-representation> (20),
+[app.elz | line 10 | col 14]
       CALL EXPRESSION {
-         CALLER: [<file> | line 0 | col 0]
-         IDENTIFIER EXPR: Println
+         CALLER: [app.elz | line 10 | col 12]
+         <no-ast-representation> (12)
          ARGS: {
-[<file> | line 0 | col 0]
-            STRING LITERAL: "({d}, {d})",
-[app.elz | line 23 | col 19]
-            <no-ast-representation> (12),
-[app.elz | line 23 | col 25]
-            <no-ast-representation> (12),
          }
       },
    }
