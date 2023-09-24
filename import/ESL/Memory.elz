@@ -1,0 +1,7 @@
+// This file is part of the Eliz programming language
+//             HYCO-CORP 2023
+
+
+// C Functions
+funct @void free(_@*i8);
+funct @*i8  memcpy(_@*i8, _@*i8, _@i32);

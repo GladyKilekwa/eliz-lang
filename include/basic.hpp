@@ -41,7 +41,8 @@ namespace bsc
     public:
         triplet(T1 first, T2 second, T3 third)
             : first(first), second(second), third(third)
-        {}
+        {
+        }
 
         triplet() = default;
 
@@ -207,14 +208,14 @@ namespace bsc
         std::ofstream out_file;
         try
         {
-            switch(mode)
+            switch (mode)
             {
-                case OVERRIDE:
-                    out_file.open(path_);
-                case APPEND:
-                    out_file.open(path_, std::ios_base::app);
+            case OVERRIDE:
+                out_file.open(path_);
+            case APPEND:
+                out_file.open(path_, std::ios_base::app);
             }
-            
+
             out_file << content;
 
             if (out_file.fail())
@@ -305,7 +306,8 @@ namespace bsc
     {
         int i;
 
-        while(i < n && a[i] != x) i++;
+        while (i < n && a[i] != x)
+            i++;
         return i == n ? false : true;
     }
 
@@ -337,7 +339,7 @@ namespace bsc
     std::string toUpper(std::string s)
     {
         std::string res;
-        for(char c : s)
+        for (char c : s)
         {
             res.push_back(toupper(c));
         }
@@ -368,10 +370,11 @@ namespace bsc
 
     std::string replaceSubstr(std::string &str, std::string s1, std::string s2)
     {
-        for(size_t pos = 0;; pos += s2.length())
+        for (size_t pos = 0;; pos += s2.length())
         {
             pos = str.find(s1, pos);
-            if(pos == std::string::npos) break;
+            if (pos == std::string::npos)
+                break;
             str.erase(pos, s1.length());
             str.insert(pos, s2);
         }
@@ -383,11 +386,21 @@ namespace bsc
     {
         std::vector<std::string> lines = bsc::split(str, "\n");
         std::map<std::string, std::string> res;
-        for(std::string ln : lines)
+        for (std::string ln : lines)
         {
             std::vector<std::string> key_val = bsc::split(ln, "=");
             res[key_val[0]] = key_val[1];
         }
         return res;
+    }
+
+    std::fstream &gotoLine(std::fstream &file, uint64_t num)
+    {
+        file.seekg(std::ios::beg);
+        for (uint64_t i = 0; i < num - 1 && !file.eof(); ++i)
+        {
+            file.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        }
+        return file;
     }
 }

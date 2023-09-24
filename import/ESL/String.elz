@@ -16,6 +16,7 @@ funct@i64 str::size(self)
         i = i + 1;
     }
 
-    return i - 1;
+    if i > 0 return i - 1;
+    else return 0;
 }
 

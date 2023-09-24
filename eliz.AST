@@ -1,45 +1,20 @@
-[<file> | line 0 | col 0]
+[app.elz | line 1 | col 7]
 <no-ast-representation> (27)
 
-[app.elz | line 3 | col 15]
-<no-ast-representation> (25)
-
-[app.elz | line 14 | col 6]
-FUNCTION DEFINITION {
-   SYMBOL: Pointer::new
-   RETURN TYPE: Pointer
-   BODY: {
-[<file> | line 0 | col 0]
-      <no-ast-representation> (21),
-   }
-}
-
-[app.elz | line 20 | col 6]
-FUNCTION DEFINITION {
-   SYMBOL: Pointer::__destroy__
-   RETURN TYPE: <unknown-type>
-   BODY: {
-[app.elz | line 16 | col 14]
-      CALL EXPRESSION {
-         CALLER: [app.elz | line 16 | col 12]
-         IDENTIFIER EXPR: Println
-         ARGS: {
-[<file> | line 0 | col 0]
-            STRING LITERAL: "Pointer dtor called!",
-         }
-      },
-[<file> | line 0 | col 0]
-      <no-ast-representation> (21),
-   }
-}
-
-[app.elz | line 30 | col 2]
+[app.elz | line 5 | col 2]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
+[app.elz | line 4 | col 14]
+      CALL EXPRESSION {
+         CALLER: [app.elz | line 4 | col 12]
+         IDENTIFIER EXPR: Println
+         ARGS: {
 [<file> | line 0 | col 0]
-      <no-ast-representation> (28),
+            STRING LITERAL: "Hello, world!",
+         }
+      },
    }
 }
 

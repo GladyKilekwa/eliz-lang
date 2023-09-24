@@ -232,7 +232,7 @@ namespace eliz
         if (!fn)
         {
             eliz::debug("UNDEFINED FN SYMBOL");
-            ELLVM->errLog("Undefined function symbol: '" + sym + "'", node_pos({0, 0, std::string("<FILE>")}));
+            ELLVM->errLog("Undefined function symbol: '" + sym + "'", caller->position);
             exit(1);
         }
         return fn;
@@ -1047,7 +1047,7 @@ namespace eliz
         std::ifstream modFile(path);
         if (!modFile.good())
         {
-            ELLVM->errLog("Unable to open file `" + path + "`", position);
+            ELLVM->errLog("Unable to open file path '" + path + "'", position);
             return nullptr;
         }
         std::string mod((std::istreambuf_iterator<char>(modFile)),

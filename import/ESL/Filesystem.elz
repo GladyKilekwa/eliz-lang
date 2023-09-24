@@ -1,3 +1,6 @@
+// This file is part of the Eliz programming language
+//             HYCO-CORP 2023
+
 struct CFile {
     _ptr  @*i8,    // char* _ptr;
     _cnt  @i32,    // int   _cnt;

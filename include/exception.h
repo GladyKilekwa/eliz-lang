@@ -75,11 +75,58 @@ namespace eliz
         Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0);
         Exception() = default;
         void log();
+        std::string getLine();
     };
 
     Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column)
         : type(Type), is_warning(isWarning), msg(Message), filename(Filename), ln(Line), col(Column)
     {
+    }
+
+    std::string Exception::getLine()
+    {
+        if (!this->filename.has_value())
+            return "";
+
+        std::ifstream f(this->filename.value());
+        if (!f.is_open())
+            return "";
+
+        std::string line;
+        std::stringstream ss;
+        ss << '\n';
+        std::vector<std::string> lines;
+
+        f.seekg(std::ios::beg);
+        if (this->ln > 1)
+        {
+            for (uint64_t i = 0; i < this->ln - 2 && !f.eof(); ++i)
+            {
+                f.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            }
+        }
+
+        while (lines.size() < 3 && !f.eof())
+        {
+            std::getline(f, line);
+            lines.push_back(line);
+        }
+
+        for (uint64_t i = 0; i < lines.size(); i++)
+        {
+            uint64_t line_num = ln > 1 ? i + (ln - 1) : i+1;
+            std::string line_text = std::to_string(line_num) + " | ";
+
+            ss << line_text << lines[i] << "\n";
+            if (line_num == this->ln) {
+                ss << std::setw(line_text.size()+this->col) << "" << "^\n";
+            }
+        }
+
+        f.close();
+
+        ss << '\n';
+        return ss.str();
     }
 
     void Exception::log()
@@ -89,6 +136,7 @@ namespace eliz
         {
             logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "] " << (!ln ? "" : "(Line: " + std::to_string(this->ln) + " | Column: " + std::to_string(this->col) + ")") << "\n"
                  << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »\n"
+                 << (!ln ? "" : getLine())
                  << "In \"" << filename.value() << "\""
                  << std::endl;
         }

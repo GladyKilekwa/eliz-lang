@@ -136,7 +136,9 @@ namespace eliz
         stmt *parse_import_stmt()
         {
             eat(KEYWORD);
-            return new import_stmt(eat(STRING).value);
+            import_stmt *res = new import_stmt(eat(STRING).value);
+            res->position = curtok.pos;
+            return res;
         }
 
         stmt *parse_alias_stmt()
@@ -451,15 +453,19 @@ namespace eliz
 
         expr *parse_primary_expr()
         {
+            eliz::debug("expr *parse_primary_expr()");
             token tk = curtok.type_;
             if (tk == IDENTIFIER)
             {
+                eliz::debug("[IDENTIFIER] expr *parse_primary_expr()");
                 auto id = new identifier_expr(eat(IDENTIFIER).value);
                 id->position = this->curtok.pos;
                 return id;
             }
             else if (tk == CONSTANT)
             {
+                eliz::debug("[CONSTANT] expr *parse_primary_expr()");
+
                 std::string num = eat(CONSTANT).value;
                 if (std::count(num.begin(), num.end(), '.') >= 1)
                     return new numeric_literal_expr(std::stod(num), true);
@@ -467,14 +473,19 @@ namespace eliz
             }
             else if (tk == STRING)
             {
+                eliz::debug("[STRING] expr *parse_primary_expr()");
+
                 return new string_literal_expr(encode_str(eat(STRING).value));
             }
             else if (tk == KEYWORD && (curtok.name == "TRUE" || curtok.name == "FALSE"))
             {
+                eliz::debug("[BOOLEAN] expr *parse_primary_expr()");
+
                 return new bool_literal_expr(eat(KEYWORD).name == "TRUE");
             }
             else if (tk == SYMBOL && curtok.name == "L_PAR")
             {
+                eliz::debug("[PAREN] expr *parse_primary_expr()");
                 eat(SYMBOL);
                 expr *val = parse_expr();
                 eat(")", "Unexpected token found inside parentheses");
@@ -482,6 +493,8 @@ namespace eliz
             }
             else if (tk == SYMBOL && curtok.name == "L_CBRA")
             {
+                eliz::debug("[INIT LIST] expr *parse_primary_expr()");
+
                 eat(SYMBOL);
                 init_list_expr *res = new init_list_expr();
                 res->position = curtok.pos;
@@ -499,6 +512,8 @@ namespace eliz
             }
             else if (tk == SYMBOL && curtok.value == "@")
             {
+                eliz::debug("[STRUCT LITERAL] expr *parse_primary_expr()");
+
                 return parse_struct_literal();
             }
             else
