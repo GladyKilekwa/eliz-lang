@@ -289,7 +289,7 @@ namespace eliz
                     }
                     
                     if(_end) {
-                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, col).log();
+                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, (line > 1 ? col - 1 : col)).log();
                         exit(1);
                     }
                     it++;

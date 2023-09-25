@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-#define DEBUG_MODE
+// #define DEBUG_MODE
 
 #ifdef DEBUG_MODE
 #define DEBUG std::cout
@@ -278,7 +278,6 @@ namespace eliz
         DEBUG << "PROGRAM AST:\n"
               << std::endl;
 
-        
         bsc::writeF("eliz.AST", "", bsc::OVERRIDE);
         for (stmt *s : ast->body)
         {
@@ -514,15 +513,15 @@ int handle_argv(std::vector<std::string> argv)
             std::cout << "\nProject '" << proj_path_name << "' has been created successfully!\n";
             return (EXIT_SUCCESS);
         }
-        else if (arg == "-ASM")
+        else if (bsc::toLower(arg) == "-asm")
         {
             output_file_type = eliz::ElizLLVM::OutputFileType::ASM_FILE;
         }
-        else if (arg == "-OBJ")
+        else if (bsc::toLower(arg) == "-obj")
         {
             output_file_type = eliz::ElizLLVM::OutputFileType::OBJECT_CODE;
         }
-        else if (arg == "-LLVM")
+        else if (bsc::toLower(arg) == "-llvm")
         {
             output_file_type = eliz::ElizLLVM::OutputFileType::LLVM_IR;
         }
@@ -568,6 +567,27 @@ int handle_argv(std::vector<std::string> argv)
     DEBUG << std::endl;
     DEBUG << "[DEBUG] Input file: " << input_file << "\n";
     DEBUG << "[DEBUG] Output file: " << output_file << "\n";
+
+    auto VALID_EXT = std::vector<std::string>({".elz", ".melz", ".eliz"});
+
+    if (std::find(VALID_EXT.begin(), VALID_EXT.end(), FS::path(input_file).extension()) == VALID_EXT.end())
+    {
+        std::string ch;
+        std::cout << "The file '" << input_file << "' extension (" << FS::path(input_file).extension() << ") is not a valid Eliz program extension\n";
+        do
+        {
+            std::cout << "Do you want to execute it anyway? (y/n): ";
+
+            std::getline(std::cin, ch);
+            ch = bsc::toLower(ch);
+            std::cin.clear();
+        } while (ch != "y" && ch != "n" && ch != "yes" && ch != "no");
+
+        if (ch != "y" && ch != "yes") {
+            std::cout << "Operation canceled.\n";
+            return 0;
+        }
+    }
 
     if (execution_type != NONE)
     {

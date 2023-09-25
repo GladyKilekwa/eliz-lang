@@ -474,14 +474,16 @@ namespace eliz
             else if (tk == STRING)
             {
                 eliz::debug("[STRING] expr *parse_primary_expr()");
-
-                return new string_literal_expr(encode_str(eat(STRING).value));
+                auto res = new string_literal_expr(encode_str(eat(STRING).value));
+                res->position = curtok.pos;
+                return res;
             }
             else if (tk == KEYWORD && (curtok.name == "TRUE" || curtok.name == "FALSE"))
             {
                 eliz::debug("[BOOLEAN] expr *parse_primary_expr()");
-
-                return new bool_literal_expr(eat(KEYWORD).name == "TRUE");
+                auto res = new bool_literal_expr(eat(KEYWORD).name == "TRUE");
+                res->position = curtok.pos;
+                return res;
             }
             else if (tk == SYMBOL && curtok.name == "L_PAR")
             {
@@ -528,7 +530,10 @@ namespace eliz
             {
                 token op = advance();
                 expr *right = parse_unary_expr();
-                return new unary_expr(right, op);
+                
+                right = new unary_expr(right, op);
+                right->position = curtok.pos;
+                return right;
                 // throw_syntax_err("Expected a '-' or '!' for unary expression");
             }
             return parse_subscript_expr();
@@ -582,6 +587,13 @@ namespace eliz
             {
                 token op = advance();
                 expr *right = parse_power_expr();
+                // Division by zero checking at parsing
+                if (op.value == "/" && right->tag == stmt::NUMERIC_LITERAL_EXPR) {
+                    if(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
+                    {
+                        throw_syntax_err("Attempt to divide by zero");
+                    }
+                }
                 left = new binary_expr(
                     left, right, op);
                 left->position = curtok.pos;
@@ -663,6 +675,7 @@ namespace eliz
         expr *parse_struct_literal()
         {
             eliz::debug("expr *parse_struct_literal()");
+            auto pos = curtok.pos;
             eat(SYMBOL);
             std::map<std::string, expr *> res_map;
             EType *str_type = parse_type();
@@ -698,7 +711,9 @@ namespace eliz
             eat("}", "Expected a '}' after struct literal");
             eliz::debug("\n[END] COUNTER: " + std::to_string(counter + 1) + " expr *parse_struct_literal()\n");
 
-            return new struct_literal_expr(str_type, res_map, isunnamed);
+            auto res = new struct_literal_expr(str_type, res_map, isunnamed);
+            res->position = pos;
+            return res;
         }
 
         expr *parse_member_expr()

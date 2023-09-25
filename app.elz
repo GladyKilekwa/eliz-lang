@@ -1,5 +1,8 @@
-import "IO";
+struct Point {}
 
-funct main() {
-    Println("Hello, world!");
+
+funct main()
+{
+    var@Point p;
+    Point::call();
 }

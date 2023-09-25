@@ -1,18 +1,24 @@
-[app.elz | line 1 | col 7]
-<no-ast-representation> (27)
+[app.elz | line 1 | col 12]
+<no-ast-representation> (25)
 
-[app.elz | line 5 | col 2]
+[app.elz | line 8 | col 2]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[app.elz | line 4 | col 14]
-      CALL EXPRESSION {
-         CALLER: [app.elz | line 4 | col 12]
-         IDENTIFIER EXPR: Println
-         ARGS: {
 [<file> | line 0 | col 0]
-            STRING LITERAL: "Hello, world!",
+      VAR DECL {
+         NAME: p
+         VALUE: UNDEFINED
+         TYPE: Point
+         CONSTANT: false
+         GLOBAL: false
+      },
+[app.elz | line 7 | col 18]
+      CALL EXPRESSION {
+         CALLER: [app.elz | line 7 | col 16]
+         <no-ast-representation> (15)
+         ARGS: {
          }
       },
    }

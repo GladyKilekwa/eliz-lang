@@ -22,7 +22,7 @@ namespace eliz
         if (x != OVERLOADED_OP.end())
             return OVERLOADED_OP[Operator.name];
 
-        ELLVM->errLog("No overloaded operator possible for '" + Operator.value + "'", node_pos({0, 0, "<FILE>"}));
+        ELLVM->errLog("No overloaded operator possible for '" + Operator.value + "'", Operator.pos);
         exit(1);
         return "<no-op>";
     }
@@ -56,7 +56,7 @@ namespace eliz
         return type_str;
     }
 
-    llvm::Type *getTyFromName(std::string Name)
+    llvm::Type *getTyFromName(std::string Name, node_pos ExceptionPos = node_pos({0, 0, std::string("<FILE>")}))
     {
         if (Name.empty() || Name == "")
             return ELLVM->builder->getVoidTy();
@@ -64,7 +64,7 @@ namespace eliz
         llvm::Type *ret = typeMap[Name];
         if (!ret)
         {
-            ELLVM->errLog("Undeclared type usage '" + Name + "'", node_pos({0, 0, std::string("<FILE>")}));
+            ELLVM->errLog("Undeclared type usage '" + Name + "'", ExceptionPos);
             exit(EXIT_FAILURE);
         }
 
@@ -254,8 +254,22 @@ namespace eliz
 
     llvm::Value *program::codegen(CodegenConfig cfg)
     {
+        std::vector<stmt::node_kind> UNSCOPED_NODES{
+            stmt::FUNC_DEF_STMT,
+            stmt::FUNC_PROTO_STMT,
+            stmt::ALIAS_STMT,
+            stmt::IMPORT_STMT,
+            stmt::VAR_DECL_STMT,
+            stmt::STRUCT_DECL_STMT,
+            stmt::PROGRAM};
+
         for (stmt *s : body)
         {
+            if (std::find(UNSCOPED_NODES.begin(), UNSCOPED_NODES.end(), s->tag) == UNSCOPED_NODES.end())
+            {
+                ELLVM->errLog("Statement has no storage function", s->position);
+                exit(1);
+            }
             s->codegen(CodegenConfig());
         }
         return nullptr;
@@ -318,7 +332,7 @@ namespace eliz
         bool return_stmt_encountered = false;
         if (proto->symbol->tag == stmt::STRING_LITERAL_EXPR)
         {
-            ELLVM->warnLog("Functions with string symbols are not recommended, because they can override Eliz's name-mangled functions", node_pos({0, 0, "<FILE>"}));
+            ELLVM->warnLog("Functions with string symbols are not recommended, because they can override Eliz's name-mangled functions", this->proto->symbol->position);
         }
         llvm::Function *func = ELLVM->createFn(
             stmtToStr(proto->symbol),
@@ -490,6 +504,21 @@ namespace eliz
     {
         rhs = castTo(rhs, ELLVM->builder->getDoubleTy());
         lhs = castTo(lhs, ELLVM->builder->getDoubleTy());
+        if (llvm::isa<llvm::ConstantInt>(rhs))
+        {
+            if (llvm::dyn_cast<llvm::ConstantInt>(rhs)->isZero())
+            {
+                ELLVM->errLog("Attempt to divide by zero", node_pos());
+            }
+        }
+        else if (llvm::isa<llvm::ConstantFP>(rhs))
+        {
+            if (llvm::dyn_cast<llvm::ConstantFP>(rhs)->isZero())
+            {
+                ELLVM->errLog("Attempt to divide by zero", node_pos());
+            }
+        }
+        
         eliz::debug("[START] LLVM-DIV function ()");
         llvm::Value *zerov = llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), 0.0);
         if (!zerov)
@@ -1077,10 +1106,9 @@ namespace eliz
         std::vector<std::string> declared;
         for (stmt *s : this->body)
         {
-            if(s->tag == stmt::VAR_DECL_STMT)
+            if (s->tag == stmt::VAR_DECL_STMT)
                 declared.push_back(
-                    bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier
-                );
+                    bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier);
 
             v = s->codegen(CodegenConfig());
         }
