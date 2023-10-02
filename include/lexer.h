@@ -2,9 +2,16 @@
 namespace eliz
 {
     typedef struct node_pos{
-        unsigned long line = 0;
-        unsigned long col  = 0;
-        std::string file   = "<file>";
+        uint64_t line    = 0;
+        uint64_t start   = 0;
+        uint64_t end     = 1;
+        std::string file = "<file>";
+
+        node_pos(uint64_t Line = 0, uint64_t Start = 0, uint64_t End = 0, std::string File = "<file>")
+            : line(Line), start(Start), end(End), file(File) {}
+
+        node_pos(uint64_t Line, uint64_t Start, std::string File)
+            : line(Line), start(Start), file(File) {}
     } node_pos;
 
     enum token_types
@@ -242,6 +249,7 @@ namespace eliz
             return std::distance(s.begin(), it) + 1;
         }
 
+        // Convert a character into a string
         std::string ctos(char c)
         {
             std::string s;
@@ -262,7 +270,7 @@ namespace eliz
             #define incit {if(it != code.end()){ it++; col++;} else break;}
             #define notend it != code.end()
             #define _end it == code.end()
-            #define get_curr_pos() node_pos({line, col, this->file_name})
+            #define get_curr_pos() node_pos(line, col, this->file_name)
             #define check_and_inc_ln() if(dit == '\n'){ line++; col = 0;}
 
             while(it != code.end())

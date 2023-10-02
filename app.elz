@@ -1,8 +1,0 @@
-struct Point {}
-
-
-funct main()
-{
-    var@Point p;
-    Point::call();
-}

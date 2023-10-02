@@ -1,25 +1,18 @@
 {
     "configurations": [
         {
-            "name": "Linux",
-            "includePath": [
-                "${workspaceFolder}/**",
-                "/usr/include/llvm-14",
-                "/usr/include/llvm-c-14",
-                "C:/Program Files/msys64/mingw64/include/llvm/Support"
-            ],
-            "defines": [],
-            "intelliSenseMode": "linux-clang-x64"
-        },
-        {
             "name": "Win32",
             "includePath": [
-                "${workspaceFolder}/**",
-                "C:/Program Files/msys64/mingw64/include/llvm/Support",
-                "C:/Program Files/msys64/mingw64/include/llvm",
-                "C:/Program Files/msys64/mingw64/include/llvm-c"
+                "${workspaceFolder}/**"
             ],
-            "intelliSenseMode": "windows-clang-x64"
+            "defines": [
+                "_DEBUG",
+                "UNICODE",
+                "_UNICODE"
+            ],
+            "cStandard": "c17",
+            "cppStandard": "gnu++17",
+            "intelliSenseMode": "windows-gcc-x64"
         }
     ],
     "version": 4

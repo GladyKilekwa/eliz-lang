@@ -14,7 +14,8 @@ namespace eliz
         {"DOUBLE_EQ", "__eq__"},
         {"LOW_EQ", "__le__"},
         {"SUP_EQ", "__ge__"},
-        {"DESTROY", "__destroy__"}};
+        {"DESTROY", "__destroy__"},
+        {"CAST", "__cast__"}};
 
     std::string getOverloadedOp(token &Operator)
     {
@@ -330,6 +331,7 @@ namespace eliz
         unsigned Idx = 0;
         llvm::Function::arg_iterator AI, AE;
         bool return_stmt_encountered = false;
+        bool deducted_ret_type = false;
         if (proto->symbol->tag == stmt::STRING_LITERAL_EXPR)
         {
             ELLVM->warnLog("Functions with string symbols are not recommended, because they can override Eliz's name-mangled functions", this->proto->symbol->position);
@@ -362,7 +364,13 @@ namespace eliz
         for (stmt *s : body)
         {
             if (s->tag == RETURN_STMT)
+            {
                 return_stmt_encountered = true;
+
+                // if(this->proto->ret_type->tag == EType::UNKNOWN_TYPE && !deducted_ret_type) {
+
+                // }
+            }
 
             s->codegen(CodegenConfig());
         }
@@ -375,10 +383,28 @@ namespace eliz
                 return nullptr;
             }
 
-            ELLVM->warnLog("Expected at least one return statement for a non-void function", position);
+            ELLVM->warnLog("Expected at least one return statement for a non-void function", (body.size() > 0 ? body.back()->position : this->position));
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
 
+        for (auto it = namedValues.begin(); it != namedValues.end(); it++)
+        {
+            eliz::debug("[SECTION 1] block_stmt::codegen()");
+            if (it->second->getType()->isStructTy() && (structsMethods.find(it->second->getType()) != structsMethods.end()))
+            {
+                auto stm = structsMethods.at(it->second->getType());
+                if (stm.find(OVERLOADED_OP["DESTROY"]) != stm.end())
+                {
+                    auto fn = stm.at(OVERLOADED_OP["DESTROY"]);
+                    ELLVM->builder->CreateCall(fn, {fn->getArg(0)->hasAttribute(llvm::Attribute::ByRef) ? it->second->getPointer() : it->second->getValue()});
+                }
+            }
+            eliz::debug("[SECTION 2] block_stmt::codegen()");
+            if (it->second->getUses() == 0)
+            {
+                ELLVM->warnLog("'" + it->first + "' has never been used in this function", node_pos());
+            }
+        }
         namedValues.clear();
         ELLVM->currFn = nullptr;
 
@@ -484,12 +510,15 @@ namespace eliz
             if (tValue != nullptr)
             {
                 eliz::debug("[SECTION 1.1] tValue != nullptr: call");
-                if (tValue->getType() != (func->arg_begin() + i)->getType() && !func->isVarArg())
+                if (!func->isVarArg())
                 {
-                    ELLVM->warnLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", position);
-                    tValue = castTo(tValue, (func->arg_begin() + i)->getType());
-                    if (!tValue)
-                        exit(EXIT_FAILURE);
+                    if (tValue->getType() != (func->arg_begin() + i)->getType())
+                    {
+                        ELLVM->warnLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", position);
+                        tValue = castTo(tValue, (func->arg_begin() + i)->getType());
+                        if (!tValue)
+                            exit(EXIT_FAILURE);
+                    }
                 }
                 args_.push_back(tValue);
                 eliz::debug("[SECTION 1.9] tValue != nullptr: call");
@@ -518,7 +547,7 @@ namespace eliz
                 ELLVM->errLog("Attempt to divide by zero", node_pos());
             }
         }
-        
+
         eliz::debug("[START] LLVM-DIV function ()");
         llvm::Value *zerov = llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), 0.0);
         if (!zerov)
@@ -943,7 +972,7 @@ namespace eliz
     {
         std::vector<llvm::Type *> tys;
         int idx = 0;
-        std::map<std::string, int> fields;
+        std::map<std::string, uint64_t> fields;
         for (std::pair<std::string, EType *> p : types)
         {
             tys.push_back(getTyFromEType(p.second));
@@ -1126,6 +1155,10 @@ namespace eliz
                 }
             }
             eliz::debug("[SECTION 2] block_stmt::codegen()");
+            if (namedValues.at(*it)->getUses() == 0)
+            {
+                ELLVM->warnLog("'" + *it + "' has never been used in this scope", node_pos());
+            }
             namedValues.erase(*it);
         }
         eliz::debug("[SECTION 3] block_stmt::codegen()");

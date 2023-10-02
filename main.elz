@@ -1,0 +1,10 @@
+import "ESL/IO";
+// funct f(x @i32);
+
+funct f(x @i32) {
+    Println("{d}", x);
+}
+
+funct f(x @i32) {
+    return x + 1;
+}

@@ -203,17 +203,25 @@ namespace eliz
 
         stmt *parse_return_stmt()
         {
-            eat(KEYWORD);
-            if (curtok.name != END_OF_EXPR)
-                return new return_stmt(parse_expr());
+            auto pos = curtok.pos;
+            return_stmt *res = nullptr;
 
-            return new return_stmt(nullptr);
+            eat(KEYWORD);
+            if (curtok.name != END_OF_EXPR) {
+                res = new return_stmt(parse_expr());
+                res->position = pos;
+                return res;
+            }
+
+            res = new return_stmt(nullptr);
+            res->position = pos;
+            return res;
         }
 
         stmt *parse_func_proto()
         {
             eat(KEYWORD);
-            EType *ret_type;
+            EType *ret_type = nullptr;
             bool variadic = VariadicFnFlag;
             clear_flags();
             if (curtok.name == "TYPE_SPEC")
@@ -826,13 +834,13 @@ namespace eliz
 
         void throw_syntax_err(std::string m)
         {
-            eliz::Exception(SYNTAX_EXCEPTION, 0, m, file, curtok.pos.line, curtok.pos.col).log();
+            eliz::Exception(SYNTAX_EXCEPTION, 0, m, file, curtok.pos.line, curtok.pos.start).log();
             exit(EXIT_FAILURE);
         }
 
         void throw_warn(std::string m)
         {
-            eliz::Exception(SYNTAX_EXCEPTION, 1, m, file, curtok.pos.line, curtok.pos.col).log();
+            eliz::Exception(SYNTAX_EXCEPTION, 1, m, file, curtok.pos.line, curtok.pos.start).log();
         }
 
         token eat(token_types Type)
@@ -842,7 +850,7 @@ namespace eliz
             {
                 eliz::debug("INSIDE THE first `if` of eat() function: token_types Type");
 
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Expected a '" + eliz::TOKEN_TYPE_TO_STRING[Type] + "' before the end of file"), file, curtok.pos.line, curtok.pos.col).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Expected a '" + eliz::TOKEN_TYPE_TO_STRING[Type] + "' before the end of file"), file, curtok.pos.line, curtok.pos.start).log();
                 exit(EXIT_FAILURE);
             }
 
@@ -852,7 +860,7 @@ namespace eliz
             }
             else
             {
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Unexpected token '" + curtok.value + "' (" + eliz::TOKEN_TYPE_TO_STRING[curtok.type_] + ") while expecting a '" + eliz::TOKEN_TYPE_TO_STRING[Type]) + "'", file, curtok.pos.line, curtok.pos.col).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Unexpected token '" + curtok.value + "' (" + eliz::TOKEN_TYPE_TO_STRING[curtok.type_] + ") while expecting a '" + eliz::TOKEN_TYPE_TO_STRING[Type]) + "'", file, curtok.pos.line, curtok.pos.start).log();
                 exit(EXIT_FAILURE);
             }
             eliz::debug("END OF THE eat() function: token_types Type");
@@ -866,7 +874,7 @@ namespace eliz
 
             else
             {
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.col).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.start).log();
                 exit(EXIT_FAILURE);
             }
             eliz::debug("END OF THE eat() function: std::string Value, std::string Message");

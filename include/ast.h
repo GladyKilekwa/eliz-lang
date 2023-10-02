@@ -100,7 +100,7 @@ namespace eliz
     class stmt
     {
     public:
-        enum node_kind
+        typedef enum node_kind
         {
             DEFAULT = 0,
             PROGRAM,
@@ -135,7 +135,8 @@ namespace eliz
             BLOCK_STMT,
             CONTINUE_STMT,
             BREAK_STMT
-        } tag;
+        } node_kind;
+        node_kind tag;
         eliz::node_pos position;
         stmt()
         {
@@ -420,7 +421,13 @@ namespace eliz
     {
     public:
         std::string name;
+        std::vector<std::string> generic_params;
         std::vector<std::pair<std::string, EType *>> types;
+        struct_decl_stmt(std::string name, std::vector<std::pair<std::string, EType *>> types, std::vector<std::string> generic_params)
+            : name(name), types(types), generic_params(generic_params)
+        {
+            tag = STRUCT_DECL_STMT;
+        }
         struct_decl_stmt(std::string name, std::vector<std::pair<std::string, EType *>> types)
             : name(name), types(types)
         {
@@ -620,7 +627,7 @@ namespace eliz
         EType *struct_type;
         std::map<std::string, expr *> fields;
         bool is_unnamed = false;
-        bool is_cast    = false;
+        bool is_cast = false;
 
         struct_literal_expr(EType *Type, std::map<std::string, expr *> Fields, bool isUnnamed = false, bool isCast = false)
             : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast)
@@ -682,13 +689,13 @@ namespace eliz
             return bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value;
 
         case stmt::NUMERIC_LITERAL_EXPR:
-            return bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->is_fp ? std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value) : std::to_string((uint64_t) std::round(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value));
+            return bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->is_fp ? std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value) : std::to_string((uint64_t)std::round(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value));
 
         case stmt::RETURN_STMT:
             return "return " + stmtToStr(bsc::getDerivedFromBase<stmt, return_stmt>(s)->value);
 
         default:
-            return "<tag-"+std::to_string((int) s->tag)+">";
+            return "<tag-" + std::to_string((int)s->tag) + ">";
             std::cerr << "AST Node (" << s->tag << ") string not implemented\n";
             break;
         }

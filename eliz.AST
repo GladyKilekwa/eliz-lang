@@ -1,26 +1,32 @@
-[app.elz | line 1 | col 12]
-<no-ast-representation> (25)
+[main.elz | line 1 | col 7]
+<no-ast-representation> (27)
 
-[app.elz | line 8 | col 2]
+[main.elz | line 8 | col 6]
 FUNCTION DEFINITION {
-   SYMBOL: main
+   SYMBOL: f
    RETURN TYPE: <unknown-type>
    BODY: {
-[<file> | line 0 | col 0]
-      VAR DECL {
-         NAME: p
-         VALUE: UNDEFINED
-         TYPE: Point
-         CONSTANT: false
-         GLOBAL: false
-      },
-[app.elz | line 7 | col 18]
+[main.elz | line 5 | col 17]
       CALL EXPRESSION {
-         CALLER: [app.elz | line 7 | col 16]
-         <no-ast-representation> (15)
+         CALLER: [main.elz | line 5 | col 12]
+         IDENTIFIER EXPR: Println
          ARGS: {
+[main.elz | line 5 | col 13]
+            STRING LITERAL: "{d}",
+[main.elz | line 5 | col 16]
+            IDENTIFIER EXPR: x,
          }
       },
+   }
+}
+
+[main.elz | line 10 | col 2]
+FUNCTION DEFINITION {
+   SYMBOL: f
+   RETURN TYPE: <unknown-type>
+   BODY: {
+[main.elz | line 9 | col 11]
+      <no-ast-representation> (21),
    }
 }
 

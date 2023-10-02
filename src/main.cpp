@@ -39,6 +39,10 @@ namespace FS = std::filesystem;
 namespace FS = std::experimental::filesystem;
 #endif
 
+#ifndef WEXITSTATUS
+#define WEXITSTATUS(e) (((e) & 0xC0000000) == 0)
+#endif
+
 #include "../include/basic.hpp" // By HYCO-CORP
 
 #include "../include/eliz.h"
@@ -102,7 +106,7 @@ namespace eliz
         if (!s)
             return "NULLPTR";
 
-        res << "[" << s->position.file << " | line " << s->position.line << " | col " << s->position.col << "]\n";
+        res << "[" << s->position.file << " | line " << s->position.line << " | col " << s->position.start << "]\n";
 
         switch (s->tag)
         {
@@ -297,6 +301,87 @@ namespace eliz
         int exit_code = 0;
         std::cout << "Eliz REPL v" << repl_ver << "\n";
     }
+
+    template <typename T>
+    T *get_derived_ast_node(stmt *s)
+    {
+        return bsc::getDerivedFromBase<stmt, T>(s);
+    }
+
+    uint64_t node_str_offset = 0;
+    std::string ast_node_to_string(stmt *node)
+    {
+        std::stringstream ss;
+
+        switch (node->tag)
+        {
+        case stmt::NUMERIC_LITERAL_EXPR:
+            ss << (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(node)->is_fp
+                       ? std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(node)->value)
+                       : std::to_string((int)std::round(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(node)->value)));
+            break;
+
+        case stmt::FUNC_DEF_STMT:
+        {
+            auto fn = bsc::getDerivedFromBase<stmt, func_def_stmt>(node);
+            ss << (fn->proto->variadic ? "variadic " : "") << "funct @" << eliz::typeToStr(fn->proto->ret_type) << " " << ast_node_to_string(fn->proto->symbol) << "() {\n";
+            node_str_offset++;
+            for (stmt *s : fn->body)
+            {
+                ss << std::setw(node_str_offset * 4) << "" << ast_node_to_string(s) << "\n";
+            }
+            node_str_offset--;
+            ss << "}\n";
+        }
+        break;
+
+        case stmt::STRING_LITERAL_EXPR:
+            ss << "\"" << bsc::getDerivedFromBase<stmt, string_literal_expr>(node)->value << "\"";
+            break;
+
+        case stmt::VAR_DECL_STMT:
+            ss << (bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->is_constant ? "const @" : "var @")
+               << typeToStr(bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->var_type) << " "
+               << bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->identifier << " = "
+               << ast_node_to_string(bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->value) << ";";
+            break;
+        default:
+            ss << "<unexpected>";
+            break;
+        }
+
+        return ss.str();
+    }
+
+    std::string format_code(std::string code)
+    {
+        std::stringstream out;
+        token_list tokens;
+        auto lex = Lexer(code, "<FMT>");
+        lex.scan(tokens);
+        auto pars = Parser(tokens, "<FMT>");
+        auto tree = pars.produce_ast();
+
+        for (auto s : tree->body)
+        {
+            out << ast_node_to_string(s);
+        }
+
+        return out.str();
+    }
+
+    void format_file(FS::path path)
+    {
+        auto f = bsc::readF(path.string());
+        if (!f.has_value())
+        {
+            eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Could not format because the specified file was not found").log();
+            return;
+        }
+        auto content = f.value();
+        content = format_code(content);
+        std::ofstream(path) << content;
+    }
 }
 
 char *PATH_TYPE[]{"File", "Folder"};
@@ -323,7 +408,8 @@ std::map<std::pair<std::string, std::string>, std::string> CL_OPTIONS{
 std::map<std::string, std::string> CL_CMD{
     {"build", "Build a file or a project"},
     {"run", "Run a file or a project"},
-    {"new", "Create a new eliz project"}};
+    {"new", "Create a new eliz project"},
+    {"fmt", "Format a file"}};
 
 std::string get_usage()
 {
@@ -513,6 +599,19 @@ int handle_argv(std::vector<std::string> argv)
             std::cout << "\nProject '" << proj_path_name << "' has been created successfully!\n";
             return (EXIT_SUCCESS);
         }
+        else if (arg == "fmt")
+        {
+            if (!NEXT_EXISTS())
+            {
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Missing file to format").log();
+                return (EXIT_FAILURE);
+            }
+
+            FS::path file = *++it;
+            eliz::format_file(file);
+
+            return (EXIT_SUCCESS);
+        }
         else if (bsc::toLower(arg) == "-asm")
         {
             output_file_type = eliz::ElizLLVM::OutputFileType::ASM_FILE;
@@ -570,7 +669,7 @@ int handle_argv(std::vector<std::string> argv)
 
     auto VALID_EXT = std::vector<std::string>({".elz", ".melz", ".eliz"});
 
-    if (std::find(VALID_EXT.begin(), VALID_EXT.end(), FS::path(input_file).extension()) == VALID_EXT.end())
+    if (!input_file.empty() && std::find(VALID_EXT.begin(), VALID_EXT.end(), FS::path(input_file).extension()) == VALID_EXT.end())
     {
         std::string ch;
         std::cout << "The file '" << input_file << "' extension (" << FS::path(input_file).extension() << ") is not a valid Eliz program extension\n";
@@ -583,7 +682,8 @@ int handle_argv(std::vector<std::string> argv)
             std::cin.clear();
         } while (ch != "y" && ch != "n" && ch != "yes" && ch != "no");
 
-        if (ch != "y" && ch != "yes") {
+        if (ch != "y" && ch != "yes")
+        {
             std::cout << "Operation canceled.\n";
             return 0;
         }
