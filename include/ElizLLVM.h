@@ -62,6 +62,15 @@ namespace eliz
             saveModuleToFile(file);
         }
 
+        /**
+         * Produce an output using an Eliz program AST
+         *
+         * @param prog
+         * @param outputFilename
+         * @param outputFileType
+         * @param links
+         * @return int
+         */
         int produceOutput(program *prog, std::string outputFilename, OutputFileType outputFileType = OutputFileType::OBJECT_CODE, std::vector<std::string> links = {})
         {
             DEBUG << "Start: ELLVM::produceOutput()\n";
@@ -230,6 +239,10 @@ namespace eliz
             return llvm::BasicBlock::Create(*ctx, name, fn);
         }
 
+        /**
+         * Setup external functions
+         * like printf, exit, etc. (libc)
+         */
         void setupExternFns()
         {
             llvm::PointerType *bytePtrTy = builder->getInt8Ty()->getPointerTo();
@@ -264,6 +277,11 @@ namespace eliz
             return fn;
         }
 
+        /**
+         * @brief Produce the IR of each node inside the program AST
+         *
+         * @param ast
+         */
         void compile(program *ast)
         {
             ast->codegen(CodegenConfig());
@@ -298,8 +316,10 @@ namespace eliz
             module = new llvm::Module(fileName, *ctx);
             builder = new llvm::IRBuilder<>(*ctx);
 
+#ifdef __ELIZ_WINDOWS__
             // Disable opaque pointers (not supported in Eliz yet)
             ctx->setOpaquePointers(false);
+#endif // __ELIZ_WINDOWS__
 
             typeMap = std::map<std::string, llvm::Type *>({{"void", builder->getVoidTy()},
                                                            {"i64", builder->getInt64Ty()},
@@ -346,7 +366,10 @@ namespace eliz
             module->setPICLevel(llvm::PICLevel::Level::BigPIC);
             // module->setPIELevel(llvm::PIELevel::Level::Large);
             // module->setFramePointer(llvm::FramePointerKind::All);
+
+#ifdef __ELIZ_WINDOWS__
             module->setUwtable(llvm::UWTableKind::Async);
+#endif
         }
     };
 

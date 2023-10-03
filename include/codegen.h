@@ -3,7 +3,7 @@
 namespace eliz
 {
     const uint32_t DEFAULT_ARRAY_SIZE = 1024;
-    llvm::Value *lastGEP = nullptr;
+    // llvm::Value *lastGEP = nullptr;
     std::map<std::string, std::string> OVERLOADED_OP{
         {"PLUS", "__add__"},
         {"MINUS", "__sub__"},

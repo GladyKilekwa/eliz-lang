@@ -1,10 +1,11 @@
 #pragma once
 namespace eliz
 {
-    typedef struct node_pos{
-        uint64_t line    = 0;
-        uint64_t start   = 0;
-        uint64_t end     = 1;
+    typedef struct node_pos
+    {
+        uint64_t line = 0;
+        uint64_t start = 0;
+        uint64_t end = 1;
         std::string file = "<file>";
 
         node_pos(uint64_t Line = 0, uint64_t Start = 0, uint64_t End = 0, std::string File = "<file>")
@@ -97,7 +98,8 @@ namespace eliz
             {"COLON", ":", SYMBOL},
             {"SEMI_COLON", ";", SYMBOL},
             {"AMPSAND", "&", SYMBOL},
-            {"BANG", "!", SYMBOL}};
+            {"BANG", "!", SYMBOL},
+            {"ELLIPSIS", "...", SYMBOL}};
 
     std::vector<std::string> OP_TOKENS;
 
@@ -144,8 +146,7 @@ namespace eliz
             return (
                 this->name == t.name &&
                 this->type_ == t.type_ &&
-                this->value == t.value
-            );
+                this->value == t.value);
         }
     };
 
@@ -216,6 +217,7 @@ namespace eliz
     };
 
     token_list lex_out;
+    token_list NULL_TOKEN_LIST;
 
     class Lexer
     {
@@ -226,7 +228,8 @@ namespace eliz
         Lexer() = default;
         Lexer(std::string source_code, std::string file)
             : code(source_code), file_name(file)
-        {}
+        {
+        }
 
         Lexer(std::string source_code, const char *file)
         {
@@ -257,100 +260,177 @@ namespace eliz
             return s;
         }
 
-        token_list *scan(token_list &output)
+        token_list &scan(token_list &output = NULL_TOKEN_LIST)
         {
+            // Declare a few variables to help
+            // the lexing
             token_list res;
             std::string::iterator it = code.begin();
             unsigned long line = 1;
-            unsigned long col  = 0;
+            unsigned long col = 0;
 
-            #define dit *it
-            #define dit1 *(it+1)
-            #define dit_1 *(it-1) 
-            #define incit {if(it != code.end()){ it++; col++;} else break;}
-            #define notend it != code.end()
-            #define _end it == code.end()
-            #define get_curr_pos() node_pos(line, col, this->file_name)
-            #define check_and_inc_ln() if(dit == '\n'){ line++; col = 0;}
+/* A bunch of macros to limit repetition */
+// Get the current character (Dereference the iterator)
+#define dit *it
 
-            while(it != code.end())
+// Get the next character in the stream
+#define dit1 *(it + 1)
+
+// Get the previous character in the stream
+#define dit_1 *(it - 1)
+
+// Increment the iterator if not at the end of the stream,
+// otherwise end the loop
+#define incit                 \
+    {                         \
+        if (it != code.end()) \
+        {                     \
+            it++;             \
+            col++;            \
+        }                     \
+        else                  \
+            break;            \
+    }
+
+// Check if we are not at the end of our stream
+#define notend it != code.end()
+
+// Check if we are at the end of our stream
+#define _end it == code.end()
+
+// Get the current token position
+#define get_curr_pos() node_pos(line, col, this->file_name)
+
+// Check if the current character is a line feed,
+// if yes, then increment the line counter
+// and set the "column" at 0
+#define check_and_inc_ln() \
+    if (dit == '\n')       \
+    {                      \
+        line++;            \
+        col = 0;           \
+    }
+
+            // Iterate through the code (std::string)
+            // character by character with an std::string::iterator
+            while (it != code.end())
             {
-                if(dit == '/' && dit1 == '/')
+                // Skip the line if the two first
+                // characters are "//"
+                if (dit == '/' && dit1 == '/')
                 {
-                    while(dit != '\n' && notend)
+                    while (dit != '\n' && notend)
                     {
                         it++;
                     }
                 }
 
-                if(dit == '"')
+                /* String lexing */
+                // Check if the character is a quote
+                // then save every character in a variable
+                // until it meets another quote
+                if (dit == '"')
                 {
                     std::string str;
                     it++;
-                    
-                    while(dit != '"' && notend)
+
+                    while (dit != '"' && notend)
                     {
                         // "\""
-                        if(dit == '\\' && dit1 == '"') it+=1;
+                        if (dit == '\\' && dit1 == '"')
+                            it += 1;
                         str += dit;
                         it++;
                     }
-                    
-                    if(_end) {
+
+                    if (_end)
+                    {
                         eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, (line > 1 ? col - 1 : col)).log();
                         exit(1);
                     }
                     it++;
                     res.push_back(token(token_types::STRING, str, "STRING", get_curr_pos()));
                 }
-                
-                if(isdigit(dit))
+
+                /* Numeric literals lexing */
+                // First, it checks if the current character
+                // is a digit, if yes then it saves every
+                // digit until the current character is not
+                // a digit (except for separator like '_' and '.')
+                if (isdigit(dit))
                 {
                     std::string num;
                     bool is_fp = false;
-                    while(isdigit(dit) || dit == '.' || dit == '_')
+                    while (isdigit(dit) || dit == '.' || dit == '_')
                     {
-                        if(dit == '.')
+                        if (dit == '.')
                         {
-                            if(is_fp) {
+                            if (is_fp)
+                            {
                                 eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "More than one dot is not allowed in a floating point value", file_name, line, col).log();
                                 exit(1);
                             }
                             is_fp = true;
                         }
 
-                        if(dit == '_') incit;
+                        // Skip if the current character is
+                        // an underscore ('_')
+                        // Because in Eliz, when lexing numbers
+                        // underscores are just for better
+                        // readability
+                        if (dit == '_')
+                            incit;
 
                         num += dit;
                         incit;
                     }
+
+                    // Add the number to the list of tokens
                     res.push_back(token(token_types::CONSTANT, num, "CONSTANT", get_curr_pos()));
                 }
 
-                if(isalpha(dit) || dit == '_')
+                /* Identifier lexing */
+                // Save everything until the current
+                // character is not an English letter
+                // or an underscore
+                if (isalpha(dit) || dit == '_')
                 {
                     std::string id;
-                    while(isalnum(dit) || dit == '_')
+                    while (isalnum(dit) || dit == '_')
                     {
                         id += dit;
                         incit;
                     }
-                    if(is_valid_token(id)) {
+                    if (is_valid_token(id))
+                    {
                         res.push_back(token(token_types::KEYWORD, id, get_token_name(id), get_curr_pos()));
-                    } else res.push_back(token(token_types::IDENTIFIER, id, "IDENTIFIER", get_curr_pos()));
+                    }
+                    else
+                        res.push_back(token(token_types::IDENTIFIER, id, "IDENTIFIER", get_curr_pos()));
                 }
 
-                if(!bsc::isBlankChar(dit) && dit != '\n' && dit != '\t') {
-                    if(is_valid_token(dit)) {
+                /* Operator and Symbol lexing */
+                // Check if the current character is not
+                // a whitespace, a line feed or a tab
+                if (!bsc::isBlankChar(dit) && dit != '\n' && dit != '\t')
+                {
+                    // Check if the token found is 
+                    // a valid eliz token
+                    // otherwise print an error
+                    if (is_valid_token(dit))
+                    {
                         std::string sym = ctos(dit);
-                        while(is_valid_token(sym+dit1))
+                        while (is_valid_token(sym + dit1))
                         {
                             sym += dit1;
                             incit;
                         }
                         res.push_back(token(get_token_type(sym), sym, get_token_name(sym), get_curr_pos()));
-                    } else {
-                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '"+ctos(dit)+"'", file_name, line, col).log();
+                    }
+                    else
+                    {
+                        // Unexpected character found
+                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '" + ctos(dit) + "'", file_name, line, col).log();
                         exit(1);
                     }
                 }
@@ -359,9 +439,15 @@ namespace eliz
                 incit;
             }
 
+            // Append the EOF (End Of File) token;
+            // used to determine if we are at
+            // the end of our token stream
             res.push_back(token(token_types::EOFILE, "<EOF>", "<EOF>", get_curr_pos()));
+
+            // Write to the given token stream
             output = res;
-            return &res;
+
+            return res;
         }
     };
 }

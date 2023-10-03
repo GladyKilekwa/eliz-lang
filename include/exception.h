@@ -9,11 +9,15 @@
 #include <cstdint>
 #include <algorithm>
 
-#if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
+#ifdef __ELIZ_WINDOWS__
 #include <windows.h>
 #define _RED 0x0C
 #define _GREEN 0x0A
 #define _YELLOW 0x0E
+// TODO
+#define _BLUE 0x0
+#define _CYAN 0x0
+// ...
 #define _DEFAULT 0x0F
 HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
 #define _PRINTCOLORED(_msg, _color)             \
@@ -28,6 +32,8 @@ HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
 #define _RED 31
 #define _GREEN 32
 #define _YELLOW 33
+#define _BLUE 34
+#define _CYAN 36
 #define _DEFAULT \033[0m
 
 #define _PRINTCOLORED(_msg, _color)                \
@@ -62,6 +68,7 @@ namespace eliz
         {COMPILATION_ERROR, "COMPILATION_EXCEPTION"},
         {PREPROCESSING_ERROR, "PREPROCESSING_EXCEPTION"}};
 
+    // An exception object in Eliz
     class Exception
     {
     public:
@@ -182,6 +189,4 @@ namespace eliz
             return res;
         }
     };
-
-    error_stack e_stack;
 }

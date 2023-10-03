@@ -31,6 +31,7 @@
 #endif
 
 #if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
+#define __ELIZ_WINDOWS__
 #include <windows.h>
 #include <filesystem>
 namespace FS = std::filesystem;
@@ -40,7 +41,7 @@ namespace FS = std::experimental::filesystem;
 #endif
 
 #ifndef WEXITSTATUS
-#define WEXITSTATUS(e) (((e) & 0xC0000000) == 0)
+#define WEXITSTATUS(e) (((e)&0xC0000000) == 0)
 #endif
 
 #include "../include/basic.hpp" // By HYCO-CORP
@@ -81,9 +82,6 @@ namespace FS = std::experimental::filesystem;
 
 #endif // !__INCLUDES_FILES__
 
-#define OUTPUT_EXT ".outl"
-#define FLAG_SYMBOL '-'
-
 // HYCO-CORP
 // ELIZ-LANG
 // Made by Glady a.k.a "Gkcrafting"
@@ -93,7 +91,7 @@ namespace FS = std::experimental::filesystem;
 
 namespace eliz
 {
-    const std::string VERSION = "0.0.3";
+    const std::string VERSION = "0.0.5";
     uint64_t repr_width = 0;
     std::string repr_args(std::vector<expr *> args);
     std::string repr_cmpd(std::vector<stmt *> args);
@@ -215,13 +213,6 @@ namespace eliz
         eliz::debug("------- COMPILE METHOD --------");
         std::string code;
 
-        // eliz::binary_exp b(new eliz::literal_exp(eliz::token(CONSTANT, "5")), eliz::token(OPERATOR, "+", "PLUS"), new eliz::literal_exp(eliz::token(CONSTANT, "12")));
-        // std::cout << (static_cast<literal_exp *>(b.left))->value.value << std::endl;
-
-        // eliz::binary_expr bin((new eliz::token(OPERATOR, "+", "PLUS")),
-        //                       (new literal_expr(new eliz::token(CONSTANT, "5"), NUMERIC_LIT)),
-        //                       (new literal_expr(new eliz::token(CONSTANT, "12"), NUMERIC_LIT)));
-
         std::optional<std::string> codeOpt = bsc::readF(file);
         if (!codeOpt.has_value())
         {
@@ -237,28 +228,15 @@ namespace eliz
             return (EXIT_SUCCESS);
         }
 
-        // Preprocessor prep = Preprocessor();
-        // prep.preprocess(code);
-
         eliz::debug("--------- LEXING... ---------");
-        Lexer lexer = Lexer(code, file);
+        Lexer lexer(code, file);
         lexer.scan(lex_out);
 
         eliz::debug("--------- PARSING... ---------");
-        Parser parser{lex_out, file};
+        Parser parser(lex_out, file);
         eliz::debug("--------- PRODUCING AST -------");
         ast = parser.produce_ast();
         eliz::debug("--------- AFTER PRODUCING AST -------");
-
-        if (e_stack.size() > 0)
-        {
-            if (e_stack.contains_errors())
-                e_stack.display_each_and_exit();
-            else
-                e_stack.display_each();
-        }
-
-        e_stack.clear();
 
         eliz::debug("---------- LOGGING TOKENS -----------");
         DEBUG << "PROGRAM TOKENS: " << std::endl;
@@ -296,16 +274,56 @@ namespace eliz
 
     void repl()
     {
-        std::string repl_ver = "0.0.1";
-        std::string ans;
-        int exit_code = 0;
+        const std::string repl_ver = "0.0.1";
+        const std::string repl_title = "<repl>";
         std::cout << "Eliz REPL v" << repl_ver << "\n";
-    }
 
-    template <typename T>
-    T *get_derived_ast_node(stmt *s)
-    {
-        return bsc::getDerivedFromBase<stmt, T>(s);
+#ifdef __ELIZ_WINDOWS__
+        eliz::ELLVM = new eliz::ElizLLVM(wstr_to_str(FS::path("repl")));
+#else
+        eliz::ELLVM = new eliz::ElizLLVM(FS::path("repl"));
+#endif
+
+        while (true)
+        {
+            std::string ans;
+            std::stringstream res;
+
+            std::cout << "Eliz> ";
+            std::getline(std::cin, ans);
+
+            if (ans == "exit")
+                break;
+
+            res << ans;
+
+            if (!ans.empty())
+            {
+                if (ans.back() == '{')
+                {
+                    do
+                    {
+                        std::cout << "Eliz> " << std::setw(4) << "";
+                        std::getline(std::cin, ans);
+                        res << ans;
+                    } while (ans.back() != '}');
+                }
+            }
+
+            eliz::debug("--------- LEXING... ---------");
+            Lexer lexer(res.str(), "repl");
+            lexer.scan(lex_out);
+
+            eliz::debug("--------- PARSING... ---------");
+            Parser parser(lex_out, "repl");
+            eliz::debug("--------- PRODUCING AST -------");
+            ast = parser.produce_ast();
+            eliz::debug("--------- AFTER PRODUCING AST -------");
+
+            DEBUG << "\nGenerated LLVM-IR:\n\n";
+            eliz::ELLVM->produceOutput(eliz::ast, "repl.temp", eliz::ElizLLVM::LLVM_IR);
+            system(("lli repl.temp.ll"));
+        }
     }
 
     uint64_t node_str_offset = 0;
@@ -667,6 +685,12 @@ int handle_argv(std::vector<std::string> argv)
     DEBUG << "[DEBUG] Input file: " << input_file << "\n";
     DEBUG << "[DEBUG] Output file: " << output_file << "\n";
 
+    if (FS::path(input_file) == FS::path(output_file))
+    {
+        eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "The input file (" + FS::path(input_file).string() + ") and the output file (" + FS::path(output_file).string() + ") are the same").log();
+        return 1;
+    }
+
     auto VALID_EXT = std::vector<std::string>({".elz", ".melz", ".eliz"});
 
     if (!input_file.empty() && std::find(VALID_EXT.begin(), VALID_EXT.end(), FS::path(input_file).extension()) == VALID_EXT.end())
@@ -693,7 +717,7 @@ int handle_argv(std::vector<std::string> argv)
     {
         eliz::compile(input_file);
 
-#if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
+#ifdef __ELIZ_WINDOWS__
         eliz::ELLVM = new eliz::ElizLLVM(wstr_to_str(FS::path(input_file)));
 #else
         eliz::ELLVM = new eliz::ElizLLVM(FS::path(input_file));
@@ -733,11 +757,16 @@ std::chrono::time_point<std::chrono::system_clock> chstart = std::chrono::system
 int main(int argc, char *argv[])
 {
     if (argc <= 1)
+    {
         eliz::repl();
+        return 0;
+    }
 
     std::vector<std::string> argvec = argv_to_vec(argc, argv);
     int res = handle_argv(argvec);
+
     delete eliz::ast;
+    delete eliz::ELLVM;
 
     std::chrono::time_point<std::chrono::system_clock> chend = std::chrono::system_clock::now();
     std::chrono::duration<double> elapsed_sec = chend - chstart;

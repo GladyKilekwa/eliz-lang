@@ -1,10 +1,7 @@
-import "ESL/IO";
-// funct f(x @i32);
+variadic funct@void Println(fmt @*i8);
 
-funct f(x @i32) {
-    Println("{d}", x);
-}
+funct@double sin(x @double);
 
-funct f(x @i32) {
-    return x + 1;
+funct main() {
+    Println("{f}", sin(90));
 }
