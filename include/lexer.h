@@ -301,15 +301,15 @@ namespace eliz
 // Get the current token position
 #define get_curr_pos() node_pos(line, col, this->file_name)
 
-// Check if the current character is a line feed,
-// if yes, then increment the line counter
-// and set the "column" at 0
-#define check_and_inc_ln() \
-    if (dit == '\n')       \
-    {                      \
-        line++;            \
-        col = 0;           \
-    }
+            // Check if the current character is a line feed,
+            // if yes, then increment the line counter
+            // and set the "column" at 0
+            // #define check_and_inc_ln() \
+//     if (dit == '\n')       \
+//     {                      \
+//         line++;            \
+//         col = 0;           \
+//     }
 
             // Iterate through the code (std::string)
             // character by character with an std::string::iterator
@@ -333,6 +333,10 @@ namespace eliz
                 {
                     std::string str;
                     it++;
+                    col++;
+
+                    uint64_t start = col;
+                    uint64_t end = start;
 
                     while (dit != '"' && notend)
                     {
@@ -341,15 +345,19 @@ namespace eliz
                             it += 1;
                         str += dit;
                         it++;
+                        col++;
                     }
+
+                    end = col;
 
                     if (_end)
                     {
-                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, (line > 1 ? col - 1 : col)).log();
+                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, start, end).log();
                         exit(1);
                     }
                     it++;
-                    res.push_back(token(token_types::STRING, str, "STRING", get_curr_pos()));
+                    col++;
+                    res.push_back(token(token_types::STRING, str, "STRING", node_pos(line, start, end, file_name)));
                 }
 
                 /* Numeric literals lexing */
@@ -396,17 +404,23 @@ namespace eliz
                 if (isalpha(dit) || dit == '_')
                 {
                     std::string id;
+                    uint64_t start = col;
+                    uint64_t end = 1;
+
                     while (isalnum(dit) || dit == '_')
                     {
                         id += dit;
                         incit;
                     }
+
+                    end = col;
+
                     if (is_valid_token(id))
                     {
-                        res.push_back(token(token_types::KEYWORD, id, get_token_name(id), get_curr_pos()));
+                        res.push_back(token(token_types::KEYWORD, id, get_token_name(id), node_pos(line, start, end, file_name)));
                     }
                     else
-                        res.push_back(token(token_types::IDENTIFIER, id, "IDENTIFIER", get_curr_pos()));
+                        res.push_back(token(token_types::IDENTIFIER, id, "IDENTIFIER", node_pos(line, start, end, file_name)));
                 }
 
                 /* Operator and Symbol lexing */
@@ -414,18 +428,20 @@ namespace eliz
                 // a whitespace, a line feed or a tab
                 if (!bsc::isBlankChar(dit) && dit != '\n' && dit != '\t')
                 {
-                    // Check if the token found is 
+                    // Check if the token found is
                     // a valid eliz token
                     // otherwise print an error
                     if (is_valid_token(dit))
                     {
                         std::string sym = ctos(dit);
+                        uint64_t start = (line > 1 ? col - 1 : col);
                         while (is_valid_token(sym + dit1))
                         {
                             sym += dit1;
                             incit;
                         }
-                        res.push_back(token(get_token_type(sym), sym, get_token_name(sym), get_curr_pos()));
+                        uint64_t end = start + sym.size();
+                        res.push_back(token(get_token_type(sym), sym, get_token_name(sym), node_pos(line, start, end, file_name)));
                     }
                     else
                     {
@@ -435,7 +451,11 @@ namespace eliz
                     }
                 }
 
-                check_and_inc_ln();
+                if (dit == '\n')
+                {
+                    line++;
+                    col = 0;
+                }
                 incit;
             }
 

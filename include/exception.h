@@ -74,19 +74,20 @@ namespace eliz
     public:
         ExceptionType type;
         std::string msg;
-        std::uint64_t ln;
-        std::uint64_t col;
+        std::uint64_t line;
+        std::uint64_t start = 0;
+        std::uint64_t end = 1;
         bool is_warning{false};
         std::optional<std::string> filename;
 
-        Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0);
+        Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0, std::uint64_t End = 1);
         Exception() = default;
         void log();
         std::string getLine();
     };
 
-    Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column)
-        : type(Type), is_warning(isWarning), msg(Message), filename(Filename), ln(Line), col(Column)
+    Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column, std::uint64_t ColumnEnd)
+        : type(Type), is_warning(isWarning), msg(Message), filename(Filename), line(Line), start(Column), end(ColumnEnd)
     {
     }
 
@@ -105,9 +106,9 @@ namespace eliz
         std::vector<std::string> lines;
 
         f.seekg(std::ios::beg);
-        if (this->ln > 1)
+        if (this->line > 1)
         {
-            for (uint64_t i = 0; i < this->ln - 2 && !f.eof(); ++i)
+            for (uint64_t i = 0; i < this->line - 2 && !f.eof(); ++i)
             {
                 f.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
             }
@@ -121,12 +122,13 @@ namespace eliz
 
         for (uint64_t i = 0; i < lines.size(); i++)
         {
-            uint64_t line_num = ln > 1 ? i + (ln - 1) : i+1;
+            uint64_t line_num = this->line > 1 ? i + (this->line - 1) : i + 1;
             std::string line_text = std::to_string(line_num) + " | ";
 
             ss << line_text << lines[i] << "\n";
-            if (line_num == this->ln) {
-                ss << std::setw(line_text.size()+this->col) << "" << "^\n";
+            if (line_num == this->line)
+            {
+                ss << std::setw(line_text.size() + this->start) << "" << std::string((this->start >= this->end ? 1 : this->end - this->start), '^') << std::endl;
             }
         }
 
@@ -141,9 +143,9 @@ namespace eliz
         std::stringstream logs;
         if (filename.has_value())
         {
-            logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "] " << (!ln ? "" : "(Line: " + std::to_string(this->ln) + " | Column: " + std::to_string(this->col) + ")") << "\n"
+            logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "] " << (!line ? "" : "(Line: " + std::to_string(this->line) + " | Column: " + std::to_string(this->start) + ")") << "\n"
                  << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »\n"
-                 << (!ln ? "" : getLine())
+                 << (!line ? "" : getLine())
                  << "In \"" << filename.value() << "\""
                  << std::endl;
         }

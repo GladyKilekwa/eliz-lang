@@ -12,7 +12,10 @@ declare void @exit(i32)
 
 declare i8* @malloc(i32)
 
-declare i32 @move(i8*)
+define dso_local i32 @main() {
+entry:
+  ret i32 0
+}
 
 !llvm.module.flags = !{!0, !1}
 

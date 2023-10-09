@@ -628,9 +628,10 @@ namespace eliz
         std::map<std::string, expr *> fields;
         bool is_unnamed = false;
         bool is_cast = false;
+        bool is_const = false;
 
-        struct_literal_expr(EType *Type, std::map<std::string, expr *> Fields, bool isUnnamed = false, bool isCast = false)
-            : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast)
+        struct_literal_expr(EType *Type, std::map<std::string, expr *> Fields, bool isUnnamed = false, bool isCast = false, bool isConst = false)
+            : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast), is_const(isConst)
         {
             tag = STRUCT_LITERAL_EXPR;
         }

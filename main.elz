@@ -1,7 +1,2 @@
-variadic funct@void Println(fmt @*i8);
 
-funct@double sin(x @double);
-
-funct main() {
-    Println("{f}", sin(90));
-}
+funct main ($)

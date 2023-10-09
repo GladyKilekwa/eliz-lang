@@ -266,6 +266,9 @@ namespace eliz
 
         for (stmt *s : body)
         {
+            if (s == nullptr)
+                continue;
+
             if (std::find(UNSCOPED_NODES.begin(), UNSCOPED_NODES.end(), s->tag) == UNSCOPED_NODES.end())
             {
                 ELLVM->errLog("Statement has no storage function", s->position);
@@ -293,6 +296,12 @@ namespace eliz
             if (p.third)
                 ty = ty->getPointerTo();
             param_tys.push_back(ty);
+        }
+
+        if (this->symbol->tag != stmt::STRING_LITERAL_EXPR && this->symbol->tag != stmt::IDENTIFIER_EXPR && this->symbol->tag != stmt::SCOPE_RES_EXPR)
+        {
+            ELLVM->errLog("Invalid function symbol", this->symbol->position);
+            return nullptr;
         }
         unsigned Idx = 0;
         llvm::Function::arg_iterator AI, AE;
@@ -328,6 +337,13 @@ namespace eliz
                 ty = ty->getPointerTo();
             param_tys.push_back(ty);
         }
+
+        if (this->proto->symbol->tag != stmt::STRING_LITERAL_EXPR && this->proto->symbol->tag != stmt::IDENTIFIER_EXPR && this->proto->symbol->tag != stmt::SCOPE_RES_EXPR)
+        {
+            ELLVM->errLog("Invalid function symbol", this->proto->symbol->position);
+            return nullptr;
+        }
+
         unsigned Idx = 0;
         llvm::Function::arg_iterator AI, AE;
         bool return_stmt_encountered = false;
@@ -363,28 +379,21 @@ namespace eliz
 
         for (stmt *s : body)
         {
+            if (s == nullptr)
+                continue;
+
             if (s->tag == RETURN_STMT)
             {
                 return_stmt_encountered = true;
+            }
 
-                // if(this->proto->ret_type->tag == EType::UNKNOWN_TYPE && !deducted_ret_type) {
-
-                // }
+            if (s->tag == stmt::FUNC_DEF_STMT)
+            {
+                ELLVM->errLog("Nested functions in Eliz are not allowed", this->proto->position);
+                exit(EXIT_FAILURE);
             }
 
             s->codegen(CodegenConfig());
-        }
-
-        if (!return_stmt_encountered)
-        {
-            if (func->getReturnType() == ELLVM->builder->getVoidTy())
-            {
-                ELLVM->builder->CreateRet(nullptr);
-                return nullptr;
-            }
-
-            ELLVM->warnLog("Expected at least one return statement for a non-void function", (body.size() > 0 ? body.back()->position : this->position));
-            ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
 
         for (auto it = namedValues.begin(); it != namedValues.end(); it++)
@@ -402,10 +411,21 @@ namespace eliz
             eliz::debug("[SECTION 2] block_stmt::codegen()");
             if (it->second->getUses() == 0)
             {
-                ELLVM->warnLog("'" + it->first + "' has never been used in this function", node_pos());
+                ELLVM->warnLog("'" + it->first + "' has never been used in this function", it->second->getPos());
             }
         }
         namedValues.clear();
+        if (!return_stmt_encountered)
+        {
+            if (func->getReturnType() == ELLVM->builder->getVoidTy())
+            {
+                ELLVM->builder->CreateRet(nullptr);
+                return nullptr;
+            }
+
+            ELLVM->warnLog("Expected at least one return statement for a non-void function", (body.size() > 0 ? body.back()->position : this->position));
+            ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
+        }
         ELLVM->currFn = nullptr;
 
         return nullptr;
@@ -825,7 +845,7 @@ namespace eliz
             {
                 eliz::debug("SECTION 2: Global variable");
             }
-            globalValues[identifier] = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant);
+            globalValues[identifier] = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant, this->position);
             eliz::debug("END: Global Variable");
             return gvar;
         }
@@ -880,7 +900,7 @@ namespace eliz
 
         eliz::debug("[SECTION 1] var_decl_stmt::codegen()");
 
-        namedValues[identifier] = new Variable(alloca, identifier, false, v, is_constant);
+        namedValues[identifier] = new Variable(alloca, identifier, false, v, is_constant, this->position);
         // if(namedValues.find(identifier) != namedValues.end())
         // {
         //     ELLVM->errLog("Variable '"+identifier+"' already defined", position);
@@ -1135,6 +1155,8 @@ namespace eliz
         std::vector<std::string> declared;
         for (stmt *s : this->body)
         {
+            if (s == nullptr)
+                continue;
             if (s->tag == stmt::VAR_DECL_STMT)
                 declared.push_back(
                     bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier);
@@ -1157,7 +1179,7 @@ namespace eliz
             eliz::debug("[SECTION 2] block_stmt::codegen()");
             if (namedValues.at(*it)->getUses() == 0)
             {
-                ELLVM->warnLog("'" + *it + "' has never been used in this scope", node_pos());
+                ELLVM->warnLog("'" + *it + "' has never been used in this scope", namedValues.at(*it)->getPos());
             }
             namedValues.erase(*it);
         }
@@ -1190,6 +1212,15 @@ namespace eliz
             {
                 ELLVM->errLog("More fields than expected in struct literal", this->position);
             }
+
+            // if (this->is_const)
+            // {
+            //     std::vector<llvm::Constant *> llvmValues;
+            //     std::for_each(this->fields.begin(), this->fields.end(), [&](std::pair<std::string, expr *> val)
+            //                   { llvmValues.push_back(bsc::getDerivedFromBase<llvm::Value, llvm::Constant>(val.second->codegen(CodegenConfig()))); });
+            //     auto const_struct = llvm::ConstantStruct::get(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty), llvmValues);
+            //     return const_struct;
+            // }
         }
         llvm::AllocaInst *var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
         uint64_t counter = 0;

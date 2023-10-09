@@ -263,6 +263,8 @@ namespace eliz
         bsc::writeF("eliz.AST", "", bsc::OVERRIDE);
         for (stmt *s : ast->body)
         {
+            if (s == nullptr)
+                continue;
             DEBUG << repr_(s) << "\n"
                   << std::endl;
             bsc::writeF("eliz.AST", repr_(s) + "\n\n", bsc::WriteFileMode::APPEND);
@@ -346,6 +348,8 @@ namespace eliz
             node_str_offset++;
             for (stmt *s : fn->body)
             {
+                if (s == nullptr)
+                    continue;
                 ss << std::setw(node_str_offset * 4) << "" << ast_node_to_string(s) << "\n";
             }
             node_str_offset--;
@@ -527,11 +531,6 @@ int handle_argv(std::vector<std::string> argv)
             }
 
             input_file = *++it;
-            if (!FS::is_regular_file(input_file))
-            {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '" + input_file + "' does not exist").log();
-                continue;
-            }
             execution_type = BUILD;
             logBuild("Building", input_file);
             continue;
@@ -545,11 +544,6 @@ int handle_argv(std::vector<std::string> argv)
             }
 
             input_file = *++it;
-            if (!FS::is_regular_file(input_file))
-            {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '" + input_file + "' does not exist").log();
-                continue;
-            }
             execution_type = RUN;
             logBuild("Building", input_file);
             continue;
@@ -685,10 +679,16 @@ int handle_argv(std::vector<std::string> argv)
     DEBUG << "[DEBUG] Input file: " << input_file << "\n";
     DEBUG << "[DEBUG] Output file: " << output_file << "\n";
 
-    if (FS::path(input_file) == FS::path(output_file))
+    if (!FS::is_regular_file(input_file))
+    {
+        eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '" + input_file + "' does not exist").log();
+        return EXIT_FAILURE;
+    }
+
+    if (FS::path(input_file) == FS::path(output_file) && !input_file.empty() && !output_file.empty())
     {
         eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "The input file (" + FS::path(input_file).string() + ") and the output file (" + FS::path(output_file).string() + ") are the same").log();
-        return 1;
+        return EXIT_FAILURE;
     }
 
     auto VALID_EXT = std::vector<std::string>({".elz", ".melz", ".eliz"});
@@ -756,6 +756,12 @@ std::chrono::time_point<std::chrono::system_clock> chstart = std::chrono::system
 
 int main(int argc, char *argv[])
 {
+    /* For windows encoding */
+    #ifdef __ELIZ_WINDOWS__
+        SetConsoleOutputCP(1252);
+        SetConsoleCP(1252);
+    #endif
+    // ----------------------
     if (argc <= 1)
     {
         eliz::repl();

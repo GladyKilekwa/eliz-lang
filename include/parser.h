@@ -135,9 +135,9 @@ namespace eliz
 
         stmt *parse_import_stmt()
         {
-            eat(KEYWORD);
+            auto pos = eat(KEYWORD).pos;
             import_stmt *res = new import_stmt(eat(STRING).value);
-            res->position = curtok.pos;
+            res->position = pos;
             return res;
         }
 
@@ -207,7 +207,8 @@ namespace eliz
             return_stmt *res = nullptr;
 
             eat(KEYWORD);
-            if (curtok.name != END_OF_EXPR) {
+            if (curtok.name != END_OF_EXPR)
+            {
                 res = new return_stmt(parse_expr());
                 res->position = pos;
                 return res;
@@ -220,7 +221,7 @@ namespace eliz
 
         stmt *parse_func_proto()
         {
-            eat(KEYWORD);
+            node_pos pos = eat(KEYWORD).pos;
             EType *ret_type = nullptr;
             bool variadic = VariadicFnFlag;
             clear_flags();
@@ -274,7 +275,9 @@ namespace eliz
 
             DEBUG << "FUNC ARGS SIZE: " << args.size() << std::endl;
 
-            return new func_proto_stmt(params, name, ret_type, variadic);
+            auto res = new func_proto_stmt(params, name, ret_type, variadic);
+            res->position = pos;
+            return res;
         }
 
         stmt *parse_func_def()
@@ -292,13 +295,14 @@ namespace eliz
             }
 
             func_def_stmt *fn = new func_def_stmt(proto, body);
-            fn->position = curtok.pos;
+            fn->position = proto->position;
 
             return fn;
         }
 
         stmt *parse_var_decl()
         {
+            node_pos pos = curtok.pos;
             const bool is_constant = eat(KEYWORD).name == "CONST";
             EType *var_type = nullptr;
             if (curtok.name == "TYPE_SPEC")
@@ -317,7 +321,7 @@ namespace eliz
             eat(TOKENS["EQ"].second, "Expected '=' after the identifier in variable declaration");
             var_decl_stmt *decl = new var_decl_stmt(
                 is_constant, GlobalFlag, var_type, identifier, parse_expr());
-            decl->position = curtok.pos;
+            decl->position = pos;
             return decl;
         }
 
@@ -463,11 +467,12 @@ namespace eliz
         {
             eliz::debug("expr *parse_primary_expr()");
             token tk = curtok.type_;
+            auto pos = curtok.pos;
             if (tk == IDENTIFIER)
             {
                 eliz::debug("[IDENTIFIER] expr *parse_primary_expr()");
                 auto id = new identifier_expr(eat(IDENTIFIER).value);
-                id->position = this->curtok.pos;
+                id->position = pos;
                 return id;
             }
             else if (tk == CONSTANT)
@@ -483,14 +488,14 @@ namespace eliz
             {
                 eliz::debug("[STRING] expr *parse_primary_expr()");
                 auto res = new string_literal_expr(encode_str(eat(STRING).value));
-                res->position = curtok.pos;
+                res->position = pos;
                 return res;
             }
             else if (tk == KEYWORD && (curtok.name == "TRUE" || curtok.name == "FALSE"))
             {
                 eliz::debug("[BOOLEAN] expr *parse_primary_expr()");
                 auto res = new bool_literal_expr(eat(KEYWORD).name == "TRUE");
-                res->position = curtok.pos;
+                res->position = pos;
                 return res;
             }
             else if (tk == SYMBOL && curtok.name == "L_PAR")
@@ -538,7 +543,7 @@ namespace eliz
             {
                 token op = advance();
                 expr *right = parse_unary_expr();
-                
+
                 right = new unary_expr(right, op);
                 right->position = curtok.pos;
                 return right;
@@ -596,8 +601,9 @@ namespace eliz
                 token op = advance();
                 expr *right = parse_power_expr();
                 // Division by zero checking at parsing
-                if (op.value == "/" && right->tag == stmt::NUMERIC_LITERAL_EXPR) {
-                    if(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
+                if (op.value == "/" && right->tag == stmt::NUMERIC_LITERAL_EXPR)
+                {
+                    if (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
                     {
                         throw_syntax_err("Attempt to divide by zero");
                     }
@@ -629,7 +635,7 @@ namespace eliz
             expr *call_exp = new call_expr(
                 parse_args(), caller);
 
-            call_exp->position = curtok.pos;
+            call_exp->position = caller->position;
 
             if (curtok.value == "(")
             {
@@ -680,6 +686,18 @@ namespace eliz
             return left;
         }
 
+        std::string match_closing_pair(std::string left) const
+        {
+            if (left == "{")
+                return "}";
+            else if (left == "(")
+                return ")";
+            else if (left == "[")
+                return "]";
+
+            return "<unknown-opening>";
+        }
+
         expr *parse_struct_literal()
         {
             eliz::debug("expr *parse_struct_literal()");
@@ -688,16 +706,26 @@ namespace eliz
             std::map<std::string, expr *> res_map;
             EType *str_type = parse_type();
             bool isunnamed = false;
-            if (curtok.value == "->")
-            {
-                isunnamed = true;
-                advance();
-            }
+            token opening_token;
+            // if (curtok.value == "->")
+            // {
+            //     isunnamed = true;
+            //     advance();
+            // }
 
-            eat("{", "Expected a '{' after struct literal type");
+            if (curtok.name == "L_PAR" || curtok.name == "L_CBRA")
+                opening_token = eat(SYMBOL);
+
+            else
+                throw_syntax_err("Expected a '{' or a '(' after the structure literal type");
+
             eliz::debug("[LOOP] expr *parse_struct_literal()");
             uint64_t counter = 0;
-            while (curtok.value != "}" && curtok.type_ != EOFILE)
+
+            if (opening_token.name == "L_PAR")
+                isunnamed = true;
+
+            while (curtok.name != get_token_name(match_closing_pair(opening_token.value)) && curtok.type_ != EOFILE)
             {
                 std::pair<std::string, expr *> field;
                 field.first = std::to_string(counter);
@@ -709,17 +737,25 @@ namespace eliz
                 field.second = parse_expr();
                 res_map.insert(res_map.end(), field);
                 eliz::debug("Field of struct literal counter: " + std::to_string(counter) + "\n");
-                if (curtok.value != "}")
+                if (curtok.value != match_closing_pair(opening_token.value))
                 {
-                    eat(",", "Expected a ',' or a '}' after field, in struct literal");
+                    eat(",", "Expected a ',' or a '" + match_closing_pair(opening_token.value) + "' after the field value, in the structure literal");
                 }
 
                 counter++;
             }
-            eat("}", "Expected a '}' after struct literal");
+            eat(match_closing_pair(opening_token.value), "Expected a '" + match_closing_pair(opening_token.value) + "' after the structure literal");
             eliz::debug("\n[END] COUNTER: " + std::to_string(counter + 1) + " expr *parse_struct_literal()\n");
 
-            auto res = new struct_literal_expr(str_type, res_map, isunnamed);
+            bool is_const = true;
+
+            for (auto &p : res_map)
+            {
+                if (p.second->tag != stmt::NUMERIC_LITERAL_EXPR)
+                    is_const = false;
+            }
+
+            auto res = new struct_literal_expr(str_type, res_map, isunnamed, false, is_const);
             res->position = pos;
             return res;
         }
@@ -834,7 +870,7 @@ namespace eliz
 
         void throw_syntax_err(std::string m)
         {
-            eliz::Exception(SYNTAX_EXCEPTION, 0, m, file, curtok.pos.line, curtok.pos.start).log();
+            eliz::Exception(SYNTAX_EXCEPTION, 0, m, file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
             exit(EXIT_FAILURE);
         }
 
@@ -850,7 +886,7 @@ namespace eliz
             {
                 eliz::debug("INSIDE THE first `if` of eat() function: token_types Type");
 
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Expected a '" + eliz::TOKEN_TYPE_TO_STRING[Type] + "' before the end of file"), file, curtok.pos.line, curtok.pos.start).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Expected a '" + eliz::TOKEN_TYPE_TO_STRING[Type] + "' before the end of file"), file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
                 exit(EXIT_FAILURE);
             }
 
@@ -860,7 +896,7 @@ namespace eliz
             }
             else
             {
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Unexpected token '" + curtok.value + "' (" + eliz::TOKEN_TYPE_TO_STRING[curtok.type_] + ") while expecting a '" + eliz::TOKEN_TYPE_TO_STRING[Type]) + "'", file, curtok.pos.line, curtok.pos.start).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Unexpected token '" + curtok.value + "' (" + eliz::TOKEN_TYPE_TO_STRING[curtok.type_] + ") while expecting a '" + eliz::TOKEN_TYPE_TO_STRING[Type]) + "'", file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
                 exit(EXIT_FAILURE);
             }
             eliz::debug("END OF THE eat() function: token_types Type");
@@ -874,7 +910,7 @@ namespace eliz
 
             else
             {
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.start).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
                 exit(EXIT_FAILURE);
             }
             eliz::debug("END OF THE eat() function: std::string Value, std::string Message");

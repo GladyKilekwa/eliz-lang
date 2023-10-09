@@ -289,7 +289,7 @@ namespace eliz
 
         void errLog(std::string message, node_pos pos)
         {
-            Exception(COMPILATION_ERROR, 0, message, fileName, pos.line, pos.start).log();
+            Exception(COMPILATION_ERROR, 0, message, fileName, pos.line, pos.start, pos.end).log();
         }
 
         void warnLog(std::string message, node_pos pos)
@@ -379,13 +379,15 @@ namespace eliz
     private:
         llvm::Value *pointer;
         std::string name;
+        node_pos pos;
+
         bool is_const = false;
         bool is_global = false;
         uint64_t uses = 0;
 
     public:
-        Variable(llvm::Value *Pointer, std::string Name, bool IsGlobal = false, llvm::Value *DefaultValue = nullptr, bool IsConst = false)
-            : pointer(Pointer), name(Name), is_const(IsConst), is_global(IsGlobal)
+        Variable(llvm::Value *Pointer, std::string Name, bool IsGlobal = false, llvm::Value *DefaultValue = nullptr, bool IsConst = false, node_pos Position = node_pos())
+            : pointer(Pointer), name(Name), is_const(IsConst), is_global(IsGlobal), pos(Position)
         {
             eliz::debug("START: eliz::Variable CTOR");
             if (DefaultValue != nullptr && Pointer != nullptr)
@@ -454,6 +456,10 @@ namespace eliz
         void setPointer(llvm::Value *newPointer)
         {
             this->pointer = newPointer;
+        }
+
+        node_pos getPos() {
+            return this->pos;
         }
     };
 }

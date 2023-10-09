@@ -1,4 +1,0 @@
-- Added the logical not (!) operator
-- Added sizeof operation
-- Added division
-- Added division protection by 0
