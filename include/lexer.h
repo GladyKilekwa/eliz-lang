@@ -76,14 +76,19 @@ namespace eliz
             {"MINUS", "-", OPERATOR},
             {"MUL", "*", OPERATOR},
             {"DIV", "/", OPERATOR},
+            {"MOD", "%", OPERATOR},
             {"EQ", "=", OPERATOR},
-            {"POW", "^", OPERATOR},
             {"ARROW", "->", OPERATOR},
             {"SCOPE", "::", OPERATOR},
-            {"PIPE", "|", OPERATOR},
+            {"POW", "**", OPERATOR},
+            {"BW_LSHIFT", "<<", OPERATOR}, // Bitwise left shift
+            {"BW_RSHIFT", ">>", OPERATOR}, // Bitwise right shift
+            {"BW_NOT", "~", OPERATOR}, //  Bitwise NOT
+            {"BW_XOR", "^", OPERATOR}, // Bitwise XOR
+            {"BW_OR", "|", OPERATOR}, // Bitwise OR
+            {"BW_AND", "&", OPERATOR}, // Bitwise AND
             /* Symbols */
             {"TYPE_SPEC", "@", SYMBOL},
-            {"PERCENT", "%", SYMBOL},
             {"HASH", "#", SYMBOL},
             {"L_PAR", "(", SYMBOL},
             {"R_PAR", ")", SYMBOL},
@@ -93,11 +98,9 @@ namespace eliz
             {"R_CBRA", "}", SYMBOL},
             {"COMMA", ",", SYMBOL},
             {"DOT", ".", SYMBOL},
-            {"TILDE", "~", SYMBOL},
             {"DOLLAR", "$", SYMBOL},
             {"COLON", ":", SYMBOL},
             {"SEMI_COLON", ";", SYMBOL},
-            {"AMPSAND", "&", SYMBOL},
             {"BANG", "!", SYMBOL},
             {"ELLIPSIS", "...", SYMBOL}};
 
@@ -340,9 +343,10 @@ namespace eliz
 
                     while (dit != '"' && notend)
                     {
-                        // "\""
-                        if (dit == '\\' && dit1 == '"')
-                            it += 1;
+                        // \" 
+                        if (dit == '\\' && dit_1 != '\\' && dit1 == '"')
+                            it++;
+
                         str += dit;
                         it++;
                         col++;

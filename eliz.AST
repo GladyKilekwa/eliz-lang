@@ -1,8 +1,17 @@
-[main.elz | line 2 | col 1]
+[main.elz | line 3 | col 1]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
+[main.elz | line 4 | col 5]
+      CALL EXPRESSION {
+         CALLER: [main.elz | line 4 | col 5]
+         IDENTIFIER EXPR: Println
+         ARGS: {
+[main.elz | line 4 | col 14]
+            STRING LITERAL: "Hello, world!",
+         }
+      },
    }
 }
 

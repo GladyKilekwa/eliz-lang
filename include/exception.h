@@ -14,10 +14,9 @@
 #define _RED 0x0C
 #define _GREEN 0x0A
 #define _YELLOW 0x0E
-// TODO
-#define _BLUE 0x0
-#define _CYAN 0x0
-// ...
+#define _BLUE 0x9
+#define _CYAN 0xB
+#define _GRAY 0x8
 #define _DEFAULT 0x0F
 HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
 #define _PRINTCOLORED(_msg, _color)             \
@@ -34,6 +33,7 @@ HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
 #define _YELLOW 33
 #define _BLUE 34
 #define _CYAN 36
+#define _GRAY 90
 #define _DEFAULT \033[0m
 
 #define _PRINTCOLORED(_msg, _color)                \
@@ -83,7 +83,8 @@ namespace eliz
         Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0, std::uint64_t End = 1);
         Exception() = default;
         void log();
-        std::string getLine();
+                           // Useless for now
+        std::string getLine(bool log = false);
     };
 
     Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column, std::uint64_t ColumnEnd)
@@ -91,7 +92,7 @@ namespace eliz
     {
     }
 
-    std::string Exception::getLine()
+    std::string Exception::getLine(bool log)
     {
         if (!this->filename.has_value())
             return "";
@@ -102,8 +103,9 @@ namespace eliz
 
         std::string line;
         std::stringstream ss;
-        ss << '\n';
+        std::stringstream error_ptr;
         std::vector<std::string> lines;
+        auto color = (this->is_warning ? _YELLOW : _RED);
 
         f.seekg(std::ios::beg);
         if (this->line > 1)
@@ -120,45 +122,61 @@ namespace eliz
             lines.push_back(line);
         }
 
+        ss << std::endl;
+        if(log) std::cout << std::endl;
+
         for (uint64_t i = 0; i < lines.size(); i++)
         {
             uint64_t line_num = this->line > 1 ? i + (this->line - 1) : i + 1;
             std::string line_text = std::to_string(line_num) + " | ";
 
             ss << line_text << lines[i] << "\n";
+            if(log) _PRINTCOLORED((line_text+lines[i]+"\n").c_str(), color);
+
             if (line_num == this->line)
             {
-                ss << std::setw(line_text.size() + this->start) << "" << std::string((this->start >= this->end ? 1 : this->end - this->start), '^') << std::endl;
+                error_ptr << std::setw(line_text.size() + this->start) << "" << std::string((this->start >= this->end ? 1 : this->end - this->start), '^') << "\n";
+                ss << error_ptr.str();
+                if(log) _PRINTCOLORED(error_ptr.str().c_str(), _GRAY);
             }
         }
 
         f.close();
 
-        ss << '\n';
+        ss << std::endl;
+        if(log) std::cout << std::endl;
         return ss.str();
     }
 
     void Exception::log()
     {
         std::stringstream logs;
+
+        auto color = (
+            is_warning ? _YELLOW : _RED
+        );
+
         if (filename.has_value())
         {
             logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "] " << (!line ? "" : "(Line: " + std::to_string(this->line) + " | Column: " + std::to_string(this->start) + ")") << "\n"
                  << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »\n"
-                 << (!line ? "" : getLine())
-                 << "In \"" << filename.value() << "\""
+                //  << (!line ? "" : getLine())
+                //  << "In \"" << filename.value() << "\""
                  << std::endl;
         }
         else
         {
             logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "]\n";
-            logs << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »\n\n";
+            logs << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »\n"
+            << std::endl;
         }
 
-        if (!is_warning)
-            _PRINTCOLORED(logs.str().c_str(), _RED);
-        else
-            _PRINTCOLORED(logs.str().c_str(), _YELLOW);
+        _PRINTCOLORED(logs.str().c_str(), color);
+
+        if (filename.has_value()) {
+            if (line > 0) getLine(true);
+            _PRINTCOLORED(std::string("|> "+filename.value()+"\n").c_str(), _CYAN);
+        }
     }
 
     class error_stack : public std::vector<Exception>

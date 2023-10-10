@@ -1,11 +1,10 @@
 #include <stdio.h>
 #include <stdint.h>
+#include <iostream>
+#include "include/basic.hpp"
 
-typedef struct Point {
-    uint64_t x;
-    uint64_t y;
-} Point;
+using namespace bsc;
 
 int main() {
-    printf("(%d, %d)\n", Point{ 78, 9 }.x, Point{ 78, 9 }.y);
+    bsc::print(&std::cout, '+');
 }

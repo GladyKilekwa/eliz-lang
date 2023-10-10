@@ -247,7 +247,7 @@ namespace eliz
                     do
                     {
                         bool is_ref = false;
-                        if (curtok.name == "AMPSAND")
+                        if (curtok.name == "BW_AND")
                         {
                             is_ref = true;
                             eat(SYMBOL);
@@ -343,13 +343,8 @@ namespace eliz
             {
                 token op = eat(OPERATOR);
                 expr *value = parse_assign_expr();
-                // eat(eliz::END_OF_EXPR, "Expected a '" + TOKENS[eliz::END_OF_EXPR].second + "' after variable declaration");
-                return new assign_expr(
-                    left, value, op);
+                return new assign_expr(left, value, op);
             }
-
-            // if (curtok.name == eliz::END_OF_EXPR)
-            //     eat(SYMBOL);
 
             return left;
         }
@@ -401,7 +396,7 @@ namespace eliz
 
         expr *parse_comparison_expr()
         {
-            expr *left = parse_additive_expr();
+            expr *left = parse_bitwise_shift_expr();
 
             while (curtok.value == ">=" ||
                    curtok.value == "<=" ||
@@ -409,7 +404,7 @@ namespace eliz
                    curtok.value == "<")
             {
                 token op = advance();
-                expr *right = parse_additive_expr();
+                expr *right = parse_bitwise_shift_expr();
                 left = new binary_expr(
                     left, right, op);
             }
@@ -417,50 +412,209 @@ namespace eliz
             return left;
         }
 
-        std::string encode_str(std::string s)
+        expr *parse_bitwise_shift_expr()
         {
-            std::string res;
-            for (std::string::const_iterator it = s.begin(); it != s.end();)
-            {
-                char c = *(it++);
-                if (c == '\\' && it != s.end())
-                {
-                    switch (*it++)
-                    {
-                    case '"': /* Backslash */
-                        c = '"';
-                        break;
-                    case 'n': /* Line feed/New line */
-                        c = '\n';
-                        break;
-                    case 't': /* Horizontal tab */
-                        c = '\t';
-                        break;
-                    case 'a': /* Audible bell */
-                        c = '\a';
-                        break;
-                    case 'b': /* Backspace */
-                        c = '\b';
-                        break;
-                    case 'f': /* Form feed/New page */
-                        c = '\f';
-                        break;
-                    case 'r': /* Carriage return */
-                        c = '\r';
-                        break;
-                    case 'v': /* Vertical tab */
-                        c = '\v';
-                        break;
+            expr *left = parse_additive_expr();
 
-                    default:
-                        throw_warn(std::string("Unknown escape sequence: `") + c + (*it) + "`");
-                        continue;
-                    }
-                }
-                res += c;
+            while (curtok.name == "BW_LSHIFT" || curtok.name == "BW_RSHIFT")
+            {
+                token op = advance();
+                expr *right = parse_additive_expr();
+                left = new binary_expr(left, right, op);
+                left->position = curtok.pos;
             }
 
-            return res;
+            return left;
+        }
+
+        expr *parse_additive_expr()
+        {
+            expr *left = parse_multiplicative_expr();
+
+            while (curtok.value == "+" || curtok.value == "-")
+            {
+                token op = advance();
+                expr *right = parse_multiplicative_expr();
+                left = new binary_expr(
+                    left, right, op);
+                left->position = curtok.pos;
+            }
+
+            return left;
+        }
+
+        expr *parse_multiplicative_expr()
+        {
+            expr *left = parse_power_expr();
+
+            while (curtok.value == "*" || curtok.value == "/" || curtok.value == "%")
+            {
+                token op = advance();
+                expr *right = parse_power_expr();
+                // Division by zero checking at parsing
+                if (op.value == "/" && right->tag == stmt::NUMERIC_LITERAL_EXPR)
+                {
+                    if (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
+                    {
+                        throw_syntax_err("Attempt to divide by zero");
+                    }
+                }
+                left = new binary_expr(left, right, op);
+                left->position = curtok.pos;
+            }
+
+            return left;
+        }
+
+        expr *parse_power_expr()
+        {
+            expr *left = parse_sizeof_expr();
+
+            while (curtok.name == "POW")
+            {
+                token op = advance();
+                expr *right = parse_sizeof_expr();
+                left = new binary_expr(
+                    left, right, op);
+                left->position = curtok.pos;
+            }
+
+            return left;
+        }
+
+        expr *parse_sizeof_expr()
+        {
+            if (curtok.value == "sizeof")
+            {
+                eat(KEYWORD);
+                std::variant<EType *, expr *> val;
+                bool isexpr = true;
+                if (curtok.value == "@")
+                {
+                    eat(SYMBOL);
+                    val = (parse_type());
+                    isexpr = false;
+                }
+                else
+                    val = parse_unary_expr();
+
+                if (isexpr)
+                    return new sizeof_expr(std::get<expr *>(val));
+                else
+                    return new sizeof_expr(std::get<EType *>(val));
+            }
+            return parse_unary_expr();
+        }
+
+        expr *parse_unary_expr()
+        {
+            if (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*")
+            {
+                token op = advance();
+                expr *right = parse_unary_expr();
+
+                right = new unary_expr(right, op);
+                right->position = curtok.pos;
+                return right;
+                // throw_syntax_err("Expected a '-' or '!' for unary expression");
+            }
+            return parse_subscript_expr();
+        }
+
+        expr *parse_subscript_expr()
+        {
+            eliz::debug("expr *parse_subscript_expr()");
+            expr *left = parse_call_member_expr();
+            while (curtok.name == "L_SBRA")
+            {
+                eat(SYMBOL);
+                expr *idx = parse_expr();
+                eat("]", "Expected a ']' after subscript expression");
+                left = new subscript_expr(left, idx);
+                left->position = curtok.pos;
+            }
+            return left;
+        }
+
+        expr *parse_call_member_expr()
+        {
+            eliz::debug("expr *parse_call_member_expr()");
+            expr *member = parse_member_expr();
+
+            while (curtok.value == "(")
+            {
+                member = parse_call_expr(member);
+            }
+
+            return member;
+        }
+
+        expr *parse_call_expr(expr *caller)
+        {
+            eliz::debug("expr *parse_call_expr(expr *caller)");
+            expr *call_exp = new call_expr(
+                parse_args(), caller);
+
+            call_exp->position = caller->position;
+
+            if (curtok.value == "(")
+            {
+                call_exp = parse_call_expr(call_exp);
+            }
+
+            return call_exp;
+        }
+
+        expr *parse_scope_res()
+        {
+            eliz::debug("expr *parse_scope_res()");
+            expr *left = parse_primary_expr();
+
+            while (curtok.name == "SCOPE")
+            {
+                eat(OPERATOR);
+                left = new scope_resolution(left, parse_primary_expr());
+                left->position = curtok.pos;
+            }
+
+            return left;
+        }
+
+        std::string match_closing_pair(std::string left) const
+        {
+            if (left == "{")
+                return "}";
+            else if (left == "(")
+                return ")";
+            else if (left == "[")
+                return "]";
+
+            return "<unknown-opening>";
+        }
+
+        expr *parse_member_expr()
+        {
+            eliz::debug("expr *parse_member_expr()");
+            expr *object = parse_scope_res();
+
+            while (curtok.name == "DOT")
+            {
+                eat(SYMBOL);
+                expr *prop;
+
+                prop = parse_primary_expr();
+                if (prop->tag != stmt::IDENTIFIER_EXPR)
+                {
+                    throw_syntax_err("The member to access must always be an identifier");
+                }
+
+                object = new member_expr(
+                    object,
+                    prop);
+                object->position = curtok.pos;
+            }
+
+            return object;
         }
 
         expr *parse_primary_expr()
@@ -537,167 +691,6 @@ namespace eliz
             }
         }
 
-        expr *parse_unary_expr()
-        {
-            if (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*")
-            {
-                token op = advance();
-                expr *right = parse_unary_expr();
-
-                right = new unary_expr(right, op);
-                right->position = curtok.pos;
-                return right;
-                // throw_syntax_err("Expected a '-' or '!' for unary expression");
-            }
-            return parse_subscript_expr();
-        }
-
-        expr *parse_sizeof_expr()
-        {
-            if (curtok.value == "sizeof")
-            {
-                eat(KEYWORD);
-                std::variant<EType *, expr *> val;
-                bool isexpr = true;
-                if (curtok.value == "@")
-                {
-                    eat(SYMBOL);
-                    val = (parse_type());
-                    isexpr = false;
-                }
-                else
-                    val = parse_unary_expr();
-
-                if (isexpr)
-                    return new sizeof_expr(std::get<expr *>(val));
-                else
-                    return new sizeof_expr(std::get<EType *>(val));
-            }
-            return parse_unary_expr();
-        }
-
-        expr *parse_power_expr()
-        {
-            expr *left = parse_sizeof_expr();
-
-            while (curtok.value == "^")
-            {
-                token op = advance();
-                expr *right = parse_sizeof_expr();
-                left = new binary_expr(
-                    left, right, op);
-                left->position = curtok.pos;
-            }
-
-            return left;
-        }
-
-        expr *parse_multiplicative_expr()
-        {
-            expr *left = parse_power_expr();
-
-            while (curtok.value == "*" || curtok.value == "/" || curtok.value == "%")
-            {
-                token op = advance();
-                expr *right = parse_power_expr();
-                // Division by zero checking at parsing
-                if (op.value == "/" && right->tag == stmt::NUMERIC_LITERAL_EXPR)
-                {
-                    if (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
-                    {
-                        throw_syntax_err("Attempt to divide by zero");
-                    }
-                }
-                left = new binary_expr(
-                    left, right, op);
-                left->position = curtok.pos;
-            }
-
-            return left;
-        }
-
-        expr *parse_call_member_expr()
-        {
-            eliz::debug("expr *parse_call_member_expr()");
-            expr *member = parse_member_expr();
-
-            while (curtok.value == "(")
-            {
-                member = parse_call_expr(member);
-            }
-
-            return member;
-        }
-
-        expr *parse_call_expr(expr *caller)
-        {
-            eliz::debug("expr *parse_call_expr(expr *caller)");
-            expr *call_exp = new call_expr(
-                parse_args(), caller);
-
-            call_exp->position = caller->position;
-
-            if (curtok.value == "(")
-            {
-                call_exp = parse_call_expr(call_exp);
-            }
-
-            return call_exp;
-        }
-
-        std::vector<expr *> parse_args()
-        {
-            eat("(", "Expected a '('");
-            std::vector<expr *> empty_arr;
-            // empty_arr.push_back(new expr());
-            std::vector<expr *> args = curtok.value == ")"
-                                           ? empty_arr
-                                           : parse_args_list();
-            eat(")", "Expected a ')'");
-            return args;
-        }
-
-        std::vector<expr *> parse_args_list()
-        {
-            std::vector<expr *> args;
-            args.push_back(parse_assign_expr());
-
-            while (curtok.value == ",")
-            {
-                eat(SYMBOL);
-                args.push_back(parse_assign_expr());
-            }
-
-            return args;
-        }
-
-        expr *parse_scope_res()
-        {
-            eliz::debug("expr *parse_scope_res()");
-            expr *left = parse_primary_expr();
-
-            while (curtok.name == "SCOPE")
-            {
-                eat(OPERATOR);
-                left = new scope_resolution(left, parse_primary_expr());
-                left->position = curtok.pos;
-            }
-
-            return left;
-        }
-
-        std::string match_closing_pair(std::string left) const
-        {
-            if (left == "{")
-                return "}";
-            else if (left == "(")
-                return ")";
-            else if (left == "[")
-                return "]";
-
-            return "<unknown-opening>";
-        }
-
         expr *parse_struct_literal()
         {
             eliz::debug("expr *parse_struct_literal()");
@@ -707,11 +700,6 @@ namespace eliz
             EType *str_type = parse_type();
             bool isunnamed = false;
             token opening_token;
-            // if (curtok.value == "->")
-            // {
-            //     isunnamed = true;
-            //     advance();
-            // }
 
             if (curtok.name == "L_PAR" || curtok.name == "L_CBRA")
                 opening_token = eat(SYMBOL);
@@ -760,60 +748,30 @@ namespace eliz
             return res;
         }
 
-        expr *parse_member_expr()
+        std::vector<expr *> parse_args()
         {
-            eliz::debug("expr *parse_member_expr()");
-            expr *object = parse_scope_res();
-
-            while (curtok.name == "DOT")
-            {
-                eat(SYMBOL);
-                expr *prop;
-
-                prop = parse_primary_expr();
-                if (prop->tag != stmt::IDENTIFIER_EXPR)
-                {
-                    throw_syntax_err("The member to access must always be an identifier");
-                }
-
-                object = new member_expr(
-                    object,
-                    prop);
-                object->position = curtok.pos;
-            }
-
-            return object;
+            eat("(", "Expected a '('");
+            std::vector<expr *> empty_arr;
+            // empty_arr.push_back(new expr());
+            std::vector<expr *> args = curtok.value == ")"
+                                           ? empty_arr
+                                           : parse_args_list();
+            eat(")", "Expected a ')'");
+            return args;
         }
 
-        expr *parse_subscript_expr()
+        std::vector<expr *> parse_args_list()
         {
-            eliz::debug("expr *parse_subscript_expr()");
-            expr *left = parse_call_member_expr();
-            while (curtok.name == "L_SBRA")
+            std::vector<expr *> args;
+            args.push_back(parse_expr());
+
+            while (curtok.value == ",")
             {
                 eat(SYMBOL);
-                expr *idx = parse_expr();
-                eat("]", "Expected a ']' after subscript expression");
-                left = new subscript_expr(left, idx);
-                left->position = curtok.pos;
-            }
-            return left;
-        }
-
-        expr *parse_additive_expr()
-        {
-            expr *left = parse_multiplicative_expr();
-
-            while (curtok.value == "+" || curtok.value == "-")
-            {
-                token op = advance();
-                expr *right = parse_multiplicative_expr();
-                left = new binary_expr(
-                    left, right, op);
-                left->position = curtok.pos;
+                args.push_back(parse_expr());
             }
 
-            return left;
+            return args;
         }
 
         EType *parse_type()
@@ -866,6 +824,52 @@ namespace eliz
             {
                 throw_syntax_err("Unexpected token '" + curtok.value + "' while expecting a type");
             }
+        }
+
+        std::string encode_str(std::string s)
+        {
+            std::string res;
+            for (std::string::const_iterator it = s.begin(); it != s.end();)
+            {
+                char c = *(it++);
+                if (c == '\\' && it != s.end())
+                {
+                    switch (*it++)
+                    {
+                    case '"': /* Backslash */
+                        c = '"';
+                        break;
+                    case 'n': /* Line feed/New line */
+                        c = '\n';
+                        break;
+                    case 't': /* Horizontal tab */
+                        c = '\t';
+                        break;
+                    case 'a': /* Audible bell */
+                        c = '\a';
+                        break;
+                    case 'b': /* Backspace */
+                        c = '\b';
+                        break;
+                    case 'f': /* Form feed/New page */
+                        c = '\f';
+                        break;
+                    case 'r': /* Carriage return */
+                        c = '\r';
+                        break;
+                    case 'v': /* Vertical tab */
+                        c = '\v';
+                        break;
+
+                    default:
+                        throw_warn(std::string("Unknown escape sequence: '") + c + (*it) + "'");
+                        continue;
+                    }
+                }
+                res += c;
+            }
+
+            return res;
         }
 
         void throw_syntax_err(std::string m)

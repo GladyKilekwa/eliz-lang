@@ -745,6 +745,18 @@ namespace eliz
 
             left = ELLVM->builder->CreateOr(left, right, "bin.or");
         }
+        else if (op.name == "BW_XOR")
+        {
+            return ELLVM->builder->CreateXor(left, right, "bin.bw.xor");
+        }
+        else if (op.name == "BW_LSHIFT")
+        {
+            return ELLVM->builder->CreateShl(left, right, "bin.bw.shl");
+        }
+        else if (op.name == "BW_RSHIFT")
+        {
+            return ELLVM->builder->CreateAShr(left, right, "bin.bw.shr");
+        }
         else
         {
             ELLVM->errLog("Unsupported binary operator: '" + op.value + "'", position);
@@ -1005,7 +1017,7 @@ namespace eliz
     }
     llvm::Value *unary_expr::codegen(CodegenConfig cfg)
     {
-        if (op.name == "AMPSAND")
+        if (op.name == "BW_AND")
         {
             return rhs->codegen(CodegenConfig(false));
         }
@@ -1045,13 +1057,13 @@ namespace eliz
 
         if (structsFields.find(obj->getType()->getNonOpaquePointerElementType()) == structsFields.end())
         {
-            ELLVM->errLog("The `" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` type has no members because it is neither a structure nor a class", position);
+            ELLVM->errLog("The '" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "' type has no members because it is neither a structure nor a class", position);
             exit(EXIT_FAILURE);
         }
 
         if (structsFields[obj->getType()->getNonOpaquePointerElementType()].find(bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol) == structsFields[obj->getType()->getNonOpaquePointerElementType()].end())
         {
-            ELLVM->errLog("`" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "` has no member named `" + bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol + "`", position);
+            ELLVM->errLog("'" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "' has no member named '" + bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol + "'", position);
             exit(EXIT_FAILURE);
         }
         const int memberIdx = structsFields[obj->getType()->getNonOpaquePointerElementType()][bsc::getDerivedFromBase<expr, identifier_expr>(prop)->symbol];

@@ -1,2 +1,5 @@
+// import "ESL/IO";
 
-funct main ($)
+funct main() {
+    Println("Hello, world!");
+}

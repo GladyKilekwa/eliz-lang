@@ -10,8 +10,12 @@
 #include <regex>
 #include <optional>
 #include <stdexcept>
+#include <limits>
+#include <cstdint>
+#include <type_traits>
 
 #define FILE_NOT_FOUND_MSG "Cannot open file. Inexisting path."
+#define _BASIC_EXCEPTIONS_ENABLED
 
 // Copyright (C) 2001-2021 Free Software Foundation, Inc.
 namespace std
@@ -272,35 +276,6 @@ namespace bsc
         return static_cast<derived *>(baseptr);
     }
 
-    // // Prints to the standard output "content__"
-    // // Returns 0 if no errors happened, otherwise returns 1
-    // template <typename T>
-    // int printLn(T content__)
-    // {
-    //     try
-    //     {
-    //         char *buff;
-    //         buff = (char *)std::to_string(content__).c_str();
-    //         size_t str_len{strlen(buff)};
-    //         unsigned int *written{(unsigned int *)malloc(sizeof(unsigned int *))};
-
-    //         HANDLE std_out{GetStdHandle(-11)};
-
-    //         WriteConsoleA(
-    //             std_out,
-    //             buff,
-    //             str_len,
-    //             written,
-    //             NULL);
-    //     }
-    //     catch (std::bad_alloc &e)
-    //     {
-    //         return 1;
-    //     }
-
-    //     return 0;
-    // }
-
     template <typename T>
     bool isXinA(T x, T a[], int n)
     {
@@ -402,5 +377,57 @@ namespace bsc
             file.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
         }
         return file;
+    }
+
+    auto read_config(std::string path) -> std::map<std::string, std::string>
+    {
+#define READ_CONFIG_IGNORE_WS()          \
+    while (std::isspace(issline.peek())) \
+    {                                    \
+        issline.get();                   \
+    }
+        std::map<std::string, std::string> result;
+        auto file = std::ifstream(path, std::ios::in);
+        std::string line;
+        std::stringstream issline;
+        while (!file.eof() && std::getline(file, line))
+        {
+            issline = std::stringstream(line);
+            READ_CONFIG_IGNORE_WS()
+            std::string key;
+            std::string value;
+            // Ignore lines that starts with a '#' (comments)
+            if (issline.peek() == '#')
+                continue;
+
+            if (std::getline(issline, key, '='))
+            {
+                READ_CONFIG_IGNORE_WS()
+                std::getline(issline, value);
+                key.erase(remove_if(key.begin(), key.end(), isspace), key.end());
+                result[key] = value;
+            }
+        }
+
+        return result;
+    }
+
+    class StringTrait {
+    public:
+        virtual auto toString() -> std::string {
+            return "<unimplemented-str>";
+        }
+    };
+
+    void print(std::string Message = "", char End = '\n') {
+        std::cout << Message << End;
+    }
+
+    void print(double Fp, char End = '\n') {
+        std::cout << std::to_string(Fp) << End;
+    }
+
+    void print(void *Ptr, char End = '\n') {
+        std::cout << std::hex << Ptr << End;
     }
 }

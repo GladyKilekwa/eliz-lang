@@ -422,7 +422,7 @@ std::string wstr_to_str(std::basic_string<wchar_t> ws)
 std::map<std::pair<std::string, std::string>, std::string> CL_OPTIONS{
     {{"--help", "-h"}, "Display help informations"},
     {{"--output <file>", "-o <file>"}, "Compile the output into <file>"},
-    {{"--ignore-ext", "-iext"}, "Ignore the warning when the file extension does not end with `.elz`, `.melz` or `.eliz`"},
+    {{"--ignore-ext", "-iext"}, "Ignore the warning when the file extension does not end with '.elz', '.melz' or '.eliz'"},
     {{"-ASM", ""}, "Compile the program to Assembly"},
     {{"-OBJ", ""}, "Compile the program to object code"},
     {{"-LLVM", ""}, "Compile the program to LLVM IR"}};
@@ -679,7 +679,7 @@ int handle_argv(std::vector<std::string> argv)
     DEBUG << "[DEBUG] Input file: " << input_file << "\n";
     DEBUG << "[DEBUG] Output file: " << output_file << "\n";
 
-    if (!FS::is_regular_file(input_file))
+    if (!FS::is_regular_file(input_file) && !input_file.empty())
     {
         eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '" + input_file + "' does not exist").log();
         return EXIT_FAILURE;

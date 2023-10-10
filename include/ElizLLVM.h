@@ -174,7 +174,15 @@ namespace eliz
                         }
                         linkStr += " " + l;
                     });
-                system(("cc -no-pie -lm -o " + wstr_to_str(FS::path(Filename).stem().c_str()) + " " + Filename + " ./import/ESL/lib/ESL.o" + linkStr).c_str());
+                std::string eliz_io_obj;
+
+                #ifdef __ELIZ_WINDOWS__
+                    eliz_io_obj = "import/ESL/lib/win/eliz_io.o";
+                #else
+                    eliz_io_obj = "import/ESL/lib/linux/eliz_io.o";
+                #endif
+
+                system(("gcc -no-pie -lm -o " + wstr_to_str(FS::path(Filename).stem().c_str()) + " " + Filename + " "+eliz_io_obj+" " + linkStr).c_str());
                 FS::remove(Filename);
                 Filename = wstr_to_str(FS::path(Filename).stem());
             }
@@ -205,8 +213,13 @@ namespace eliz
             if (!fn)
                 fn = createFnProto(fnName, fnType);
 
-            if (fnName == "main")
+            if (fnName == "main") {
                 fn->setDSOLocal(true);
+                fn->addFnAttr(llvm::Attribute::MustProgress);
+                fn->addFnAttr(llvm::Attribute::NoInline);
+                fn->addFnAttr(llvm::Attribute::OptimizeNone);
+                fn->addFnAttr(llvm::Attribute::UWTable);
+            }
 
             createFnBlock(fn);
             funcDefined[fnName] = true;

@@ -76,6 +76,10 @@ void Printf(const char *fmt, ...)
     va_list args;
     va_start(args, fmt);
 
+    if (fmt == NULL || !fmt) {
+        return;
+    }
+    
     while (*fmt != '\0')
     {
         if (*fmt == '{' && *(fmt + 2) == '}' && *(fmt + 2) != '\0')
