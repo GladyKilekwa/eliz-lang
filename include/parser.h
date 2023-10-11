@@ -101,7 +101,21 @@ namespace eliz
                 res = parse_expr();
 
             if (res->tag != stmt::FUNC_DEF_STMT && res->tag != stmt::IF_STMT && res->tag != stmt::STRUCT_DECL_STMT && res->tag != stmt::WHILE_STMT && res->tag != stmt::BLOCK_STMT)
-                eat(TOKENS[eliz::END_OF_EXPR].second, std::string("Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + (curtok_ptr - 1)->value) + "'");
+            {
+                if (curtok.value == TOKENS[eliz::END_OF_EXPR].second /* The semi-colon (;) */ && curtok.type_ != EOFILE)
+                    advance();
+
+                else
+                {
+                    node_pos missing_spot = previous().pos;
+
+                    missing_spot.start++;
+                    missing_spot.end = missing_spot.start;
+
+                    eliz::Exception(SYNTAX_EXCEPTION, 0, "Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + previous().value + "'", file, missing_spot.line, missing_spot.start, missing_spot.end).log();
+                    exit(EXIT_FAILURE);
+                }
+            }
 
             eliz::debug("END OF parse_stmt()");
             clear_flags();
@@ -222,6 +236,8 @@ namespace eliz
         stmt *parse_func_proto()
         {
             node_pos pos = eat(KEYWORD).pos;
+            std::cout << "fn: POS[debug]: (" << pos.start << ", " << pos.end << ")\n";
+
             EType *ret_type = nullptr;
             bool variadic = VariadicFnFlag;
             clear_flags();
@@ -275,8 +291,9 @@ namespace eliz
 
             DEBUG << "FUNC ARGS SIZE: " << args.size() << std::endl;
 
-            auto res = new func_proto_stmt(params, name, ret_type, variadic);
+            func_proto_stmt *res = new func_proto_stmt(params, name, ret_type, variadic);
             res->position = pos;
+
             return res;
         }
 
@@ -286,13 +303,10 @@ namespace eliz
             std::vector<stmt *> body;
 
             if (curtok.value == ";")
-            {
                 return proto;
-            }
+
             else
-            {
                 body = parse_block();
-            }
 
             func_def_stmt *fn = new func_def_stmt(proto, body);
             fn->position = proto->position;
@@ -555,7 +569,13 @@ namespace eliz
             expr *call_exp = new call_expr(
                 parse_args(), caller);
 
-            call_exp->position = caller->position;
+            node_pos pos = caller->position;
+
+            // We get the last position because the parse_args() function
+            // already ate the '(...)' after the caller
+            pos.end = previous().pos.end;
+
+            call_exp->position = pos;
 
             if (curtok.value == "(")
             {
@@ -569,12 +589,15 @@ namespace eliz
         {
             eliz::debug("expr *parse_scope_res()");
             expr *left = parse_primary_expr();
+            node_pos pos = left->position;
 
             while (curtok.name == "SCOPE")
             {
                 eat(OPERATOR);
-                left = new scope_resolution(left, parse_primary_expr());
-                left->position = curtok.pos;
+                auto right = parse_primary_expr();
+                left = new scope_resolution(left, right);
+                pos.end = right->position.end;
+                left->position = pos;
             }
 
             return left;
@@ -592,10 +615,16 @@ namespace eliz
             return "<unknown-opening>";
         }
 
+        token previous()
+        {
+            return (curtok_ptr - 1 != this->tok_list.end() ? *(curtok_ptr - 1) : curtok);
+        }
+
         expr *parse_member_expr()
         {
             eliz::debug("expr *parse_member_expr()");
             expr *object = parse_scope_res();
+            node_pos pos = object->position;
 
             while (curtok.name == "DOT")
             {
@@ -607,11 +636,12 @@ namespace eliz
                 {
                     throw_syntax_err("The member to access must always be an identifier");
                 }
+                pos.end = prop->position.end;
 
                 object = new member_expr(
                     object,
                     prop);
-                object->position = curtok.pos;
+                object->position = pos;
             }
 
             return object;
@@ -627,6 +657,10 @@ namespace eliz
                 eliz::debug("[IDENTIFIER] expr *parse_primary_expr()");
                 auto id = new identifier_expr(eat(IDENTIFIER).value);
                 id->position = pos;
+
+                if (id->symbol.size() >= 45)
+                    eliz::Exception(eliz::ExceptionType::SYNTAX_EXCEPTION, true, "The identifier is too long", pos.file, pos.line, pos.start, pos.start).log();
+                
                 return id;
             }
             else if (tk == CONSTANT)

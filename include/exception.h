@@ -71,7 +71,7 @@ namespace eliz
     // An exception object in Eliz
     class Exception
     {
-    public:
+    private:
         ExceptionType type;
         std::string msg;
         std::uint64_t line;
@@ -80,16 +80,24 @@ namespace eliz
         bool is_warning{false};
         std::optional<std::string> filename;
 
+    public:
         Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0, std::uint64_t End = 1);
         Exception() = default;
+        // Print the exception to the standard output
         void log();
-                           // Useless for now
+
+        // Returns true if the exception is a warning
+        bool isWarning();
         std::string getLine(bool log = false);
     };
 
     Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column, std::uint64_t ColumnEnd)
         : type(Type), is_warning(isWarning), msg(Message), filename(Filename), line(Line), start(Column), end(ColumnEnd)
     {
+    }
+
+    bool Exception::isWarning() {
+        return this->is_warning;
     }
 
     std::string Exception::getLine(bool log)
@@ -178,35 +186,4 @@ namespace eliz
             _PRINTCOLORED(std::string("|> "+filename.value()+"\n").c_str(), _CYAN);
         }
     }
-
-    class error_stack : public std::vector<Exception>
-    {
-    public:
-        void display_each()
-        {
-            std::for_each(
-                this->begin(),
-                this->end(),
-                [&](Exception &e)
-                {
-                    e.log();
-                });
-        }
-
-        void display_each_and_exit()
-        {
-            display_each();
-            exit(EXIT_FAILURE);
-        }
-
-        bool contains_errors()
-        {
-            bool res;
-            for (Exception &e : (*this))
-            {
-                res = !e.is_warning;
-            }
-            return res;
-        }
-    };
 }

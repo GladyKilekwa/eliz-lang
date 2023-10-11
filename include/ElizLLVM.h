@@ -218,7 +218,6 @@ namespace eliz
                 fn->addFnAttr(llvm::Attribute::MustProgress);
                 fn->addFnAttr(llvm::Attribute::NoInline);
                 fn->addFnAttr(llvm::Attribute::OptimizeNone);
-                fn->addFnAttr(llvm::Attribute::UWTable);
             }
 
             createFnBlock(fn);
@@ -369,7 +368,7 @@ namespace eliz
             auto Features = "";
 
             llvm::TargetOptions opt;
-            auto RM = llvm::Reloc::Model();
+            auto RM = llvm::Reloc::DynamicNoPIC;
             targetMachine =
                 Target->createTargetMachine(targetTriple, CPU, Features, opt, RM);
 
@@ -377,8 +376,6 @@ namespace eliz
             module->addModuleFlag(llvm::Module::ModFlagBehavior::Error,
                                   "wchar_size", 2);
             module->setPICLevel(llvm::PICLevel::Level::BigPIC);
-            // module->setPIELevel(llvm::PIELevel::Level::Large);
-            // module->setFramePointer(llvm::FramePointerKind::All);
 
 #ifdef __ELIZ_WINDOWS__
             module->setUwtable(llvm::UWTableKind::Async);

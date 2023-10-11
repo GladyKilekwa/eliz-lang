@@ -89,10 +89,15 @@ namespace FS = std::experimental::filesystem;
 // September 2022
 // Copyright (C) 2023 Hyco-corp
 
+int global_argc;
+char **global_argv;
+
 namespace eliz
 {
     const std::string VERSION = "0.0.5";
+
     uint64_t repr_width = 0;
+
     std::string repr_args(std::vector<expr *> args);
     std::string repr_cmpd(std::vector<stmt *> args);
     std::string repr_args(std::vector<std::string> args);
@@ -435,7 +440,7 @@ std::map<std::string, std::string> CL_CMD{
 
 std::string get_usage()
 {
-    std::string usage_ = "Tip: To compile a program in eliz, type 'eliz <input> -o <output>'\n\n"
+    std::string usage_ = "Tip: To run an eliz program, type 'eliz run <input>'\n\n"
                          "<...>     : required parameter\n"
                          "[...]     : optional parameter\n"
                          "[a] | [b] : [a] or [b]\n\n"
@@ -475,6 +480,12 @@ std::vector<std::string> argv_to_vec(int argc, char *argv[])
     return res;
 }
 
+void show_intro()
+{
+    std::cout << "Welcome to Eliz!" << std::endl;
+    std::cout << "Imagine a programming language made by a 14 years old congolse boy in DRC" << std::endl;
+}
+
 /**
  * @brief
  *
@@ -483,6 +494,7 @@ std::vector<std::string> argv_to_vec(int argc, char *argv[])
  */
 int handle_argv(std::vector<std::string> argv)
 {
+    const std::string compiler_path = (global_argv != nullptr ? global_argv[0] : "eliz");
     std::string output_file;
     eliz::ElizLLVM::OutputFileType output_file_type{eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE};
     std::string input_file;
@@ -638,8 +650,11 @@ int handle_argv(std::vector<std::string> argv)
         }
         else if (arg == "-v" || arg == "--version")
         {
-            std::cout << "Eliz v" << eliz::VERSION << "\n";
-            std::cout << "Current platform: " << llvm::sys::getDefaultTargetTriple() << "\n";
+            std::cout
+                << "Eliz v" << eliz::VERSION << "\n"
+                << "Current platform: " << llvm::sys::getDefaultTargetTriple() << "\n\n"
+                << "Written by Glady Kilekwa in C++, using LLVM as the backend.\n\n"
+                << "Run `" << compiler_path << " --help` or `" << compiler_path << " --intro` to get started!" << std::endl;
             return 0;
         }
         else if (arg == "-o" || arg == "--output")
@@ -667,6 +682,11 @@ int handle_argv(std::vector<std::string> argv)
             }
             links.push_back(*++it);
             continue;
+        }
+        else if (arg == "--intro")
+        {
+            show_intro();
+            return 0;
         }
         else
         {
@@ -756,11 +776,14 @@ std::chrono::time_point<std::chrono::system_clock> chstart = std::chrono::system
 
 int main(int argc, char *argv[])
 {
-    /* For windows encoding */
-    #ifdef __ELIZ_WINDOWS__
-        SetConsoleOutputCP(1252);
-        SetConsoleCP(1252);
-    #endif
+    global_argc = argc;
+    global_argv = argv;
+    
+/* For windows encoding */
+#ifdef __ELIZ_WINDOWS__
+    SetConsoleOutputCP(1252);
+    SetConsoleCP(1252);
+#endif
     // ----------------------
     if (argc <= 1)
     {

@@ -1,5 +1,5 @@
-// import "ESL/IO";
+import "ESL/IO";
 
 funct main() {
-    Println("Hello, world!");
+    Println("Hello, from Windows!");
 }

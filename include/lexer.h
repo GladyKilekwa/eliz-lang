@@ -408,7 +408,7 @@ namespace eliz
                 if (isalpha(dit) || dit == '_')
                 {
                     std::string id;
-                    uint64_t start = col;
+                    uint64_t start = (line > 1 ? col-1 : col);
                     uint64_t end = 1;
 
                     while (isalnum(dit) || dit == '_')
@@ -417,7 +417,7 @@ namespace eliz
                         incit;
                     }
 
-                    end = col;
+                    end = (line > 1 ? col-1 : col);
 
                     if (is_valid_token(id))
                     {

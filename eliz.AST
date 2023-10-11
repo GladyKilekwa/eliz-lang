@@ -1,15 +1,18 @@
-[main.elz | line 3 | col 1]
+[main.elz | line 1 | col 0]
+<no-ast-representation> (27)
+
+[main.elz | line 3 | col 0]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[main.elz | line 4 | col 5]
+[main.elz | line 4 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 4 | col 5]
+         CALLER: [main.elz | line 4 | col 4]
          IDENTIFIER EXPR: Println
          ARGS: {
 [main.elz | line 4 | col 14]
-            STRING LITERAL: "Hello, world!",
+            STRING LITERAL: "Hello, from Windows!",
          }
       },
    }

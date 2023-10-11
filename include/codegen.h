@@ -423,7 +423,7 @@ namespace eliz
                 return nullptr;
             }
 
-            ELLVM->warnLog("Expected at least one return statement for a non-void function", (body.size() > 0 ? body.back()->position : this->position));
+            ELLVM->warnLog("Expected at least one return statement for a non-void function", this->proto->position);
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
         ELLVM->currFn = nullptr;
@@ -534,7 +534,7 @@ namespace eliz
                 {
                     if (tValue->getType() != (func->arg_begin() + i)->getType())
                     {
-                        ELLVM->warnLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", position);
+                        ELLVM->warnLog("The argument n"+std::to_string(i+1)+" type ("+tyToStr(tValue->getType())+") does not match the expected type of '"+tyToStr((func->arg_begin() + i)->getType())+"'", arg->position);
                         tValue = castTo(tValue, (func->arg_begin() + i)->getType());
                         if (!tValue)
                             exit(EXIT_FAILURE);
