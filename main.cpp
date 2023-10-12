@@ -2,9 +2,10 @@
 #include <stdint.h>
 #include <iostream>
 #include "include/basic.hpp"
+#include <cmath>
 
 using namespace bsc;
 
 int main() {
-    bsc::print(&std::cout, '+');
+    pow();
 }

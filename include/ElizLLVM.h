@@ -301,12 +301,12 @@ namespace eliz
 
         void errLog(std::string message, node_pos pos)
         {
-            Exception(COMPILATION_ERROR, 0, message, fileName, pos.line, pos.start, pos.end).log();
+            Exception(COMPILATION_ERROR, 0, message, pos.file, pos.line, pos.start, pos.end).log();
         }
 
         void warnLog(std::string message, node_pos pos)
         {
-            Exception(COMPILATION_ERROR, 1, message, fileName, pos.line, pos.start).log();
+            Exception(COMPILATION_ERROR, 1, message, pos.file, pos.line, pos.start, pos.end).log();
         }
 
         void notImplErr(std::string feature)

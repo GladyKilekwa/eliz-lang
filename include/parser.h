@@ -236,7 +236,6 @@ namespace eliz
         stmt *parse_func_proto()
         {
             node_pos pos = eat(KEYWORD).pos;
-            std::cout << "fn: POS[debug]: (" << pos.start << ", " << pos.end << ")\n";
 
             EType *ret_type = nullptr;
             bool variadic = VariadicFnFlag;
@@ -281,7 +280,7 @@ namespace eliz
 
                     } while (eat(SYMBOL).name == "COMMA");
                 }
-                eat(")", "Expected a ')'");
+                pos.end = eat(")", "Expected a ')'").pos.end;
             }
 
             if (curtok.value == "->")
@@ -324,6 +323,7 @@ namespace eliz
                 eat(SYMBOL);
                 var_type = parse_type();
             }
+            pos.end = curtok.pos.end;
             std::string identifier = eat(IDENTIFIER).value;
             if (curtok.name == eliz::END_OF_EXPR)
             {
@@ -660,7 +660,7 @@ namespace eliz
 
                 if (id->symbol.size() >= 45)
                     eliz::Exception(eliz::ExceptionType::SYNTAX_EXCEPTION, true, "The identifier is too long", pos.file, pos.line, pos.start, pos.start).log();
-                
+
                 return id;
             }
             else if (tk == CONSTANT)
@@ -668,9 +668,23 @@ namespace eliz
                 eliz::debug("[CONSTANT] expr *parse_primary_expr()");
 
                 std::string num = eat(CONSTANT).value;
-                if (std::count(num.begin(), num.end(), '.') >= 1)
-                    return new numeric_literal_expr(std::stod(num), true);
-                return new numeric_literal_expr((double)(std::stoi(num)), false);
+                try
+                {
+                    if (std::count(num.begin(), num.end(), '.') >= 1)
+                    {
+                        auto res = new numeric_literal_expr(std::stod(num), true);
+                        res->position = pos;
+                        return res;
+                    }
+                    auto res = new numeric_literal_expr((double)(std::stoi(num)), false);
+                    res->position = pos;
+                    return res;
+                }
+                catch (std::out_of_range &e)
+                {
+                    eliz::Exception(ExceptionType::SYNTAX_EXCEPTION, false, "Number too large for Eliz to handle", this->file, pos.line, pos.start, pos.end).log();
+                    exit(EXIT_FAILURE);
+                }
             }
             else if (tk == STRING)
             {
@@ -908,7 +922,7 @@ namespace eliz
 
         void throw_syntax_err(std::string m)
         {
-            eliz::Exception(SYNTAX_EXCEPTION, 0, m, file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
+            eliz::Exception(SYNTAX_EXCEPTION, 0, m, curtok.pos.file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
             exit(EXIT_FAILURE);
         }
 

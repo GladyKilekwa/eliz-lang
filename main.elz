@@ -1,5 +1,26 @@
 import "ESL/IO";
+import "temp/blabla";
 
-funct main() {
-    Println("Hello, from Windows!");
+funct f(x @double, y @*i8, z @i64) {
+    Println("({f}, {s}, {d})", x, y, z);
+}
+
+funct "main"() {
+    var x = 50.0;
+    var y = 2.9;
+
+    var z = x * y;
+    printf("%f\n", z);
+    // f(50 + 2.89, "Hello", 78);
+
+    if (z > x) {
+        if (z > x) {
+            z = z + 1;
+            while z > x {
+                Println("{p}", &z);
+                z = z - 1;
+            }
+        }
+        Println("{f}", x);
+    }
 }

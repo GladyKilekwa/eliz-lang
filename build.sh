@@ -1,1 +1,1 @@
-clang++ -O3 -o ./build/eliz `llvm-config --cxxflags --ldflags --system-libs --libs core orcjit native` -std=c++17 -g src/main.cpp -w -fexceptions -lstdc++fs
+clang++ -O3 -o ./build/eliz `llvm-config --cxxflags --ldflags --system-libs --libs core orcjit native` -std=c++17 src/main.cpp -w -fexceptions -lstdc++fs

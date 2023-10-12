@@ -183,7 +183,7 @@ namespace eliz
 
         if (filename.has_value()) {
             if (line > 0) getLine(true);
-            _PRINTCOLORED(std::string("|> "+filename.value()+"\n").c_str(), _CYAN);
+            _PRINTCOLORED(std::string("|> "+FS::path(filename.value()).string()+"\n").c_str(), _CYAN);
         }
     }
 }

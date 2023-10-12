@@ -534,7 +534,7 @@ namespace eliz
                 {
                     if (tValue->getType() != (func->arg_begin() + i)->getType())
                     {
-                        ELLVM->warnLog("The argument n"+std::to_string(i+1)+" type ("+tyToStr(tValue->getType())+") does not match the expected type of '"+tyToStr((func->arg_begin() + i)->getType())+"'", arg->position);
+                        ELLVM->warnLog("The argument n°" + std::to_string(i + 1) + " type (" + tyToStr(tValue->getType()) + ") does not match the expected type of '" + tyToStr((func->arg_begin() + i)->getType()) + "'", arg->position);
                         tValue = castTo(tValue, (func->arg_begin() + i)->getType());
                         if (!tValue)
                             exit(EXIT_FAILURE);
@@ -614,6 +614,15 @@ namespace eliz
         return ELLVM->builder->CreateFDiv(
             lhs, rhs, "bin.div");
     }
+    bool llvmisnumeric(llvm::Value *v)
+    {
+        if (v->getType()->isFloatingPointTy() || v->getType()->isIntegerTy())
+        {
+            return true;
+        }
+
+        return false;
+    }
     llvm::Value *binary_expr::codegen(CodegenConfig cfg)
     {
         LogInexistingMemoryAddress(cfg, this);
@@ -632,13 +641,27 @@ namespace eliz
             right = castTo(right, left->getType());
 
         if (op.name == "PLUS")
+        {
+            if (left->getType()->isFloatingPointTy())
+                return ELLVM->builder->CreateFAdd(left, right, "bin.fp.add");
+
             return ELLVM->builder->CreateAdd(left, right, "bin.add");
+        }
 
         else if (op.name == "MINUS")
-            return ELLVM->builder->CreateSub(left, right, "bin.sub");
+        {
+            if (left->getType()->isFloatingPointTy())
+                return ELLVM->builder->CreateFSub(left, right, "bin.fp.sub");
 
-        else if (op.name == "MUL")
+            return ELLVM->builder->CreateSub(left, right, "bin.sub");
+        }
+
+        else if (op.name == "MUL") {
+            if (left->getType()->isFloatingPointTy())
+                return ELLVM->builder->CreateFMul(left, right, "bin.fp.mul");
+
             return ELLVM->builder->CreateMul(left, right, "bin.mul");
+        }
 
         else if (op.name == "DIV")
             return llvmdiv(left, right);

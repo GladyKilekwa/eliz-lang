@@ -335,11 +335,11 @@ namespace eliz
                 if (dit == '"')
                 {
                     std::string str;
+                    uint64_t start = col - 1;
+                    uint64_t end = 1;
+
                     it++;
                     col++;
-
-                    uint64_t start = col;
-                    uint64_t end = start;
 
                     while (dit != '"' && notend)
                     {
@@ -348,19 +348,19 @@ namespace eliz
                             it++;
 
                         str += dit;
-                        it++;
-                        col++;
+                        incit;
                     }
-
-                    end = col;
 
                     if (_end)
                     {
                         eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, start, end).log();
                         exit(1);
                     }
-                    it++;
-                    col++;
+
+                    end = col;
+
+                    incit;
+                    
                     res.push_back(token(token_types::STRING, str, "STRING", node_pos(line, start, end, file_name)));
                 }
 
@@ -371,6 +371,7 @@ namespace eliz
                 // a digit (except for separator like '_' and '.')
                 if (isdigit(dit))
                 {
+                    node_pos pos (line, col-1, file_name);
                     std::string num;
                     bool is_fp = false;
                     while (isdigit(dit) || dit == '.' || dit == '_')
@@ -397,8 +398,10 @@ namespace eliz
                         incit;
                     }
 
+                    pos.end = col-1;
+
                     // Add the number to the list of tokens
-                    res.push_back(token(token_types::CONSTANT, num, "CONSTANT", get_curr_pos()));
+                    res.push_back(token(token_types::CONSTANT, num, "CONSTANT", pos));
                 }
 
                 /* Identifier lexing */
