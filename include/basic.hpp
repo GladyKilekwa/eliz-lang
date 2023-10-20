@@ -13,6 +13,9 @@
 #include <limits>
 #include <cstdint>
 #include <type_traits>
+#include <initializer_list>
+#include <cassert>
+#include <typeinfo>
 
 #define FILE_NOT_FOUND_MSG "Cannot open file. Inexisting path."
 #define _BASIC_EXCEPTIONS_ENABLED
@@ -412,22 +415,119 @@ namespace bsc
         return result;
     }
 
-    class StringTrait {
+    class StringTrait
+    {
     public:
-        virtual auto toString() -> std::string {
+        virtual auto toString() -> std::string
+        {
             return "<unimplemented-str>";
         }
     };
 
-    void print(std::string Message = "", char End = '\n') {
+    void print(std::string Message = "", char End = '\n')
+    {
         std::cout << Message << End;
     }
 
-    void print(double Fp, char End = '\n') {
+    void print(double Fp, char End = '\n')
+    {
         std::cout << std::to_string(Fp) << End;
     }
 
-    void print(void *Ptr, char End = '\n') {
+    void print(void *Ptr, char End = '\n')
+    {
         std::cout << std::hex << Ptr << End;
     }
+
+    template <typename T>
+    std::string join(std::basic_string<T> list, std::string delim = " ")
+    {
+        if (list.size() <= 0)
+        {
+            return std::string();
+        }
+
+        std::stringstream ss;
+        for (auto it = list.begin(); it != list.end(); it++)
+        {
+            ss << *it << (it == list.end() - 1 ? "" : delim);
+        }
+        return ss.str();
+    }
+
+    template <typename T>
+    std::string join(std::initializer_list<T> list, std::string delim = " ")
+    {
+        if (list.size() <= 0)
+        {
+            return std::string();
+        }
+
+        std::stringstream ss;
+        for (auto it = list.begin(); it != list.end(); it++)
+        {
+            ss << *it;
+            if (it != list.end() - 1)
+                ss << delim;
+        }
+        return ss.str();
+    }
+
+    template <typename T>
+    std::string join(std::vector<T> list, std::string delim = " ")
+    {
+        if (list.size() <= 0)
+        {
+            return std::string();
+        }
+
+        std::stringstream ss;
+        for (auto it = list.begin(); it != list.end(); it++)
+        {
+            ss << *it;
+            if (it != list.end() - 1)
+                ss << delim;
+        }
+        return ss.str();
+    }
+
+    // Transforms a vector<T> into a vector<_RetTp>
+    // using a function
+    template <typename T, typename _RetTp, typename _FnTp>
+    auto transformTo(std::vector<T> list, _FnTp fn)
+    {
+        std::vector<_RetTp> ret;
+        for (auto it = list.begin(); it != list.end(); it++)
+        {
+            ret.push_back(fn(*it));
+        }
+        return ret;
+    }
+
+    // class Any
+    // {
+    // private:
+    //     char *mPtr;
+
+    // public:
+    //     Any(auto val)
+    //     {
+    //         this->mPtr = new char(sizeof(val));
+    //         this->mPtr = reinterpret_cast<char *>(&val);
+    //     }
+
+    //     Any() = default;
+
+    //     void operator=(auto v)
+    //     {
+    //         this->mPtr = new char(sizeof(v));
+    //         this->mPtr = reinterpret_cast<char *>(&v);
+    //     }
+
+    //     template <typename T>
+    //     T get()
+    //     {
+    //         return *(reinterpret_cast<T *>(this->mPtr));
+    //     }
+    // };
 }

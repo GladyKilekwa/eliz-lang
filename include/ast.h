@@ -11,8 +11,10 @@ namespace eliz
             BASE_TYPE,
             POINTER_TO,
             ARRAY_OF,
-            TUPLE_TYPE
+            TUPLE_TYPE,
+            GENERIC_TYPE
         } tag;
+        node_pos position;
         EType()
         {
             tag = UNKNOWN_TYPE;
@@ -75,14 +77,38 @@ namespace eliz
         }
     };
 
+    class GenericTy : public EType {
+    public:
+        BaseType *base;
+        std::vector<EType*> parameters;
+
+        GenericTy(BaseType *Base, std::vector<EType*> GenericParameters)
+            : base(Base), parameters(GenericParameters)
+        {
+            tag = GENERIC_TYPE;
+        }
+
+        GenericTy(std::string Base, std::vector<EType*> GenericParameters)
+            : parameters(GenericParameters)
+        {
+            base = new BaseType(Base);
+            tag = GENERIC_TYPE;
+        }
+
+        GenericTy() {
+            tag = GENERIC_TYPE;
+        }
+    };
+
     class CodegenConfig
     {
     public:
         bool load = true;
         llvm::BasicBlock *condBB = nullptr;
         llvm::BasicBlock *endBB = nullptr;
+        std::vector<llvm::Type*> genericParams;
 
-        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr) : load(Load), condBB(CondBB), endBB(EndBB)
+        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type*> GenericParams = {}) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams)
         {
         }
 
@@ -302,8 +328,9 @@ namespace eliz
         expr *symbol;
         EType *ret_type;
         bool variadic;
-        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, expr *symbol, EType *ret_type, bool variadic = false)
-            : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic)
+        std::vector<std::string> generic_params;
+        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, expr *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {})
+            : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic), generic_params(generic_params)
         {
             tag = FUNC_PROTO_STMT;
         }
@@ -352,14 +379,15 @@ namespace eliz
     class call_expr : public expr
     {
     public:
+        std::vector<EType*> generic_params;
         std::vector<expr *> args;
         expr *caller;
         call_expr()
         {
             tag = CALL_EXPR;
         }
-        call_expr(std::vector<expr *> args, expr *caller)
-            : args(args), caller(caller)
+        call_expr(std::vector<expr *> args, expr *caller, std::vector<EType*> generic_params = {})
+            : args(args), caller(caller), generic_params(generic_params)
         {
             tag = CALL_EXPR;
         }
@@ -648,6 +676,8 @@ namespace eliz
     {
         if (!ty)
             return "UNDEFINED";
+
+        std::string temp;
         switch (ty->tag)
         {
         case EType::ETypeTag::BASE_TYPE:
@@ -656,6 +686,17 @@ namespace eliz
             return std::string("*") + typeToStr(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed);
         case EType::ETypeTag::ARRAY_OF:
             return std::string("[") + std::to_string(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size) + "]" + (typeToStr(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType));
+        case EType::GENERIC_TYPE:
+            for (uint64_t i = 0; i < bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters.size(); i++)
+            {
+                if (i <= 0){
+                    temp += typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters[i]);
+                    continue;
+                }
+
+                temp += ", " + typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters[i]);
+            }
+            return typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->base) + "<" + temp + ">";
         case EType::ETypeTag::UNKNOWN_TYPE:
             return "<unknown-type>";
         default:

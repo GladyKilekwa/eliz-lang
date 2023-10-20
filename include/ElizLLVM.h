@@ -24,6 +24,9 @@ namespace eliz
     std::map<llvm::Type *, std::map<std::string, llvm::Function *>> structsMethods;
     std::map<std::string, bool> funcDefined;
 
+    std::map<std::string, struct_decl_stmt*> virtualTypes;
+    std::map<std::string, func_def_stmt*> virtualFuncs;
+
     class ElizLLVM
     {
     public:

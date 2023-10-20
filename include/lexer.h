@@ -80,9 +80,9 @@ namespace eliz
             {"EQ", "=", OPERATOR},
             {"ARROW", "->", OPERATOR},
             {"SCOPE", "::", OPERATOR},
-            {"POW", "**", OPERATOR},
+            // {"POW", "**", OPERATOR},
             {"BW_LSHIFT", "<<", OPERATOR}, // Bitwise left shift
-            {"BW_RSHIFT", ">>", OPERATOR}, // Bitwise right shift
+            // {"BW_RSHIFT", ">>", OPERATOR}, // Bitwise right shift
             {"BW_NOT", "~", OPERATOR}, //  Bitwise NOT
             {"BW_XOR", "^", OPERATOR}, // Bitwise XOR
             {"BW_OR", "|", OPERATOR}, // Bitwise OR

@@ -4,11 +4,13 @@ source_filename = "main.elz"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-pc-linux-gnu"
 
-@const.str = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
-@const.str.1 = private unnamed_addr constant [16 x i8] c"({f}, {s}, {d})\00", align 1
-@const.str.2 = private unnamed_addr constant [4 x i8] c"%f\0A\00", align 1
-@const.str.3 = private unnamed_addr constant [4 x i8] c"{f}\00", align 1
-@const.str.4 = private unnamed_addr constant [4 x i8] c"{f}\00", align 1
+%"struct.Point<i64>.0" = type { i64, i64 }
+%"struct.Point<i32>" = type { i32, i32 }
+%"struct.Point<i64>" = type { i64, i64 }
+%"struct.Point<i64>.1" = type { i64, i64 }
+%"struct.Point<i32>.2" = type { i32, i32 }
+
+@const.str = private unnamed_addr constant [11 x i8] c"({d}, {d})\00", align 1
 
 declare i32 @printf(i8*, ...)
 
@@ -24,85 +26,54 @@ declare void @Printf(i8*, ...)
 
 declare i32 @Prints(i8*)
 
-define i32 @"bsc::print"(i8* %arg) {
-entry:
-  %arg1 = alloca i8*, align 8
-  store i8* %arg, i8** %arg1, align 8
-  %var.load = load i8*, i8** %arg1, align 8
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([4 x i8], [4 x i8]* @const.str, i32 0, i32 0), i8* %var.load)
-  ret i32 0
-}
-
-define i32 @f(double %x, i8* %y, i64 %z) {
-entry:
-  %z3 = alloca i64, align 8
-  %y2 = alloca i8*, align 8
-  %x1 = alloca double, align 8
-  store double %x, double* %x1, align 8
-  store i8* %y, i8** %y2, align 8
-  store i64 %z, i64* %z3, align 8
-  %var.load = load double, double* %x1, align 8
-  %var.load4 = load i8*, i8** %y2, align 8
-  %var.load5 = load i64, i64* %z3, align 8
-  call void (i8*, ...) @Println(i8* getelementptr inbounds ([16 x i8], [16 x i8]* @const.str.1, i32 0, i32 0), double %var.load, i8* %var.load4, i64 %var.load5)
-  ret i32 0
-}
-
 ; Function Attrs: mustprogress noinline optnone
 define dso_local i32 @main() #0 {
 entry:
-  %z = alloca double, align 8
-  %y = alloca double, align 8
-  %x = alloca double, align 8
-  store double 5.000000e+01, double* %x, align 8
-  store double 2.900000e+00, double* %y, align 8
-  %var.load = load double, double* %x, align 8
-  %var.load1 = load double, double* %y, align 8
-  %bin.fp.mul = fmul double %var.load, %var.load1
-  store double %bin.fp.mul, double* %z, align 8
-  %var.load2 = load double, double* %z, align 8
-  %0 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([4 x i8], [4 x i8]* @const.str.2, i32 0, i32 0), double %var.load2)
-  %var.load3 = load double, double* %z, align 8
-  %var.load4 = load double, double* %x, align 8
-  %cmp.ogt = fcmp ogt double %var.load3, %var.load4
-  br i1 %cmp.ogt, label %if.then, label %if.end
-
-if.then:                                          ; preds = %entry
-  %var.load5 = load double, double* %z, align 8
-  %var.load6 = load double, double* %x, align 8
-  %cmp.ogt7 = fcmp ogt double %var.load5, %var.load6
-  br i1 %cmp.ogt7, label %if.then8, label %if.end9
-
-if.end:                                           ; preds = %if.end9, %entry
+  %p = alloca %"struct.Point<i64>.0", align 8
+  %0 = call %"struct.Point<i32>" @"Point::new<i32>"(i32 0, i32 0)
+  %1 = call %"struct.Point<i64>.0" @"changeX<i64>"(%"struct.Point<i32>" %0, i64 50)
+  store %"struct.Point<i64>.0" %1, %"struct.Point<i64>.0"* %p, align 8
+  %member.ptr = getelementptr %"struct.Point<i64>.0", %"struct.Point<i64>.0"* %p, i32 0, i32 0
+  %member.load = load i64, i64* %member.ptr, align 8
+  %member.ptr1 = getelementptr %"struct.Point<i64>.0", %"struct.Point<i64>.0"* %p, i32 0, i32 1
+  %member.load2 = load i64, i64* %member.ptr1, align 8
+  call void (i8*, ...) @Println(i8* getelementptr inbounds ([11 x i8], [11 x i8]* @const.str, i32 0, i32 0), i64 %member.load, i64 %member.load2)
   ret i32 0
+}
 
-if.then8:                                         ; preds = %if.then
-  %var.load10 = load double, double* %z, align 8
-  %bin.fp.add = fadd double %var.load10, 1.000000e+00
-  store double %bin.fp.add, double* %z, align 8
-  br label %while.cond
+define %"struct.Point<i64>.0" @"changeX<i64>"(%"struct.Point<i64>" %this, i64 %x) {
+entry:
+  %structlit = alloca %"struct.Point<i64>.1", align 8
+  %x2 = alloca i64, align 8
+  %this1 = alloca %"struct.Point<i64>", align 8
+  store %"struct.Point<i64>" %this, %"struct.Point<i64>"* %this1, align 8
+  store i64 %x, i64* %x2, align 8
+  %structlit.access.0 = getelementptr %"struct.Point<i64>.1", %"struct.Point<i64>.1"* %structlit, i32 0, i32 0
+  %var.load = load i64, i64* %x2, align 8
+  store i64 %var.load, i64* %structlit.access.0, align 8
+  %structlit.access.1 = getelementptr %"struct.Point<i64>.1", %"struct.Point<i64>.1"* %structlit, i32 0, i32 1
+  %member.ptr = getelementptr %"struct.Point<i64>", %"struct.Point<i64>"* %this1, i32 0, i32 1
+  %member.load = load i64, i64* %member.ptr, align 8
+  store i64 %member.load, i64* %structlit.access.1, align 8
+  %structlit.load = load %"struct.Point<i64>.1", %"struct.Point<i64>.1"* %structlit, align 8
+  ret %"struct.Point<i64>.1" %structlit.load
+}
 
-if.end9:                                          ; preds = %while.end, %if.then
-  %var.load16 = load double, double* %x, align 8
-  call void (i8*, ...) @Println(i8* getelementptr inbounds ([4 x i8], [4 x i8]* @const.str.4, i32 0, i32 0), double %var.load16)
-  br label %if.end
-
-while.cond:                                       ; preds = %while.loop, %if.then8
-  %var.load11 = load double, double* %z, align 8
-  %var.load12 = load double, double* %x, align 8
-  %cmp.ogt13 = fcmp ogt double %var.load11, %var.load12
-  br i1 %cmp.ogt13, label %while.loop, label %while.end
-
-while.loop:                                       ; preds = %while.cond
-  %var.load14 = load double, double* %x, align 8
-  call void (i8*, ...) @Println(i8* getelementptr inbounds ([4 x i8], [4 x i8]* @const.str.3, i32 0, i32 0), double %var.load14)
-  %var.load15 = load double, double* %z, align 8
-  %bin.fp.sub = fsub double %var.load15, 1.000000e+00
-  store double %bin.fp.sub, double* %z, align 8
-  br label %while.cond
-
-while.end:                                        ; preds = %while.cond
-  br label %if.end9
+define %"struct.Point<i32>" @"Point::new<i32>"(i32 %x, i32 %y) {
+entry:
+  %structlit = alloca %"struct.Point<i32>.2", align 8
+  %y2 = alloca i32, align 4
+  %x1 = alloca i32, align 4
+  store i32 %x, i32* %x1, align 4
+  store i32 %y, i32* %y2, align 4
+  %structlit.access.0 = getelementptr %"struct.Point<i32>.2", %"struct.Point<i32>.2"* %structlit, i32 0, i32 0
+  %var.load = load i32, i32* %x1, align 4
+  store i32 %var.load, i32* %structlit.access.0, align 4
+  %structlit.access.1 = getelementptr %"struct.Point<i32>.2", %"struct.Point<i32>.2"* %structlit, i32 0, i32 1
+  %var.load3 = load i32, i32* %y2, align 4
+  store i32 %var.load3, i32* %structlit.access.1, align 4
+  %structlit.load = load %"struct.Point<i32>.2", %"struct.Point<i32>.2"* %structlit, align 4
+  ret %"struct.Point<i32>.2" %structlit.load
 }
 
 attributes #0 = { mustprogress noinline optnone }

@@ -1,81 +1,74 @@
 [main.elz | line 1 | col 0]
 <no-ast-representation> (27)
 
-[main.elz | line 2 | col 0]
-<no-ast-representation> (27)
+[main.elz | line 3 | col 0]
+<no-ast-representation> (25)
 
-[main.elz | line 4 | col 0]
+[main.elz | line 8 | col 0]
 FUNCTION DEFINITION {
-   SYMBOL: f
-   RETURN TYPE: <unknown-type>
+   SYMBOL: Point::new
+   RETURN TYPE: Point<T>
    BODY: {
-[main.elz | line 5 | col 4]
-      CALL EXPRESSION {
-         CALLER: [main.elz | line 5 | col 4]
-         IDENTIFIER EXPR: Println
-         ARGS: {
-[main.elz | line 5 | col 12]
-            STRING LITERAL: "({f}, {s}, {d})",
-[main.elz | line 5 | col 31]
-            IDENTIFIER EXPR: x,
-[main.elz | line 5 | col 34]
-            IDENTIFIER EXPR: y,
-[main.elz | line 5 | col 37]
-            IDENTIFIER EXPR: z,
-         }
-      },
+[main.elz | line 9 | col 4]
+      <no-ast-representation> (21),
    }
 }
 
-[main.elz | line 8 | col 0]
+[main.elz | line 12 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: changeX
+   RETURN TYPE: Point<T>
+   BODY: {
+[main.elz | line 13 | col 4]
+      <no-ast-representation> (21),
+   }
+}
+
+[main.elz | line 16 | col 0]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[main.elz | line 9 | col 4]
+[main.elz | line 17 | col 4]
       VAR DECL {
-         NAME: x
-         VALUE: [main.elz | line 9 | col 12]
-         NUMERIC LITERAL: 50.000000
+         NAME: p
+         VALUE: [main.elz | line 17 | col 12]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 17 | col 12]
+            IDENTIFIER EXPR: changeX
+            ARGS: {
+[main.elz | line 17 | col 25]
+               CALL EXPRESSION {
+                  CALLER: [main.elz | line 17 | col 25]
+                  <no-ast-representation> (15)
+                  ARGS: {
+[main.elz | line 17 | col 41]
+                     NUMERIC LITERAL: 0.000000,
+[main.elz | line 17 | col 44]
+                     NUMERIC LITERAL: 0.000000,
+                  }
+               },
+[main.elz | line 17 | col 48]
+               NUMERIC LITERAL: 50.000000,
+            }
+         }
          TYPE: UNDEFINED
          CONSTANT: false
          GLOBAL: false
       },
-[main.elz | line 10 | col 4]
-      VAR DECL {
-         NAME: y
-         VALUE: [main.elz | line 10 | col 12]
-         NUMERIC LITERAL: 2.900000
-         TYPE: UNDEFINED
-         CONSTANT: false
-         GLOBAL: false
-      },
-[main.elz | line 12 | col 4]
-      VAR DECL {
-         NAME: z
-         VALUE: [main.elz | line 12 | col 17]
-         BINARY EXPR (Operator: *) {
-            LHS: [main.elz | line 12 | col 12]
-            IDENTIFIER EXPR: x            RHS: [main.elz | line 12 | col 16]
-            IDENTIFIER EXPR: y         }
-         TYPE: UNDEFINED
-         CONSTANT: false
-         GLOBAL: false
-      },
-[main.elz | line 13 | col 4]
+[main.elz | line 18 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 13 | col 4]
-         IDENTIFIER EXPR: printf
+         CALLER: [main.elz | line 18 | col 4]
+         IDENTIFIER EXPR: Println
          ARGS: {
-[main.elz | line 13 | col 11]
-            STRING LITERAL: "%f
-",
-[main.elz | line 13 | col 19]
-            IDENTIFIER EXPR: z,
+[main.elz | line 18 | col 12]
+            STRING LITERAL: "({d}, {d})",
+[main.elz | line 18 | col 26]
+            <no-ast-representation> (12),
+[main.elz | line 18 | col 31]
+            <no-ast-representation> (12),
          }
       },
-[<file> | line 0 | col 0]
-      <no-ast-representation> (20),
    }
 }
 

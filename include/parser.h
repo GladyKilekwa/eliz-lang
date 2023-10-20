@@ -174,11 +174,21 @@ namespace eliz
 
         stmt *parse_struct_decl()
         {
-            eat(KEYWORD);
+            node_pos pos = eat(KEYWORD).pos;
             struct_decl_stmt *res = new struct_decl_stmt;
-            res->position = curtok.pos;
-            res->name = eat(IDENTIFIER).value;
+            auto id = eat(IDENTIFIER);
+            res->name = id.value;
+            if(res->name.size() < 2) {
+                Exception(eliz::ExceptionType::SYNTAX_EXCEPTION, true, "Structure identifier too short", id.pos.file, id.pos.line, id.pos.start, id.pos.end).log();
+            }
             std::pair<std::string, EType *> currTy;
+            if (curtok.value == "<") {
+                eat(OPERATOR);
+                res->generic_params.push_back(eat(IDENTIFIER).value);
+                eat(">", "Expected a '>' after generic parameters");
+            }
+            pos.end = curtok.pos.end;
+            res->position = pos;
             eat("{", "Expected '{' before structure declaration");
             while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
             {
@@ -238,8 +248,16 @@ namespace eliz
             node_pos pos = eat(KEYWORD).pos;
 
             EType *ret_type = nullptr;
+            std::vector<std::string> generic_params;
             bool variadic = VariadicFnFlag;
             clear_flags();
+
+            if (curtok.value == "<") {
+                eat(OPERATOR);
+                generic_params.push_back(eat(IDENTIFIER).value);
+                eat(">", "Expected a '>' after generic parameters");
+            }
+
             if (curtok.name == "TYPE_SPEC")
             {
                 eat(SYMBOL);
@@ -262,10 +280,10 @@ namespace eliz
                     do
                     {
                         bool is_ref = false;
-                        if (curtok.name == "BW_AND")
+                        if (curtok.value == "&")
                         {
                             is_ref = true;
-                            eat(SYMBOL);
+                            advance();
                         }
                         std::string param_name = eat(IDENTIFIER).value;
                         EType *param_ty = nullptr;
@@ -290,7 +308,7 @@ namespace eliz
 
             DEBUG << "FUNC ARGS SIZE: " << args.size() << std::endl;
 
-            func_proto_stmt *res = new func_proto_stmt(params, name, ret_type, variadic);
+            func_proto_stmt *res = new func_proto_stmt(params, name, ret_type, variadic, generic_params);
             res->position = pos;
 
             return res;
@@ -430,7 +448,7 @@ namespace eliz
         {
             expr *left = parse_additive_expr();
 
-            while (curtok.name == "BW_LSHIFT" || curtok.name == "BW_RSHIFT")
+            while (curtok.name == "BW_LSHIFT" || (/*Right Shift*/curtok.value == ">" && next().value == ">"))
             {
                 token op = advance();
                 expr *right = parse_additive_expr();
@@ -484,7 +502,7 @@ namespace eliz
         {
             expr *left = parse_sizeof_expr();
 
-            while (curtok.name == "POW")
+            while (curtok.value == "*" && next().value == "*")
             {
                 token op = advance();
                 expr *right = parse_sizeof_expr();
@@ -554,20 +572,27 @@ namespace eliz
         {
             eliz::debug("expr *parse_call_member_expr()");
             expr *member = parse_member_expr();
+            std::vector<EType*> generics;
 
-            while (curtok.value == "(")
+            if (curtok.value == "<") {
+                eat(OPERATOR);
+                generics.push_back(parse_type());
+                eat(">", "Expected a '>' after generic parameters");
+            }
+
+            if (curtok.value == "(")
             {
-                member = parse_call_expr(member);
+                member = parse_call_expr(member, generics);
             }
 
             return member;
         }
 
-        expr *parse_call_expr(expr *caller)
+        expr *parse_call_expr(expr *caller, std::vector<EType*> generics = {})
         {
             eliz::debug("expr *parse_call_expr(expr *caller)");
             expr *call_exp = new call_expr(
-                parse_args(), caller);
+                parse_args(), caller, generics);
 
             node_pos pos = caller->position;
 
@@ -576,12 +601,6 @@ namespace eliz
             pos.end = previous().pos.end;
 
             call_exp->position = pos;
-
-            if (curtok.value == "(")
-            {
-                call_exp = parse_call_expr(call_exp);
-            }
-
             return call_exp;
         }
 
@@ -618,6 +637,10 @@ namespace eliz
         token previous()
         {
             return (curtok_ptr - 1 != this->tok_list.end() ? *(curtok_ptr - 1) : curtok);
+        }
+
+        token next() {
+            return (curtok_ptr + 1 != this->tok_list.end() ? *(curtok_ptr + 1) : curtok);
         }
 
         expr *parse_member_expr()
@@ -824,6 +847,7 @@ namespace eliz
 
         EType *parse_type()
         {
+            node_pos pos = curtok.pos;
             if (curtok.name == "L_SBRA")
             {
                 eat(SYMBOL);
@@ -841,13 +865,19 @@ namespace eliz
                 elType = parse_type();
                 if (!elType)
                     throw_syntax_err("Expected a type for the array");
-                return new ArrayOf(elType, arrSize);
+                
+                pos.end = elType->position.end;
+                auto res = new ArrayOf(elType, arrSize);
+                res->position = pos;
             }
             else if (curtok.name == "MUL")
             {
                 eat(OPERATOR);
                 EType *pointedTo = parse_type();
-                return new PointerTo(pointedTo);
+                pos.end = pointedTo->position.end;
+                auto res = new PointerTo(pointedTo);
+                res->position = pos;
+                return res;
             }
             else if (curtok.name == "L_PAR")
             {
@@ -861,12 +891,34 @@ namespace eliz
                         eat(",", "Expected a ',' as type separator, in tuple type");
                     }
                 }
-                eat(")", "Expected a ')' to close the tuple type");
-                return new TupleTy(tys);
+                pos.end = eat(")", "Expected a ')' to close the tuple type").pos.end;
+                auto res = new TupleTy(tys);
+                res->position = pos;
             }
             else if (curtok.type_ == IDENTIFIER)
             {
-                return new BaseType(eat(IDENTIFIER).value);
+                BaseType *base = new BaseType(eat(IDENTIFIER).value);
+                base->position = pos;
+                // Base Type parsing
+                if (curtok.value != "<")
+                    return base;
+
+                // Generic Type parsing
+                // e.g: vector<i32>
+                std::vector<EType*> generic_params;
+
+                eat(OPERATOR);
+
+                do {
+                    generic_params.push_back(parse_type());
+                    if (curtok.value != ">") eat(",", "Expected a ',' or '>' after the generic parameter");
+                } while (curtok.value != ">");
+
+                pos.end = eat(OPERATOR).pos.end;
+
+                auto res = new GenericTy(base, generic_params);
+                res->position = pos;
+                return res;
             }
             else
             {

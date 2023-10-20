@@ -1,4 +1,0 @@
-
-funct "bsc::print"(arg @*i8) {
-    printf("%s\n", arg);
-}

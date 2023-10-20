@@ -18,11 +18,13 @@
 #include <cstdint>
 #include <optional>
 #include <variant>
+#include <numeric>
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <sys/unistd.h>
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 
 #ifdef DEBUG_MODE
 #define DEBUG std::cout
@@ -779,7 +781,7 @@ int main(int argc, char *argv[])
     global_argc = argc;
     global_argv = argv;
     
-/* For windows encoding */
+/* For windows console encoding */
 #ifdef __ELIZ_WINDOWS__
     SetConsoleOutputCP(1252);
     SetConsoleCP(1252);
