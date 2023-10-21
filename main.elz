@@ -1,19 +1,14 @@
 import "ESL/IO";
 
-struct Point<T> {
-    x @T,
-    y @T
-}
-
-funct<T> @Point<T> Point::new(x @T, y @T) {
-    return @Point<T> (x, y);
-}
-
-funct<T> @Point<T> changeX(this @Point<T>, x @T) {
-    return @Point<T>(x, this.y);
-}
-
 funct main() {
-    var p = changeX<i64>(Point::new<i32>(0, 0), 50);
-    Println("({d}, {d})", p.x, p.y);
+    var v = 5;
+    {
+        var v = 10;
+        {
+            var v = 90;
+            Println("{d}", v);
+        }
+        Println("{d}", v);
+    }
+    Println("{d}", v);
 }

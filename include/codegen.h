@@ -2,19 +2,6 @@
 #include "ast.h"
 namespace eliz
 {
-    std::map<std::string, std::string> OVERLOADED_OP{
-        {"PLUS", "__add__"},
-        {"MINUS", "__sub__"},
-        {"MUL", "__mul__"},
-        {"LOW", "__lt__"},
-        {"SUP", "__gt__"},
-        {"NOT_EQ", "__ne__"},
-        {"DOUBLE_EQ", "__eq__"},
-        {"LOW_EQ", "__le__"},
-        {"SUP_EQ", "__ge__"},
-        {"DESTROY", "__destroy__"},
-        {"CAST", "__cast__"}};
-
     std::string getOverloadedOp(token &Operator)
     {
         auto x = OVERLOADED_OP.find(Operator.name);
@@ -265,9 +252,9 @@ namespace eliz
             break;
         case stmt::MEMBER_EXPR:
             eliz::debug("MEMBER EXPR GETFN");
-            sym = tyToStr((bsc::getDerivedFromBase<expr, member_expr>(caller)->object)->codegen(CodegenConfig())->getType()) + "::" + stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop);
+            sym = stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->object) + "::" + stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop);
             DEBUG << "[debug] SYMBOL: " << sym + suffix << "\n";
-            fn = structsMethods[(bsc::getDerivedFromBase<expr, member_expr>(caller)->object)->codegen(CodegenConfig())->getType()][stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop)];
+            fn = ELLVM->module->getFunction(sym + suffix);
             break;
         default:
             eliz::debug("OTHER EXPR GETFN");
@@ -425,6 +412,9 @@ namespace eliz
         }
 
         ELLVM->currFn = func;
+        Scope *sc = new Scope();
+        ELLVM->currScope = sc;
+        fnScopes[func] = sc;
 
         for (AI = func->arg_begin(), AE = func->arg_end(); AI != AE; ++AI, ++Idx)
         {
@@ -436,18 +426,17 @@ namespace eliz
             {
                 AI->addAttr(llvm::Attribute::AttrKind::ByRef);
             }
-            namedValues[std::string(AI->getName())] = new Variable(alloca, std::string(AI->getName()));
+
+            fnScopes[func]->addVar(new Variable(alloca, std::string(AI->getName())));
         }
 
         for (stmt *s : body)
         {
-            if (s == nullptr)
-                continue;
+            if (!s) continue;
 
             if (s->tag == RETURN_STMT)
-            {
                 return_stmt_encountered = true;
-            }
+            
 
             if (s->tag == stmt::FUNC_DEF_STMT)
             {
@@ -458,25 +447,8 @@ namespace eliz
             s->codegen(CodegenConfig());
         }
 
-        for (auto it = namedValues.begin(); it != namedValues.end(); it++)
-        {
-            eliz::debug("[SECTION 1] block_stmt::codegen()");
-            if (it->second->getType()->isStructTy() && (structsMethods.find(it->second->getType()) != structsMethods.end()))
-            {
-                auto stm = structsMethods.at(it->second->getType());
-                if (stm.find(OVERLOADED_OP["DESTROY"]) != stm.end())
-                {
-                    auto fn = stm.at(OVERLOADED_OP["DESTROY"]);
-                    ELLVM->builder->CreateCall(fn, {fn->getArg(0)->hasAttribute(llvm::Attribute::ByRef) ? it->second->getPointer() : it->second->getValue()});
-                }
-            }
-            eliz::debug("[SECTION 2] block_stmt::codegen()");
-            if (it->second->getUses() == 0)
-            {
-                ELLVM->warnLog("'" + it->first + "' has never been used in this function", it->second->getPos());
-            }
-        }
-        namedValues.clear();
+        ELLVM->currScope->freeVars();
+
         if (!return_stmt_encountered)
         {
             if (func->getReturnType() == ELLVM->builder->getVoidTy())
@@ -489,6 +461,7 @@ namespace eliz
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
         ELLVM->currFn = nullptr;
+        ELLVM->currScope = nullptr;
 
         return nullptr;
     }
@@ -896,10 +869,10 @@ namespace eliz
     llvm::Value *var_decl_stmt::codegen(CodegenConfig cfg)
     {
         eliz::debug("[START] var_decl_stmt::codegen()");
-        if (namedValues.find(identifier) != namedValues.end())
+        if (ELLVM->currScope->hasLocalVariable(identifier))
         {
-            ELLVM->errLog("Variable name '" + identifier + "' already in use", position);
-            return nullptr;
+            ELLVM->errLog("Variable name '" + identifier + "' already defined in this scope", position);
+            exit(EXIT_FAILURE);
         }
 
         if (!ELLVM->currFn && !this->is_global)
@@ -923,12 +896,6 @@ namespace eliz
             varTy = ELLVM->builder->getInt32Ty();
 
         eliz::debug("[VAR_DECL] SECTION 1: " + tyToStr(varTy));
-
-        if (namedValues.find(identifier) != namedValues.end() && varTy == namedValues[identifier]->getType())
-        {
-            ELLVM->errLog("A variable with the same name '" + identifier + "' and type was already declared in this scope", position);
-            return nullptr;
-        }
 
         if (is_global)
         {
@@ -998,13 +965,7 @@ namespace eliz
 
         eliz::debug("[SECTION 1] var_decl_stmt::codegen()");
 
-        namedValues[identifier] = new Variable(alloca, identifier, false, v, is_constant, this->position);
-        // if(namedValues.find(identifier) != namedValues.end())
-        // {
-        //     ELLVM->errLog("Variable '"+identifier+"' already defined", position);
-        //     exit(1);
-        // }
-        // namedValues.insert({identifier, new Variable(alloca, identifier, false, v, is_constant)});
+        ELLVM->currScope->addVar(new Variable(alloca, identifier, false, v, is_constant, this->position));
 
         eliz::debug("[SECTION 2] var_decl_stmt::codegen()");
 
@@ -1013,7 +974,7 @@ namespace eliz
     llvm::Value *identifier_expr::codegen(CodegenConfig cfg)
     {
         eliz::Variable *var = nullptr;
-        var = (namedValues[symbol] != nullptr ? namedValues[symbol] : globalValues[symbol]);
+        var = (ELLVM->currScope->hasVar(symbol) ? ELLVM->currScope->findVar(symbol) : globalValues[symbol]);
 
         if (!var)
         {
@@ -1255,38 +1216,21 @@ namespace eliz
     {
         eliz::debug("[START] block_stmt::codegen()");
         llvm::Value *v = nullptr;
-        std::vector<std::string> declared;
+
+        Scope *s = new Scope(ELLVM->currScope);
+        ELLVM->currScope->addChildScope(s);
+        ELLVM->currScope = s;
+
         for (stmt *s : this->body)
         {
-            if (s == nullptr)
+            if (!s)
                 continue;
-            if (s->tag == stmt::VAR_DECL_STMT)
-                declared.push_back(
-                    bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier);
 
             v = s->codegen(CodegenConfig());
         }
-        eliz::debug("[VARIABLES DECLARED] " + std::to_string(declared.size()) + " block_stmt::codegen()");
-        for (auto it = declared.begin(); it != declared.end(); it++)
-        {
-            eliz::debug("[SECTION 1] block_stmt::codegen()");
-            if (namedValues[*it]->getType()->isStructTy() && (structsMethods.find(namedValues[*it]->getType()) != structsMethods.end()))
-            {
-                auto stm = structsMethods.at(namedValues[*it]->getType());
-                if (stm.find(OVERLOADED_OP["DESTROY"]) != stm.end())
-                {
-                    auto fn = stm.at(OVERLOADED_OP["DESTROY"]);
-                    ELLVM->builder->CreateCall(fn, {fn->getArg(0)->hasAttribute(llvm::Attribute::ByRef) ? namedValues[*it]->getPointer() : namedValues[*it]->getValue()});
-                }
-            }
-            eliz::debug("[SECTION 2] block_stmt::codegen()");
-            if (namedValues.at(*it)->getUses() == 0)
-            {
-                ELLVM->warnLog("'" + *it + "' has never been used in this scope", namedValues.at(*it)->getPos());
-            }
-            namedValues.erase(*it);
-        }
-        eliz::debug("[SECTION 3] block_stmt::codegen()");
+
+        s->freeVars();
+        ELLVM->currScope = s->getParent();
 
         return v;
     }

@@ -15,17 +15,29 @@ namespace eliz
     {
         return ws;
     }
+    std::map<std::string, std::string> OVERLOADED_OP{
+        {"PLUS", "__add__"},
+        {"MINUS", "__sub__"},
+        {"MUL", "__mul__"},
+        {"LOW", "__lt__"},
+        {"SUP", "__gt__"},
+        {"NOT_EQ", "__ne__"},
+        {"DOUBLE_EQ", "__eq__"},
+        {"LOW_EQ", "__le__"},
+        {"SUP_EQ", "__ge__"},
+        {"DESTROY", "__destroy__"},
+        {"CAST", "__cast__"}};
 
     class Variable;
-    std::unordered_map<std::string, Variable *> namedValues;
+    class Scope;
+    std::map<llvm::Function *, Scope *> fnScopes;
     std::unordered_map<std::string, Variable *> globalValues;
     static std::map<std::string, llvm::Type *> typeMap;
     std::map<llvm::Type *, std::map<std::string, uint64_t>> structsFields;
     std::map<llvm::Type *, std::map<std::string, llvm::Function *>> structsMethods;
-    std::map<std::string, bool> funcDefined;
 
-    std::map<std::string, struct_decl_stmt*> virtualTypes;
-    std::map<std::string, func_def_stmt*> virtualFuncs;
+    std::map<std::string, struct_decl_stmt *> virtualTypes;
+    std::map<std::string, func_def_stmt *> virtualFuncs;
 
     class ElizLLVM
     {
@@ -34,11 +46,13 @@ namespace eliz
         llvm::Module *module;
         llvm::IRBuilder<> *builder;
         llvm::Function *currFn = nullptr;
+        Scope *currScope = nullptr;
         llvm::Target *target;
         std::string fileName;
         std::string outputFile;
         std::string targetTriple;
         llvm::TargetMachine *targetMachine;
+
         typedef enum OutputFileType
         {
             OBJECT_CODE,
@@ -179,13 +193,13 @@ namespace eliz
                     });
                 std::string eliz_io_obj;
 
-                #ifdef __ELIZ_WINDOWS__
-                    eliz_io_obj = "import/ESL/lib/win/eliz_io.o";
-                #else
-                    eliz_io_obj = "import/ESL/lib/linux/eliz_io.o";
-                #endif
+#ifdef __ELIZ_WINDOWS__
+                eliz_io_obj = "import/ESL/lib/win/eliz_io.o";
+#else
+                eliz_io_obj = "import/ESL/lib/linux/eliz_io.o";
+#endif
 
-                system(("gcc -no-pie -lm -o " + wstr_to_str(FS::path(Filename).stem().c_str()) + " " + Filename + " "+eliz_io_obj+" " + linkStr).c_str());
+                system(("gcc -no-pie -lm -o " + wstr_to_str(FS::path(Filename).stem().c_str()) + " " + Filename + " " + eliz_io_obj + " " + linkStr).c_str());
                 FS::remove(Filename);
                 Filename = wstr_to_str(FS::path(Filename).stem());
             }
@@ -205,26 +219,26 @@ namespace eliz
             std::string fnName,
             llvm::FunctionType *fnType)
         {
-            if (funcDefined[fnName])
-            {
-                errLog("Function '" + fnName + "' has already been defined in this module", node_pos());
-                exit(EXIT_FAILURE);
-            }
+            llvm::Function *fn = nullptr;
+            fn = module->getFunction(fnName);
 
-            llvm::Function *fn = module->getFunction(fnName);
+            if (fn != nullptr)
+                warnLog("Function '" + fnName + "' has already been defined in this module", node_pos());
 
-            if (!fn)
+            else
                 fn = createFnProto(fnName, fnType);
 
-            if (fnName == "main") {
-                fn->setDSOLocal(true);
-                fn->addFnAttr(llvm::Attribute::MustProgress);
-                fn->addFnAttr(llvm::Attribute::NoInline);
-                fn->addFnAttr(llvm::Attribute::OptimizeNone);
-            }
+            if (!fn)
+
+                if (fnName == "main")
+                {
+                    fn->setDSOLocal(true);
+                    fn->addFnAttr(llvm::Attribute::MustProgress);
+                    fn->addFnAttr(llvm::Attribute::NoInline);
+                    fn->addFnAttr(llvm::Attribute::OptimizeNone);
+                }
 
             createFnBlock(fn);
-            funcDefined[fnName] = true;
 
             return fn;
         }
@@ -363,7 +377,7 @@ namespace eliz
             // TargetRegistry or we have a bogus target triple.
             if (!Target)
             {
-                errLog(Error, node_pos({0, 0, std::string("<FILE>")}));
+                errLog(Error, node_pos());
                 exit(EXIT_FAILURE);
             }
 
@@ -389,7 +403,7 @@ namespace eliz
     ElizLLVM *ELLVM = nullptr;
     class Variable
     {
-    private:
+    protected:
         llvm::Value *pointer;
         std::string name;
         node_pos pos;
@@ -471,8 +485,109 @@ namespace eliz
             this->pointer = newPointer;
         }
 
-        node_pos getPos() {
+        node_pos getPos()
+        {
             return this->pos;
+        }
+    };
+
+    class Scope
+    {
+    protected:
+        Scope *mParent = nullptr;
+        std::vector<Scope *> mChildren;
+        std::unordered_map<std::string, Variable *> mVars;
+
+    public:
+        Scope(Scope *ParentScope = nullptr) : mParent(ParentScope) {}
+
+        void addVar(Variable *Var)
+        {
+            if (Var != nullptr)
+                this->mVars[Var->getName()] = Var;
+        }
+
+        void addVar(std::string VarName, Variable *Var)
+        {
+            if (Var != nullptr)
+                this->mVars[VarName] = Var;
+        }
+
+        void freeVars()
+        {
+            for (auto it = this->mVars.begin(); it != this->mVars.end(); it++)
+            {
+                if (it->second->getType()->isStructTy() && (structsMethods.find(it->second->getType()) != structsMethods.end()))
+                {
+                    auto stm = structsMethods.at(it->second->getType());
+                    if (stm.find(OVERLOADED_OP["DESTROY"]) != stm.end())
+                    {
+                        auto fn = stm.at(OVERLOADED_OP["DESTROY"]);
+                        ELLVM->builder->CreateCall(fn, {fn->getArg(0)->hasAttribute(llvm::Attribute::ByRef) ? it->second->getPointer() : it->second->getValue()});
+                    }
+                }
+
+                if (it->second->getUses() == 0)
+                    ELLVM->warnLog("'" + it->first + "' has never been used in this scope", it->second->getPos());
+            }
+
+            this->mVars.clear();
+        }
+
+        Variable *findLocalVar(std::string VarName)
+        {
+            return this->mVars.find(VarName) == this->mVars.end() ? nullptr : this->mVars.at(VarName);
+        }
+
+        bool hasLocalVariable(std::string VarName)
+        {
+            return this->mVars.find(VarName) != this->mVars.end();
+        }
+
+        bool hasVar(std::string VarName)
+        {
+            return findVar(VarName) != nullptr;
+        }
+
+        Variable *findVar(std::string VarName)
+        {
+            if (hasLocalVariable(VarName))
+                return findLocalVar(VarName);
+
+            if (hasParent())
+                return this->mParent->findVar(VarName);
+
+            return nullptr;
+        }
+
+        auto getVars() -> std::unordered_map<std::string, eliz::Variable *>
+        {
+            return this->mVars;
+        }
+
+        void setParent(Scope *Parent)
+        {
+            this->mParent = Parent;
+        }
+
+        Scope *getParent()
+        {
+            return this->mParent;
+        }
+
+        bool hasParent()
+        {
+            return this->mParent != nullptr;
+        }
+
+        void addChildScope(Scope *Child)
+        {
+            this->mChildren.push_back(Child);
+        }
+
+        Scope *getLastChildScope()
+        {
+            return this->mChildren.back();
         }
     };
 }
