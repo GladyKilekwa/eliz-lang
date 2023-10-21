@@ -1,14 +1,26 @@
 import "ESL/IO";
 
+struct Vector<T> {
+    _M_len@i64,
+    _M_cap@i64,
+    _M_fac@i64,
+    _M_ptr@*T
+}
+
+funct<_VecT>@Vector<_VecT> Vector::new() {
+    return @Vector<_VecT> {
+        _M_cap: 100,
+        _M_fac: 100,
+        _M_len: 0,
+        _M_ptr: malloc(100 * sizeof @_VecT)
+    };
+} 
+
+funct<_VecT>@i64 Vector::size(&this @Vector<_VecT>) {
+    return (*this)._M_len;
+}
+
 funct main() {
-    var v = 5;
-    {
-        var v = 10;
-        {
-            var v = 90;
-            Println("{d}", v);
-        }
-        Println("{d}", v);
-    }
-    Println("{d}", v);
+    var v = Vector::new<i32>();
+    Println("Vec size: {d}", Vector::size<i32>(v));
 }

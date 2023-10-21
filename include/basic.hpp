@@ -15,6 +15,7 @@
 #include <type_traits>
 #include <initializer_list>
 #include <cassert>
+#include <cmath>
 #include <typeinfo>
 
 #define FILE_NOT_FOUND_MSG "Cannot open file. Inexisting path."
@@ -110,20 +111,28 @@ namespace bsc
 
     // Split a string and returns *std::vector<std::string>*
     // "str__" is the string to split
-    std::vector<std::string> split(std::string str__, std::string del__)
+    std::vector<std::string> split(std::string str__, char del = ',')
     {
-        std::string::iterator last_del{str__.begin()};
+        if (str__.empty()) return {};
+
         std::vector<std::string> res;
-        for (std::string::iterator it_{str__.begin()}; it_ != str__.end(); it_++)
-        {
-            if (std::string(it_, it_ + del__.size()) == del__)
-            {
-                res.push_back(std::string(last_del, it_));
-                last_del = it_ + 1;
+        std::string s;
+
+        for (auto it = str__.begin(); it != str__.end(); it++) {
+            if (*it == del) {
+                if(!s.empty()) {
+                    res.push_back(s);
+                    s.clear();
+                }
+                continue;
             }
+            s += *it;
         }
 
-        res.push_back(std::string(last_del, str__.end()));
+        if (!s.empty()) {
+            res.push_back(s);
+        }
+
         return res;
     }
 
@@ -362,11 +371,11 @@ namespace bsc
 
     std::map<std::string, std::string> parseConfig(std::string str)
     {
-        std::vector<std::string> lines = bsc::split(str, "\n");
+        std::vector<std::string> lines = bsc::split(str, '\n');
         std::map<std::string, std::string> res;
         for (std::string ln : lines)
         {
-            std::vector<std::string> key_val = bsc::split(ln, "=");
+            std::vector<std::string> key_val = bsc::split(ln, '=');
             res[key_val[0]] = key_val[1];
         }
         return res;
@@ -504,30 +513,21 @@ namespace bsc
         return ret;
     }
 
-    // class Any
-    // {
-    // private:
-    //     char *mPtr;
+    auto levenshteinDist(std::string a, std::string b, uint32_t asize, uint32_t bsize) -> uint32_t
+    {
+        if (asize == 0) return bsize;
+        if (bsize == 0) return asize;
 
-    // public:
-    //     Any(auto val)
-    //     {
-    //         this->mPtr = new char(sizeof(val));
-    //         this->mPtr = reinterpret_cast<char *>(&val);
-    //     }
+        if(a[asize - 1] == b[bsize - 1]) {
+            return levenshteinDist(a, b, asize - 1, bsize - 1);
+        }
 
-    //     Any() = default;
-
-    //     void operator=(auto v)
-    //     {
-    //         this->mPtr = new char(sizeof(v));
-    //         this->mPtr = reinterpret_cast<char *>(&v);
-    //     }
-
-    //     template <typename T>
-    //     T get()
-    //     {
-    //         return *(reinterpret_cast<T *>(this->mPtr));
-    //     }
-    // };
+        return 1 + std::min(
+            levenshteinDist(a, b, asize, bsize - 1), 
+            std::min(
+                levenshteinDist(a, b, asize - 1, bsize),
+                levenshteinDist(a, b, asize - 1, bsize - 1)
+            )
+        );
+    }
 }

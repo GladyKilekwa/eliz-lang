@@ -231,9 +231,11 @@ namespace eliz
     if (virtualFuncs.count(sym) > 0)                                               \
     {                                                                              \
         llvm::BasicBlock *old = ELLVM->builder->GetInsertBlock();                  \
+        Scope *oldS = ELLVM->currScope;                                            \
         virtualFuncs[sym]->codegen(CodegenConfig(true, nullptr, nullptr, gtypes)); \
         ELLVM->currFn = old->getParent();                                          \
         ELLVM->builder->SetInsertPoint(old);                                       \
+        ELLVM->currScope = oldS;                                                   \
     }
 
         llvm::Function *fn = nullptr;
@@ -268,6 +270,23 @@ namespace eliz
         {
             eliz::debug("UNDEFINED FN SYMBOL");
             ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position);
+
+            // auto didyoumeanFn = [&](std::string search)
+            // {
+            //     std::map<std::string, func_def_stmt*>::iterator i = virtualFuncs.lower_bound(search);
+            //     if (i != virtualFuncs.end())
+            //     {
+            //         const std::string key = i->first;
+            //         if (key.compare(0, search.size(), search) == 0) {
+            //             return i;
+            //         }
+            //     }
+            //     return i;
+            // };
+
+            // if (didyoumeanFn(sym) != virtualFuncs.end())
+            //     ELLVM->warnLog("Did you mean '" + didyoumeanFn(sym)->first + "<...>' ?", caller->position);
+
             exit(1);
         }
         return fn;
@@ -432,11 +451,11 @@ namespace eliz
 
         for (stmt *s : body)
         {
-            if (!s) continue;
+            if (!s)
+                continue;
 
             if (s->tag == RETURN_STMT)
                 return_stmt_encountered = true;
-            
 
             if (s->tag == stmt::FUNC_DEF_STMT)
             {
