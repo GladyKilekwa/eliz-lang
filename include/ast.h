@@ -687,16 +687,7 @@ namespace eliz
         case EType::ETypeTag::ARRAY_OF:
             return std::string("[") + std::to_string(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size) + "]" + (typeToStr(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType));
         case EType::GENERIC_TYPE:
-            for (uint64_t i = 0; i < bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters.size(); i++)
-            {
-                if (i <= 0){
-                    temp += typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters[i]);
-                    continue;
-                }
-
-                temp += ", " + typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters[i]);
-            }
-            return typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->base) + "<" + temp + ">";
+            return typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->base) + "<" + bsc::join(bsc::transformTo<EType*, std::string>(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters, typeToStr), ", ") + ">";
         case EType::ETypeTag::UNKNOWN_TYPE:
             return "<unknown-type>";
         default:

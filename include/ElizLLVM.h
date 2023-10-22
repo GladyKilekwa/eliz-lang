@@ -33,6 +33,7 @@ namespace eliz
     std::map<llvm::Function *, Scope *> fnScopes;
     std::unordered_map<std::string, Variable *> globalValues;
     static std::map<std::string, llvm::Type *> typeMap;
+    static std::map<llvm::Type*, EType*> reverseTypeMap;
     std::map<llvm::Type *, std::map<std::string, uint64_t>> structsFields;
     std::map<llvm::Type *, std::map<std::string, llvm::Function *>> structsMethods;
 
@@ -488,6 +489,10 @@ namespace eliz
         node_pos getPos()
         {
             return this->pos;
+        }
+
+        void setPos(node_pos position) {
+            this->pos = position;
         }
     };
 

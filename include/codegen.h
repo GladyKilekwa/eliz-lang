@@ -25,6 +25,9 @@ namespace eliz
     std::string tyToStr(llvm::Type *Ty)
     {
         eliz::debug("======= START: tyToStr() =======");
+        if(reverseTypeMap.count(Ty) != 0) {
+            return typeToStr(reverseTypeMap.at(Ty));
+        }
         std::string type_str;
 
         if (!Ty)
@@ -114,6 +117,7 @@ namespace eliz
             auto final_ty = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + t->base->id + "<" + tyToStr(getTyFromEType(t->parameters[0])) + ">");
             structsFields[final_ty] = fields;
             typeMap[t->base->id] = final_ty;
+            reverseTypeMap[final_ty] = t;
             return final_ty;
         }
         case EType::ETypeTag::UNKNOWN_TYPE:
@@ -220,12 +224,43 @@ namespace eliz
         return res;
     }
 
+    EType *getETypeFromTy(llvm::Type *ty) {
+        auto it = std::find_if(typeMap.begin(), typeMap.end(), [&](auto v) {
+            return v.second == ty;
+        });
+
+        if (it == typeMap.end() && reverseTypeMap.count(ty) != 0) {
+            return reverseTypeMap.at(ty);
+        }
+
+        return new BaseType(it->first);
+    }
+
+    std::string typeToStr_ETypeWithoutGeneric(EType *g) {
+        if (g->tag == EType::GENERIC_TYPE) {
+            return bsc::getDerivedFromBase<EType, GenericTy>(g)->base->id;
+        }
+        return typeToStr(g);
+    }
+
     llvm::Function *getFn(expr *caller, std::vector<EType *> generics)
     {
         std::string sym;
         std::string suffix;
-        std::vector<llvm::Type *> gtypes = bsc::transformTo<EType *, llvm::Type *>(generics, getTyFromEType);
-        suffix = (generics.empty() ? "" : "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(gtypes, tyToStr), ", ") + ">");
+        std::vector<llvm::Type *> gtypes;
+        gtypes = bsc::transformTo<EType *, llvm::Type *>(generics, getTyFromEType);
+        llvm::Value *memberObj = nullptr;
+        if (caller->tag == stmt::MEMBER_EXPR) {
+            memberObj = bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(CodegenConfig());
+            if(generics.empty()){
+                EType *tmp = getETypeFromTy(memberObj->getType());
+                if (tmp->tag == EType::GENERIC_TYPE) {
+                    auto v = bsc::transformTo<EType*, llvm::Type*>(bsc::getDerivedFromBase<EType, GenericTy>(tmp)->parameters, getTyFromEType);
+                    gtypes.insert(gtypes.end(), v.begin(), v.end());
+                }
+            }
+        }
+        suffix = (gtypes.empty() ? "" : "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(gtypes, tyToStr), ", ") + ">");
 
 #define ELIZ_CODEGEN_TRY_FIND_GENERIC()                                            \
     if (virtualFuncs.count(sym) > 0)                                               \
@@ -254,8 +289,8 @@ namespace eliz
             break;
         case stmt::MEMBER_EXPR:
             eliz::debug("MEMBER EXPR GETFN");
-            sym = stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->object) + "::" + stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop);
-            DEBUG << "[debug] SYMBOL: " << sym + suffix << "\n";
+            sym = typeToStr_ETypeWithoutGeneric(getETypeFromTy(memberObj->getType())) + "::" + stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop);
+            ELIZ_CODEGEN_TRY_FIND_GENERIC();
             fn = ELLVM->module->getFunction(sym + suffix);
             break;
         default:
@@ -446,7 +481,9 @@ namespace eliz
                 AI->addAttr(llvm::Attribute::AttrKind::ByRef);
             }
 
-            fnScopes[func]->addVar(new Variable(alloca, std::string(AI->getName())));
+            Variable *argAsVar = new Variable(alloca, std::string(AI->getName()));
+            argAsVar->setPos(this->proto->position);
+            fnScopes[func]->addVar(argAsVar);
         }
 
         for (stmt *s : body)
@@ -1084,6 +1121,7 @@ namespace eliz
         }
         typeMap[name] = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + (this->generic_params.empty() ? name : name + "<" + tyToStr(typeMap[this->generic_params[0]]) + ">"));
         structsFields[typeMap[name]] = fields;
+        reverseTypeMap[typeMap[name]] = new BaseType(this->name);
         return nullptr;
     }
     llvm::Value *unary_expr::codegen(CodegenConfig cfg)
@@ -1278,15 +1316,6 @@ namespace eliz
             {
                 ELLVM->errLog("More fields than expected in struct literal", this->position);
             }
-
-            // if (this->is_const)
-            // {
-            //     std::vector<llvm::Constant *> llvmValues;
-            //     std::for_each(this->fields.begin(), this->fields.end(), [&](std::pair<std::string, expr *> val)
-            //                   { llvmValues.push_back(bsc::getDerivedFromBase<llvm::Value, llvm::Constant>(val.second->codegen(CodegenConfig()))); });
-            //     auto const_struct = llvm::ConstantStruct::get(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty), llvmValues);
-            //     return const_struct;
-            // }
         }
         llvm::AllocaInst *var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
         uint64_t counter = 0;
@@ -1323,7 +1352,7 @@ namespace eliz
 
             if (fieldVal->getType() != bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx))
             {
-                ELLVM->warnLog("Value type (" + tyToStr(fieldVal->getType()) + ") does not match with field type (" + tyToStr(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)) + ")", this->position);
+                ELLVM->warnLog("Value type (" + tyToStr(fieldVal->getType()) + ") does not match with field type (" + tyToStr(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)) + ")", p.second->position);
             }
 
             ELLVM->builder->CreateStore(fieldVal, fieldPtr);

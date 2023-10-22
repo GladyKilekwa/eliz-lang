@@ -574,7 +574,8 @@ namespace eliz
             expr *member = parse_member_expr();
             std::vector<EType*> generics;
 
-            if (curtok.value == "<") {
+            if (curtok.value == "!" && next().value == "<") {
+                eat(SYMBOL);
                 eat(OPERATOR);
                 generics.push_back(parse_type());
                 eat(">", "Expected a '>' after generic parameters");
@@ -765,10 +766,10 @@ namespace eliz
         expr *parse_struct_literal()
         {
             eliz::debug("expr *parse_struct_literal()");
-            auto pos = curtok.pos;
-            eat(SYMBOL);
+            auto pos = eat(SYMBOL).pos;
             std::map<std::string, expr *> res_map;
             EType *str_type = parse_type();
+            pos.end = previous().pos.end;
             bool isunnamed = false;
             token opening_token;
 
@@ -847,6 +848,7 @@ namespace eliz
 
         EType *parse_type()
         {
+            eliz::debug("[BEGIN] EType *parse_type()");
             node_pos pos = curtok.pos;
             if (curtok.name == "L_SBRA")
             {
@@ -869,6 +871,7 @@ namespace eliz
                 pos.end = elType->position.end;
                 auto res = new ArrayOf(elType, arrSize);
                 res->position = pos;
+                return res;
             }
             else if (curtok.name == "MUL")
             {
@@ -894,6 +897,7 @@ namespace eliz
                 pos.end = eat(")", "Expected a ')' to close the tuple type").pos.end;
                 auto res = new TupleTy(tys);
                 res->position = pos;
+                return res;
             }
             else if (curtok.type_ == IDENTIFIER)
             {
@@ -985,7 +989,7 @@ namespace eliz
 
         token eat(token_types Type)
         {
-            eliz::debug("INSIDE THE eat() function: token_types Type");
+            eliz::debug("INSIDE THE eat() function: token_types Type: "+std::to_string((int) Type));
             if (curtok.type_ == EOFILE)
             {
                 eliz::debug("INSIDE THE first `if` of eat() function: token_types Type");
@@ -1007,7 +1011,7 @@ namespace eliz
         }
         token eat(std::string Value, std::string Message)
         {
-            eliz::debug("INSIDE THE eat() function: std::string Value, std::string Message");
+            eliz::debug("INSIDE THE eat() function: std::string Value, std::string Message; Pos: "+curtok.pos.toString());
 
             if (curtok.value == Value && curtok.type_ != EOFILE)
                 return advance();

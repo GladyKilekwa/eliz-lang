@@ -13,6 +13,10 @@ namespace eliz
 
         node_pos(uint64_t Line, uint64_t Start, std::string File)
             : line(Line), start(Start), file(File) {}
+
+        std::string toString() {
+            return "(" + file + ", line: " + std::to_string(line) + ", start: " + std::to_string(start) + ", end: " + std::to_string(end) + ")";
+        }
     } node_pos;
 
     enum token_types

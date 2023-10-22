@@ -1,26 +1,35 @@
 import "ESL/IO";
+import "ESL/Fmt";
 
 struct Vector<T> {
-    _M_len@i64,
-    _M_cap@i64,
-    _M_fac@i64,
-    _M_ptr@*T
+    mLen @i64,
+    mCap @i64,
+    mPtr @*T
 }
 
-funct<_VecT>@Vector<_VecT> Vector::new() {
-    return @Vector<_VecT> {
-        _M_cap: 100,
-        _M_fac: 100,
-        _M_len: 0,
-        _M_ptr: malloc(100 * sizeof @_VecT)
+funct<T>@Vector<T> Vector::new() {
+    return @Vector<T> {
+        mLen: 0,
+        mCap: 100,
+        mPtr: malloc(100 * sizeof @T)
     };
-} 
-
-funct<_VecT>@i64 Vector::size(&this @Vector<_VecT>) {
-    return (*this)._M_len;
 }
+
+funct<T>@i64 Vector::size(&this @Vector<T>) {
+    return (*this).mLen;
+}
+
+funct<T>@void Vector::push(&this @Vector<T>, element @T) {
+    if (*this).mLen == (*this).mCap {
+        Println("Terminated due to Vector overflow");
+        exit(1);
+    }
+
+    Println("Element appended!");
+}
+
 
 funct main() {
-    var v = Vector::new<i32>();
-    Println("Vec size: {d}", Vector::size<i32>(v));
+    var v = Vector::new!<i32>();
+    Println("{d}", v.push(60));
 }
