@@ -1,4 +1,0 @@
-MAIN
-  |_ main (Scope)
-       |_ Variable(foo)
-       |_ <unnamed> (Scope)

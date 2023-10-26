@@ -107,12 +107,16 @@ namespace eliz
         llvm::BasicBlock *condBB = nullptr;
         llvm::BasicBlock *endBB = nullptr;
         std::vector<llvm::Type*> genericParams;
+        std::string namespaceID;
+        llvm::Type *ty = nullptr;
 
-        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type*> GenericParams = {}) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams)
+        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type*> GenericParams = {}, std::string NamespaceID = "", llvm::Type* Type = nullptr) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type)
         {
         }
 
-        CodegenConfig() = default;
+        CodegenConfig(llvm::Type *Type): ty(Type) {}
+
+        CodegenConfig() {};
         ~CodegenConfig()
         {
             if (condBB)
@@ -120,7 +124,39 @@ namespace eliz
             if (endBB)
                 delete endBB;
         }
+
+        bool inNamespace() {
+            return !this->namespaceID.empty();
+        }
+
+        std::string getNamespaceString() {
+            return this->namespaceID.empty() ? "" : this->namespaceID + "::";
+        }
     };
+
+    class stmt;
+    
+    class expr;
+    class binary_expr;
+    class unary_expr;
+    class identifier_expr;
+    class numeric_literal_expr;
+    class string_literal_expr;
+    class bool_literal_expr;
+    class assign_expr;
+    class call_expr;
+    class member_expr;
+    class null_expr;
+
+    class program;
+    class var_decl_stmt;
+    class func_proto_stmt;
+    class func_def_stmt;
+    class return_stmt;
+    class if_stmt;
+    class struct_decl_stmt;
+    class while_stmt;
+    //...
 
     /* AST nodes */
     class stmt
@@ -146,6 +182,7 @@ namespace eliz
             SUBSCRIPT_EXPR,
             SCOPE_RES_EXPR,
             SIZEOF_EXPR,
+            NULL_EXPR,
             // Statements
             VAR_DECL_STMT,
             FUNC_DEF_STMT,
@@ -160,7 +197,8 @@ namespace eliz
             IMPORT_STMT,
             BLOCK_STMT,
             CONTINUE_STMT,
-            BREAK_STMT
+            BREAK_STMT,
+            NAMESPACE_DECL
         } node_kind;
         node_kind tag;
         eliz::node_pos position;
@@ -209,6 +247,7 @@ namespace eliz
         binary_expr(expr *lhs, expr *rhs, token op)
             : lhs(lhs), rhs(rhs), op(op)
         {
+            position = node_pos(lhs->position.line, lhs->position.start, rhs->position.end, lhs->position.file);
             tag = BINARY_EXPR;
         }
         binary_expr()
@@ -667,6 +706,32 @@ namespace eliz
         struct_literal_expr()
         {
             tag = STRUCT_LITERAL_EXPR;
+        }
+
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class namespace_decl : public stmt {
+    public:
+        identifier_expr *name;
+        std::vector<stmt*> body;
+
+        namespace_decl(identifier_expr *Name, std::vector<stmt*> Body)
+        : name(Name), body(Body) {
+            tag = NAMESPACE_DECL;
+        }
+
+        namespace_decl() {
+            tag = NAMESPACE_DECL;
+        }
+
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class null_expr: public expr {
+    public:
+        null_expr() {
+            tag = NULL_EXPR;
         }
 
         llvm::Value *codegen(CodegenConfig);

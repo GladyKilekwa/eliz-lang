@@ -25,9 +25,20 @@ namespace eliz
     std::string tyToStr(llvm::Type *Ty)
     {
         eliz::debug("======= START: tyToStr() =======");
-        if(reverseTypeMap.count(Ty) != 0) {
-            return typeToStr(reverseTypeMap.at(Ty));
+
+        uint64_t ptrLevel = 0;
+
+        while (Ty->isPointerTy())
+        {
+            Ty = Ty->getNonOpaquePointerElementType();
+            ptrLevel++;
         }
+
+        if (reverseTypeMap.count(Ty) != 0)
+        {
+            return typeToStr(reverseTypeMap.at(Ty)) + (ptrLevel > 0 ? std::string(ptrLevel, '*') : "");
+        }
+
         std::string type_str;
 
         if (!Ty)
@@ -42,7 +53,7 @@ namespace eliz
 
         eliz::debug("======= END: tyToStr() =======");
 
-        return type_str;
+        return type_str + (ptrLevel > 0 ? std::string(ptrLevel, '*') : "");
     }
 
     llvm::Type *getTyFromName(std::string Name, node_pos ExceptionPos = node_pos({0, 0, std::string("<FILE>")}))
@@ -224,20 +235,23 @@ namespace eliz
         return res;
     }
 
-    EType *getETypeFromTy(llvm::Type *ty) {
-        auto it = std::find_if(typeMap.begin(), typeMap.end(), [&](auto v) {
-            return v.second == ty;
-        });
+    EType *getETypeFromTy(llvm::Type *ty)
+    {
+        auto it = std::find_if(typeMap.begin(), typeMap.end(), [&](auto v)
+                               { return v.second == ty; });
 
-        if (it == typeMap.end() && reverseTypeMap.count(ty) != 0) {
+        if (it == typeMap.end() && reverseTypeMap.count(ty) != 0)
+        {
             return reverseTypeMap.at(ty);
         }
 
         return new BaseType(it->first);
     }
 
-    std::string typeToStr_ETypeWithoutGeneric(EType *g) {
-        if (g->tag == EType::GENERIC_TYPE) {
+    std::string typeToStr_ETypeWithoutGeneric(EType *g)
+    {
+        if (g->tag == EType::GENERIC_TYPE)
+        {
             return bsc::getDerivedFromBase<EType, GenericTy>(g)->base->id;
         }
         return typeToStr(g);
@@ -250,12 +264,15 @@ namespace eliz
         std::vector<llvm::Type *> gtypes;
         gtypes = bsc::transformTo<EType *, llvm::Type *>(generics, getTyFromEType);
         llvm::Value *memberObj = nullptr;
-        if (caller->tag == stmt::MEMBER_EXPR) {
+        if (caller->tag == stmt::MEMBER_EXPR)
+        {
             memberObj = bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(CodegenConfig());
-            if(generics.empty()){
+            if (generics.empty())
+            {
                 EType *tmp = getETypeFromTy(memberObj->getType());
-                if (tmp->tag == EType::GENERIC_TYPE) {
-                    auto v = bsc::transformTo<EType*, llvm::Type*>(bsc::getDerivedFromBase<EType, GenericTy>(tmp)->parameters, getTyFromEType);
+                if (tmp->tag == EType::GENERIC_TYPE)
+                {
+                    auto v = bsc::transformTo<EType *, llvm::Type *>(bsc::getDerivedFromBase<EType, GenericTy>(tmp)->parameters, getTyFromEType);
                     gtypes.insert(gtypes.end(), v.begin(), v.end());
                 }
             }
@@ -350,7 +367,8 @@ namespace eliz
             stmt::IMPORT_STMT,
             stmt::VAR_DECL_STMT,
             stmt::STRUCT_DECL_STMT,
-            stmt::PROGRAM};
+            stmt::PROGRAM,
+            stmt::NAMESPACE_DECL};
 
         for (stmt *s : body)
         {
@@ -368,6 +386,20 @@ namespace eliz
     }
     llvm::Value *func_proto_stmt::codegen(CodegenConfig cfg)
     {
+        std::string function_name = stmtToStr(symbol) + (this->generic_params.empty() ? "" : "<" + (bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ")) + ">");
+        if (cfg.genericParams.empty() && !this->generic_params.empty())
+        {
+            virtualFuncs[stmtToStr(symbol)] = this;
+            return nullptr;
+        }
+
+        if (!this->generic_params.empty())
+        {
+            for (uint64_t i = 0; i < cfg.genericParams.size(); i++)
+            {
+                typeMap[this->generic_params.at(i)] = cfg.genericParams.at(i);
+            }
+        }
         std::vector<llvm::Type *> param_tys;
         llvm::Type *ty = nullptr;
         for (bsc::triplet<std::string, EType *, bool> p : parameters)
@@ -392,9 +424,8 @@ namespace eliz
             return nullptr;
         }
         unsigned Idx = 0;
-        llvm::Function::arg_iterator AI, AE;
         llvm::Function *func = ELLVM->createFnProto(
-            stmtToStr(symbol),
+            function_name,
             llvm::FunctionType::get(getTyFromEType(ret_type), param_tys, variadic));
 
         if (symbol->tag == stmt::node_kind::SCOPE_RES_EXPR)
@@ -611,13 +642,14 @@ namespace eliz
             call_cfg.load = true;
             if (!func->isVarArg())
             {
+                call_cfg.ty = (func->arg_begin() + i)->getType();
                 if ((func->arg_begin() + i)->hasAttribute(llvm::Attribute::AttrKind::ByRef))
                 {
                     eliz::debug("HAS ATTR: Dereferenceable");
                     call_cfg.load = false;
                 }
             }
-            llvm::Value *tValue = arg->codegen(CodegenConfig(call_cfg));
+            llvm::Value *tValue = arg->codegen(call_cfg);
             if (tValue != nullptr)
             {
                 eliz::debug("[SECTION 1.1] tValue != nullptr: call");
@@ -1134,6 +1166,13 @@ namespace eliz
         {
             llvm::Value *v = rhs->codegen(CodegenConfig(false));
             DEBUG << "[debug] " << tyToStr(v->getType()) << "\n";
+
+            if (!v->getType()->isPointerTy())
+            {
+                ELLVM->errLog("The value is not a pointer, therefore cannot be dereferenced", rhs->position);
+                exit(EXIT_FAILURE);
+            }
+
             llvm::LoadInst *res = ELLVM->builder->CreateLoad(v->getType()->getNonOpaquePointerElementType(), v, "deref");
             DEBUG << "[debug] " << tyToStr(res->getType()) << "\n";
             return res;
@@ -1166,7 +1205,7 @@ namespace eliz
 
         if (structsFields.find(obj->getType()->getNonOpaquePointerElementType()) == structsFields.end())
         {
-            ELLVM->errLog("The '" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "' type has no members because it is neither a structure nor a class", position);
+            ELLVM->errLog("The '" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "' type has no members because it is neither a structure nor a class", this->object->position);
             exit(EXIT_FAILURE);
         }
 
@@ -1314,12 +1353,20 @@ namespace eliz
         {
             if (bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getNumElements() < fields.size())
             {
-                ELLVM->errLog("More fields than expected in struct literal", this->position);
+                ELLVM->errLog("More fields than expected in the structure literal", this->position);
+                exit(EXIT_FAILURE);
             }
         }
         llvm::AllocaInst *var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
         uint64_t counter = 0;
         eliz::debug("[START] llvm::Value *struct_literal_expr::codegen() -> count: " + std::to_string(fields.size()));
+
+        if (!var->getType()->getNonOpaquePointerElementType()->isStructTy())
+        {
+            ELLVM->errLog("Unexpected type for a structure literal", this->struct_type->position);
+            exit(EXIT_FAILURE);
+        }
+
         for (auto const &p : this->fields)
         {
             uint64_t fieldIdx = counter;
@@ -1363,5 +1410,26 @@ namespace eliz
             return var;
 
         return ELLVM->builder->CreateLoad(ty, var, "structlit.load");
+    }
+
+    llvm::Value *namespace_decl::codegen(CodegenConfig cfg)
+    {
+        CodegenConfig config;
+        config.namespaceID = this->name->symbol;
+
+        for (auto s : this->body)
+        {
+            s->codegen(config);
+        }
+
+        return nullptr;
+    }
+
+    llvm::Value *null_expr::codegen(CodegenConfig cfg) {
+        if (!cfg.ty) {
+            return ELLVM->builder->getInt32((uint32_t) 0);
+        }
+
+        return llvm::Constant::getNullValue(cfg.ty);
     }
 }

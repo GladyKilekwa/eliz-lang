@@ -96,7 +96,8 @@ namespace eliz
     {
     }
 
-    bool Exception::isWarning() {
+    bool Exception::isWarning()
+    {
         return this->is_warning;
     }
 
@@ -131,28 +132,30 @@ namespace eliz
         }
 
         ss << std::endl;
-        if(log) std::cout << std::endl;
+        if (log)
+            std::cout << std::endl;
 
+        #define ELIZ_EXCEPTION_GET_LINE_NUM(i) (uint64_t) this->line > 1 ? i + (this->line - 1) : i + 1
         for (uint64_t i = 0; i < lines.size(); i++)
         {
-            uint64_t line_num = this->line > 1 ? i + (this->line - 1) : i + 1;
-            std::string line_text = std::to_string(line_num) + " | ";
+            uint64_t line_num = ELIZ_EXCEPTION_GET_LINE_NUM(i);
+            std::string line_text = std::to_string(line_num) + std::string((std::to_string(ELIZ_EXCEPTION_GET_LINE_NUM(lines.size()-1)).size() - std::to_string(line_num).size()) + 1, ' ') + "| ";
 
             ss << line_text << lines[i] << "\n";
-            if(log) _PRINTCOLORED((line_text+lines[i]+"\n").c_str(), color);
+            if (log)
+                _PRINTCOLORED((line_text + lines[i] + "\n").c_str(), color);
 
             if (line_num == this->line)
             {
                 error_ptr << std::setw(line_text.size() + this->start) << "" << std::string((this->start >= this->end ? 1 : this->end - this->start), '^') << "\n";
                 ss << error_ptr.str();
-                if(log) _PRINTCOLORED(error_ptr.str().c_str(), _GRAY);
+                if (log)
+                    _PRINTCOLORED(error_ptr.str().c_str(), _GRAY);
             }
         }
 
         f.close();
 
-        ss << std::endl;
-        if(log) std::cout << std::endl;
         return ss.str();
     }
 
@@ -160,30 +163,19 @@ namespace eliz
     {
         std::stringstream logs;
 
-        auto color = (
-            is_warning ? _YELLOW : _RED
-        );
+        auto color = (is_warning ? _YELLOW : _RED);
 
-        if (filename.has_value())
-        {
-            logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "] " << (!line ? "" : "(Line: " + std::to_string(this->line) + " | Column: " + std::to_string(this->start) + ")") << "\n"
-                 << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »\n"
-                //  << (!line ? "" : getLine())
-                //  << "In \"" << filename.value() << "\""
-                 << std::endl;
-        }
-        else
-        {
-            logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "]\n";
-            logs << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »\n"
-            << std::endl;
-        }
+        logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "] " << (!line ? "" : "(Line: " + std::to_string(this->line) + " | Column: " + std::to_string(this->start) + ")") << "\n"
+             << ExceptionTypeToString.at(this->type) << ": « " << this->msg << " »"
+             << std::endl;
 
         _PRINTCOLORED(logs.str().c_str(), color);
 
-        if (filename.has_value()) {
-            if (line > 0) getLine(true);
-            _PRINTCOLORED(std::string("|> "+FS::path(filename.value()).string()+"\n").c_str(), _CYAN);
+        if (filename.has_value())
+        {
+            if (line > 0)
+                getLine(true);
+            _PRINTCOLORED(std::string("\n|> " + FS::path(filename.value()).string() + "\n").c_str(), _CYAN);
         }
     }
 }

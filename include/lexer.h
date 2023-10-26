@@ -61,6 +61,7 @@ namespace eliz
             {"CONTINUE", "continue", KEYWORD},
             {"BREAK", "break", KEYWORD},
             {"SIZEOF", "sizeof", KEYWORD},
+            {"NAMESPACE", "namespace", KEYWORD},
             /* Arithmetic tokens */
             {"OR", "||", OPERATOR},
             {"AND", "&&", OPERATOR},
@@ -91,6 +92,7 @@ namespace eliz
             {"BW_XOR", "^", OPERATOR}, // Bitwise XOR
             {"BW_OR", "|", OPERATOR}, // Bitwise OR
             {"BW_AND", "&", OPERATOR}, // Bitwise AND
+            {"NULLISH", "??", OPERATOR},
             /* Symbols */
             {"TYPE_SPEC", "@", SYMBOL},
             {"HASH", "#", SYMBOL},

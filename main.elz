@@ -1,35 +1,21 @@
 import "ESL/IO";
-import "ESL/Fmt";
+
+struct Allocator {
+    freed @i32
+}
 
 struct Vector<T> {
-    mLen @i64,
-    mCap @i64,
-    mPtr @*T
+    size@i64,
+    ptr@*T
 }
 
-funct<T>@Vector<T> Vector::new() {
-    return @Vector<T> {
-        mLen: 0,
-        mCap: 100,
-        mPtr: malloc(100 * sizeof @T)
-    };
+funct<T>@*T Allocator::allocate(&self@Allocator, n @i64) {
+    return malloc(n * sizeof @T);
 }
 
-funct<T>@i64 Vector::size(&this @Vector<T>) {
-    return (*this).mLen;
-}
-
-funct<T>@void Vector::push(&this @Vector<T>, element @T) {
-    if (*this).mLen == (*this).mCap {
-        Println("Terminated due to Vector overflow");
-        exit(1);
-    }
-
-    Println("Element appended!");
-}
 
 
 funct main() {
-    var v = Vector::new!<i32>();
-    Println("{d}", v.push(60));
+    var a = @Allocator();
+    var p = a.allocate!<Vector<Vector<Allocator>>>(90);
 }

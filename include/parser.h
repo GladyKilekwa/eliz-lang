@@ -94,13 +94,25 @@ namespace eliz
             else if (curtok.name == "IMPORT")
                 res = parse_import_stmt();
 
+            else if (curtok.name == "NAMESPACE")
+                res = parse_namespace();
+
             else if (curtok.value == "{")
                 res = parse_block_stmt();
 
             else
                 res = parse_expr();
 
-            if (res->tag != stmt::FUNC_DEF_STMT && res->tag != stmt::IF_STMT && res->tag != stmt::STRUCT_DECL_STMT && res->tag != stmt::WHILE_STMT && res->tag != stmt::BLOCK_STMT)
+            std::vector<stmt::node_kind> doesNotExpectSemi {
+                stmt::FUNC_DEF_STMT,
+                stmt::IF_STMT,
+                stmt::BLOCK_STMT,
+                stmt::NAMESPACE_DECL,
+                stmt::WHILE_STMT,
+                stmt::STRUCT_DECL_STMT
+            };
+
+            if (std::find(doesNotExpectSemi.begin(), doesNotExpectSemi.end(), res->tag) == doesNotExpectSemi.end())
             {
                 if (curtok.value == TOKENS[eliz::END_OF_EXPR].second /* The semi-colon (;) */ && curtok.type_ != EOFILE)
                     advance();
@@ -119,6 +131,22 @@ namespace eliz
 
             eliz::debug("END OF parse_stmt()");
             clear_flags();
+            return res;
+        }
+
+        stmt *parse_namespace()
+        {
+            node_pos pos = eat(KEYWORD).pos;
+            token id = eat(IDENTIFIER);
+            identifier_expr *name = new identifier_expr(id.value);
+            name->position = id.pos;
+            pos.end = id.pos.end;
+
+            std::vector<stmt *> body = parse_block();
+
+            namespace_decl *res = new namespace_decl(name, body);
+            res->position = pos;
+
             return res;
         }
 
@@ -178,11 +206,13 @@ namespace eliz
             struct_decl_stmt *res = new struct_decl_stmt;
             auto id = eat(IDENTIFIER);
             res->name = id.value;
-            if(res->name.size() < 2) {
+            if (res->name.size() < 2)
+            {
                 Exception(eliz::ExceptionType::SYNTAX_EXCEPTION, true, "Structure identifier too short", id.pos.file, id.pos.line, id.pos.start, id.pos.end).log();
             }
             std::pair<std::string, EType *> currTy;
-            if (curtok.value == "<") {
+            if (curtok.value == "<")
+            {
                 eat(OPERATOR);
                 res->generic_params.push_back(eat(IDENTIFIER).value);
                 eat(">", "Expected a '>' after generic parameters");
@@ -252,7 +282,8 @@ namespace eliz
             bool variadic = VariadicFnFlag;
             clear_flags();
 
-            if (curtok.value == "<") {
+            if (curtok.value == "<")
+            {
                 eat(OPERATOR);
                 generic_params.push_back(eat(IDENTIFIER).value);
                 eat(">", "Expected a '>' after generic parameters");
@@ -448,12 +479,11 @@ namespace eliz
         {
             expr *left = parse_additive_expr();
 
-            while (curtok.name == "BW_LSHIFT" || (/*Right Shift*/curtok.value == ">" && next().value == ">"))
+            while (curtok.name == "BW_LSHIFT" || (/*Right Shift*/ curtok.value == ">" && next().value == ">"))
             {
                 token op = advance();
                 expr *right = parse_additive_expr();
                 left = new binary_expr(left, right, op);
-                left->position = curtok.pos;
             }
 
             return left;
@@ -469,7 +499,6 @@ namespace eliz
                 expr *right = parse_multiplicative_expr();
                 left = new binary_expr(
                     left, right, op);
-                left->position = curtok.pos;
             }
 
             return left;
@@ -484,7 +513,7 @@ namespace eliz
                 token op = advance();
                 expr *right = parse_power_expr();
                 // Division by zero checking at parsing
-                if (op.value == "/" && right->tag == stmt::NUMERIC_LITERAL_EXPR)
+                if (op.name == "DIV" && right->tag == stmt::NUMERIC_LITERAL_EXPR)
                 {
                     if (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
                     {
@@ -492,7 +521,6 @@ namespace eliz
                     }
                 }
                 left = new binary_expr(left, right, op);
-                left->position = curtok.pos;
             }
 
             return left;
@@ -508,7 +536,6 @@ namespace eliz
                 expr *right = parse_sizeof_expr();
                 left = new binary_expr(
                     left, right, op);
-                left->position = curtok.pos;
             }
 
             return left;
@@ -572,9 +599,10 @@ namespace eliz
         {
             eliz::debug("expr *parse_call_member_expr()");
             expr *member = parse_member_expr();
-            std::vector<EType*> generics;
+            std::vector<EType *> generics;
 
-            if (curtok.value == "!" && next().value == "<") {
+            if (curtok.value == "!" && next().value == "<")
+            {
                 eat(SYMBOL);
                 eat(OPERATOR);
                 generics.push_back(parse_type());
@@ -589,7 +617,7 @@ namespace eliz
             return member;
         }
 
-        expr *parse_call_expr(expr *caller, std::vector<EType*> generics = {})
+        expr *parse_call_expr(expr *caller, std::vector<EType *> generics = {})
         {
             eliz::debug("expr *parse_call_expr(expr *caller)");
             expr *call_exp = new call_expr(
@@ -640,7 +668,8 @@ namespace eliz
             return (curtok_ptr - 1 != this->tok_list.end() ? *(curtok_ptr - 1) : curtok);
         }
 
-        token next() {
+        token next()
+        {
             return (curtok_ptr + 1 != this->tok_list.end() ? *(curtok_ptr + 1) : curtok);
         }
 
@@ -757,6 +786,10 @@ namespace eliz
 
                 return parse_struct_literal();
             }
+            else if (tk == KEYWORD && curtok.name == "NULL") {
+                eat(KEYWORD);
+                return new null_expr();
+            }
             else
             {
                 throw_syntax_err("Unexpected token '" + curtok.value + "'");
@@ -867,7 +900,7 @@ namespace eliz
                 elType = parse_type();
                 if (!elType)
                     throw_syntax_err("Expected a type for the array");
-                
+
                 pos.end = elType->position.end;
                 auto res = new ArrayOf(elType, arrSize);
                 res->position = pos;
@@ -909,13 +942,15 @@ namespace eliz
 
                 // Generic Type parsing
                 // e.g: vector<i32>
-                std::vector<EType*> generic_params;
+                std::vector<EType *> generic_params;
 
                 eat(OPERATOR);
 
-                do {
+                do
+                {
                     generic_params.push_back(parse_type());
-                    if (curtok.value != ">") eat(",", "Expected a ',' or '>' after the generic parameter");
+                    if (curtok.value != ">")
+                        eat(",", "Expected a ',' or '>' after the generic parameter");
                 } while (curtok.value != ">");
 
                 pos.end = eat(OPERATOR).pos.end;
@@ -976,6 +1011,10 @@ namespace eliz
             return res;
         }
 
+        node_pos getPositionBetween(expr *l, expr *r) {
+            return node_pos(l->position.line, l->position.start, r->position.end, l->position.file);
+        }
+
         void throw_syntax_err(std::string m)
         {
             eliz::Exception(SYNTAX_EXCEPTION, 0, m, curtok.pos.file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
@@ -989,7 +1028,7 @@ namespace eliz
 
         token eat(token_types Type)
         {
-            eliz::debug("INSIDE THE eat() function: token_types Type: "+std::to_string((int) Type));
+            eliz::debug("INSIDE THE eat() function: token_types Type: " + std::to_string((int)Type));
             if (curtok.type_ == EOFILE)
             {
                 eliz::debug("INSIDE THE first `if` of eat() function: token_types Type");
@@ -1011,7 +1050,7 @@ namespace eliz
         }
         token eat(std::string Value, std::string Message)
         {
-            eliz::debug("INSIDE THE eat() function: std::string Value, std::string Message; Pos: "+curtok.pos.toString());
+            eliz::debug("INSIDE THE eat() function: std::string Value, std::string Message; Pos: " + curtok.pos.toString());
 
             if (curtok.value == Value && curtok.type_ != EOFILE)
                 return advance();
