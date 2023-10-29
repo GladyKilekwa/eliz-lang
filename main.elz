@@ -1,21 +1,57 @@
 import "ESL/IO";
 
-struct Allocator {
-    freed @i32
+funct@i32 strcmp(_@*i8, _@*i8);
+
+struct Error {
+    message @*i8,
+    code @i32
 }
 
-struct Vector<T> {
-    size@i64,
-    ptr@*T
+funct@Error Error::default() {
+    return @Error {
+        message: "<no-msg>",
+        code: 0
+    };
 }
 
-funct<T>@*T Allocator::allocate(&self@Allocator, n @i64) {
-    return malloc(n * sizeof @T);
+funct@Error Error::new(message @*i8, code @i32) {
+    return @Error {
+        message: message,
+        code: code
+    };
 }
 
+funct@bool Error::__eq__(a @Error, b @Error) {
+    return strcmp(a.message, b.message) == 0 && (a.code == b.code);
+}
 
+funct@bool Error::__ne__(a @Error, b @Error) {
+    return strcmp(a.message, b.message) != 0 && (a.code != b.code);
+}
+
+funct@bool Error::ok(self @Error) {
+    return self == Error::default();
+}
+
+struct Result<T, E> {
+    Some @T,
+    Err @E
+}
+
+funct@Result<i32, Error> f(x @i32) {
+    if x > 5 return @Result<i32, Error> (x, Error::default());
+    return @Result<i32, Error> (null, Error::new("Number less than 5", 1));
+}
+
+funct@void Panic(E @Error) {
+    Println("[Panic] Error: {s}", E.message);
+    exit(E.code);
+}
 
 funct main() {
-    var a = @Allocator();
-    var p = a.allocate!<Vector<Vector<Allocator>>>(90);
+    var@Result<i32, Error> x = f(1);
+
+    if !x.Err.ok() Panic(x.Err);
+
+    Println("Here is the result: {d}", x.Some);
 }

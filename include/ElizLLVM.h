@@ -151,14 +151,14 @@ namespace eliz
             }
             catch (FS::filesystem_error &e)
             {
-                errLog(e.what(), node_pos({0, 0, "<FILE>"}));
+                errLog(e.what(), node_pos());
             }
 
             llvm::raw_fd_ostream dest(Filename, EC, llvm::sys::fs::OF_None);
 
             if (EC)
             {
-                errLog("Could not open file: " + EC.message(), node_pos({0, 0, std::string("<FILE>")}));
+                errLog("Could not open file: " + EC.message(), node_pos({0, 0, this->fileName}));
                 return (EXIT_FAILURE);
             }
 
@@ -166,7 +166,7 @@ namespace eliz
 
             if (targetMachine->addPassesToEmitFile(pass, dest, nullptr, FileType))
             {
-                errLog("The target machine can't emit a file of this type", node_pos({0, 0, std::string("<FILE>")}));
+                errLog("The target machine can't emit a file of this type", node_pos({0, 0, this->fileName}));
                 return (EXIT_FAILURE);
             }
 
@@ -189,7 +189,7 @@ namespace eliz
                     {
                         if (!FS::is_regular_file(l))
                         {
-                            errLog("Not found library '" + l + "'", node_pos({0, 0, "<FILE>"}));
+                            errLog("Not found library '" + l + "'", node_pos({0, 0, this->fileName}));
                             return;
                         }
                         linkStr += " " + l;
@@ -331,7 +331,7 @@ namespace eliz
 
         void notImplErr(std::string feature)
         {
-            warnLog(feature + " has not been implemented yet", node_pos({0, 0, "<FILE>"}));
+            warnLog(feature + " has not been implemented yet", node_pos({0, 0, this->fileName}));
         }
 
     private:
@@ -477,7 +477,7 @@ namespace eliz
         {
             if (is_const)
             {
-                ELLVM->errLog("Cannot change the value of an immutable variable", node_pos({0, 0, "<FILE>"}));
+                ELLVM->errLog("Cannot change the value of an immutable variable", this->getPos());
                 return;
             }
             ELLVM->builder->CreateStore(newValue, this->pointer);

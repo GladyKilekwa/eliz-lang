@@ -103,14 +103,13 @@ namespace eliz
             else
                 res = parse_expr();
 
-            std::vector<stmt::node_kind> doesNotExpectSemi {
+            std::vector<stmt::node_kind> doesNotExpectSemi{
                 stmt::FUNC_DEF_STMT,
                 stmt::IF_STMT,
                 stmt::BLOCK_STMT,
                 stmt::NAMESPACE_DECL,
                 stmt::WHILE_STMT,
-                stmt::STRUCT_DECL_STMT
-            };
+                stmt::STRUCT_DECL_STMT};
 
             if (std::find(doesNotExpectSemi.begin(), doesNotExpectSemi.end(), res->tag) == doesNotExpectSemi.end())
             {
@@ -214,10 +213,15 @@ namespace eliz
             if (curtok.value == "<")
             {
                 eat(OPERATOR);
-                res->generic_params.push_back(eat(IDENTIFIER).value);
+                do
+                {
+                    res->generic_params.push_back(eat(IDENTIFIER).value);
+                    if (curtok.value != ">")
+                        eat(",", "Expected a ',' or '>' after the generic type identifier");
+                } while (curtok.value != ">");
                 eat(">", "Expected a '>' after generic parameters");
             }
-            pos.end = curtok.pos.end;
+            pos.end = previous().pos.end;
             res->position = pos;
             eat("{", "Expected '{' before structure declaration");
             while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
@@ -786,7 +790,8 @@ namespace eliz
 
                 return parse_struct_literal();
             }
-            else if (tk == KEYWORD && curtok.name == "NULL") {
+            else if (tk == KEYWORD && curtok.name == "NULL")
+            {
                 eat(KEYWORD);
                 return new null_expr();
             }
@@ -888,12 +893,16 @@ namespace eliz
                 eat(SYMBOL);
                 uint32_t arrSize = 0;
                 EType *elType = nullptr;
-                if (curtok.type_ == CONSTANT)
+                if (curtok.value != "]")
                 {
-                    if (std::stoi(curtok.value) == 0)
+                    auto tmp = eat(CONSTANT);
+                    if (std::count(tmp.value.begin(), tmp.value.end(), '.') >= 1)
+                        throw_warn("Use of a floating point value while expecting a constant");
+
+                    if (std::stoi(tmp.value) == 0)
                         throw_syntax_err("Array types must be sized or unsized, not 0-sized");
 
-                    arrSize = std::stoi(eat(CONSTANT).value);
+                    arrSize = std::stoi(tmp.value);
                 }
                 eat("]", "Expected a ']' or a size for the array type");
 
@@ -1011,7 +1020,8 @@ namespace eliz
             return res;
         }
 
-        node_pos getPositionBetween(expr *l, expr *r) {
+        node_pos getPositionBetween(expr *l, expr *r)
+        {
             return node_pos(l->position.line, l->position.start, r->position.end, l->position.file);
         }
 
@@ -1043,7 +1053,7 @@ namespace eliz
             }
             else
             {
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Unexpected token '" + curtok.value + "' (" + eliz::TOKEN_TYPE_TO_STRING[curtok.type_] + ") while expecting a '" + eliz::TOKEN_TYPE_TO_STRING[Type]) + "'", file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string("Unexpected token '" + (curtok.type_ == STRING ? "\"" + curtok.value + "\"" : curtok.value) + "' (" + eliz::TOKEN_TYPE_TO_STRING[curtok.type_] + ") while expecting a '" + eliz::TOKEN_TYPE_TO_STRING[Type]) + "'", file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
                 exit(EXIT_FAILURE);
             }
             eliz::debug("END OF THE eat() function: token_types Type");

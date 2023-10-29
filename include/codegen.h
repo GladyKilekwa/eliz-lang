@@ -26,17 +26,24 @@ namespace eliz
     {
         eliz::debug("======= START: tyToStr() =======");
 
-        uint64_t ptrLevel = 0;
+        std::string begin;
 
-        while (Ty->isPointerTy())
+        while (Ty->isPointerTy() || Ty->isArrayTy())
         {
-            Ty = Ty->getNonOpaquePointerElementType();
-            ptrLevel++;
+            if (Ty->isPointerTy()) {
+                Ty = Ty->getNonOpaquePointerElementType();
+                begin += "*";
+            }
+            else if (Ty->isArrayTy()) {
+                auto arr = bsc::getDerivedFromBase<llvm::Type, llvm::ArrayType>(Ty);
+                Ty = arr->getArrayElementType();
+                begin += "[" + std::to_string(arr->getArrayNumElements()) + "]";
+            }
         }
 
         if (reverseTypeMap.count(Ty) != 0)
         {
-            return typeToStr(reverseTypeMap.at(Ty)) + (ptrLevel > 0 ? std::string(ptrLevel, '*') : "");
+            return begin + typeToStr(reverseTypeMap.at(Ty));
         }
 
         std::string type_str;
@@ -53,10 +60,10 @@ namespace eliz
 
         eliz::debug("======= END: tyToStr() =======");
 
-        return type_str + (ptrLevel > 0 ? std::string(ptrLevel, '*') : "");
+        return begin + type_str;
     }
 
-    llvm::Type *getTyFromName(std::string Name, node_pos ExceptionPos = node_pos({0, 0, std::string("<FILE>")}))
+    llvm::Type *getTyFromName(std::string Name, node_pos ExceptionPos = node_pos())
     {
         if (Name.empty() || Name == "")
             return ELLVM->builder->getVoidTy();
@@ -109,12 +116,20 @@ namespace eliz
             }
             struct_decl_stmt *str = virtualTypes[t->base->id];
 
-            // if (typeMap.count(str->generic_params[0]) > 0) {
-            //     ELLVM->errLog("Existing type used as a generic parameter", str->position);
-            //     exit(EXIT_FAILURE);
-            // }
+            if (t->parameters.size() < str->generic_params.size()) {
+                ELLVM->errLog("Expected "+std::to_string(str->generic_params.size())+" type parameters for generic type, but only "+std::to_string(t->parameters.size())+" "+(t->parameters.size() > 1 ? "were" : "was")+" given", t->position);
+                exit(EXIT_FAILURE);
+            } else if (t->parameters.size() > str->generic_params.size()) {
+                ELLVM->warnLog("Expected "+std::to_string(str->generic_params.size())+" type parameters for generic type, but "+std::to_string(t->parameters.size())+" were given (ignoring the rest)", t->position);
+            }
 
-            typeMap[str->generic_params[0]] = getTyFromEType(t->parameters[0]);
+            for (uint64_t i = 0; i < str->generic_params.size(); i++) {
+                if (typeMap.count(str->generic_params[i]) > 0) {
+                    ELLVM->errLog("Cannot use existing type '"+str->generic_params[i]+"' as a generic parameter", str->position);
+                    exit(EXIT_FAILURE);
+                }
+                typeMap[str->generic_params[i]] = getTyFromEType(t->parameters[i]);
+            }
 
             std::vector<llvm::Type *> tys;
             int idx = 0;
@@ -125,10 +140,15 @@ namespace eliz
                 fields[p.first] = idx;
                 idx++;
             }
-            auto final_ty = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + t->base->id + "<" + tyToStr(getTyFromEType(t->parameters[0])) + ">");
+            auto final_ty = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type*, std::string>(bsc::transformTo<EType*, llvm::Type*>(t->parameters, getTyFromEType), tyToStr), ", ") + ">");
             structsFields[final_ty] = fields;
             typeMap[t->base->id] = final_ty;
             reverseTypeMap[final_ty] = t;
+
+            for (uint64_t i = 0; i < str->generic_params.size(); i++) {
+                typeMap.erase(str->generic_params[i]);
+            }
+
             return final_ty;
         }
         case EType::ETypeTag::UNKNOWN_TYPE:
@@ -138,7 +158,7 @@ namespace eliz
         }
     }
 
-    llvm::Value *castTo(llvm::Value *v, llvm::Type *ty)
+    llvm::Value *castTo(llvm::Value *v, llvm::Type *ty, node_pos pos = node_pos())
     {
         llvm::Type *vTy = v->getType();
         llvm::Value *res = nullptr;
@@ -226,7 +246,7 @@ namespace eliz
 
         if (!res)
         {
-            ELLVM->errLog("No viable conversion from '" + tyToStr(vTy) + "' to '" + tyToStr(ty) + "'", node_pos({0, 0, "<FILE>"}));
+            ELLVM->errLog("No viable conversion from '" + tyToStr(vTy) + "' to '" + tyToStr(ty) + "'", pos);
             exit(1);
         }
 
@@ -410,7 +430,7 @@ namespace eliz
             {
                 ty = (getTyFromName(stmtToStr(bsc::getDerivedFromBase<expr, scope_resolution>(symbol)->lhs), bsc::getDerivedFromBase<expr, scope_resolution>(symbol)->lhs->position));
                 if (p.second != nullptr)
-                    ELLVM->warnLog("The 'self' special identifier has always the type of the method type", node_pos({0, 0, "<FILE>"}));
+                    ELLVM->warnLog("The 'self' special identifier has always the type of the method type", p.second->position);
             }
 
             if (p.third)
@@ -464,7 +484,7 @@ namespace eliz
             {
                 ty = (getTyFromName(stmtToStr(bsc::getDerivedFromBase<expr, scope_resolution>(proto->symbol)->lhs)));
                 if (p.second != nullptr)
-                    ELLVM->warnLog("The 'self' special identifier has always the type of the method type", node_pos({0, 0, "<FILE>"}));
+                    ELLVM->warnLog("The 'self' special identifier has always the type of the method type", p.second->position);
             }
 
             if (p.third)
@@ -658,7 +678,7 @@ namespace eliz
                     if (tValue->getType() != (func->arg_begin() + i)->getType())
                     {
                         ELLVM->warnLog("The argument n°" + std::to_string(i + 1) + " type (" + tyToStr(tValue->getType()) + ") does not match the expected type of '" + tyToStr((func->arg_begin() + i)->getType()) + "'", arg->position);
-                        tValue = castTo(tValue, (func->arg_begin() + i)->getType());
+                        tValue = castTo(tValue, (func->arg_begin() + i)->getType(), arg->position);
                         if (!tValue)
                             exit(EXIT_FAILURE);
                     }
@@ -985,6 +1005,11 @@ namespace eliz
 
         eliz::debug("[VAR_DECL] SECTION 1: " + tyToStr(varTy));
 
+        if (varTy->isVoidTy()) {
+            ELLVM->errLog("Invalid type ("+tyToStr(varTy)+") for a variable", this->position);
+            exit(EXIT_FAILURE);
+        }
+
         if (is_global)
         {
             eliz::debug("START: Global Variable");
@@ -1044,7 +1069,7 @@ namespace eliz
             if (varTy != v->getType())
             {
                 ELLVM->warnLog("Value type (" + tyToStr(v->getType()) + ") does not match with the variable type (" + tyToStr(varTy) + ")", position);
-                v = castTo(v, varTy);
+                v = castTo(v, varTy, value->position);
             }
         }
 
@@ -1142,6 +1167,12 @@ namespace eliz
             virtualTypes[this->name] = this;
             return nullptr;
         }
+
+        if (typeMap.count(this->name) > 0) {
+            ELLVM->errLog("The name '"+this->name+"' is already in use as a structure", this->position);
+            exit(EXIT_FAILURE);
+        }
+
         std::vector<llvm::Type *> tys;
         int idx = 0;
         std::map<std::string, uint64_t> fields;
