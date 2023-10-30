@@ -521,7 +521,8 @@ namespace eliz
                 {
                     if (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
                     {
-                        throw_syntax_err("Attempt to divide by zero");
+                        Exception(ExceptionType::SYNTAX_EXCEPTION, false, "Attempt to divide by zero", right->position.file, right->position.line, left->position.start, right->position.end).log();
+                        exit(EXIT_FAILURE);
                     }
                 }
                 left = new binary_expr(left, right, op);
@@ -1027,7 +1028,7 @@ namespace eliz
 
         void throw_syntax_err(std::string m)
         {
-            eliz::Exception(SYNTAX_EXCEPTION, 0, m, curtok.pos.file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
+            eliz::Exception(SYNTAX_EXCEPTION, false, m, curtok.pos.file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
             exit(EXIT_FAILURE);
         }
 

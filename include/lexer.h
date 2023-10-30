@@ -1,14 +1,15 @@
 #pragma once
 namespace eliz
 {
+    const std::string DEFAULT_FILE_NAME = "<file>";
     typedef struct node_pos
     {
         uint64_t line = 0;
         uint64_t start = 0;
         uint64_t end = 1;
-        std::string file = "<file>";
+        std::string file = DEFAULT_FILE_NAME;
 
-        node_pos(uint64_t Line = 0, uint64_t Start = 0, uint64_t End = 0, std::string File = "<file>")
+        node_pos(uint64_t Line = 0, uint64_t Start = 0, uint64_t End = 0, std::string File = DEFAULT_FILE_NAME)
             : line(Line), start(Start), end(End), file(File) {}
 
         node_pos(uint64_t Line, uint64_t Start, std::string File)
@@ -459,7 +460,7 @@ namespace eliz
                     else
                     {
                         // Unexpected character found
-                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '" + ctos(dit) + "'", file_name, line, col).log();
+                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '" + ctos(dit) + "'", file_name, line, col-1).log();
                         exit(1);
                     }
                 }

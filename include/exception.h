@@ -79,9 +79,10 @@ namespace eliz
         std::uint64_t end = 1;
         bool is_warning{false};
         std::optional<std::string> filename;
+        std::optional<std::string> help_text;
 
     public:
-        Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0, std::uint64_t End = 1);
+        Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0, std::uint64_t End = 1, std::optional<std::string> HelpMsg = std::nullopt);
         Exception() = default;
         // Print the exception to the standard output
         void log();
@@ -91,8 +92,8 @@ namespace eliz
         std::string getLine(bool log = false);
     };
 
-    Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column, std::uint64_t ColumnEnd)
-        : type(Type), is_warning(isWarning), msg(Message), filename(Filename), line(Line), start(Column), end(ColumnEnd)
+    Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column, std::uint64_t ColumnEnd, std::optional<std::string> HelpMsg)
+        : type(Type), is_warning(isWarning), msg(Message), filename(Filename), line(Line), start(Column), end(ColumnEnd), help_text(HelpMsg)
     {
     }
 
@@ -135,22 +136,37 @@ namespace eliz
         if (log)
             std::cout << std::endl;
 
-        #define ELIZ_EXCEPTION_GET_LINE_NUM(i) (uint64_t) this->line > 1 ? i + (this->line - 1) : i + 1
+#define ELIZ_EXCEPTION_GET_LINE_NUM(i) (uint64_t) this->line > 1 ? i + (this->line - 1) : i + 1
         for (uint64_t i = 0; i < lines.size(); i++)
         {
             uint64_t line_num = ELIZ_EXCEPTION_GET_LINE_NUM(i);
-            std::string line_text = std::to_string(line_num) + std::string((std::to_string(ELIZ_EXCEPTION_GET_LINE_NUM(lines.size()-1)).size() - std::to_string(line_num).size()) + 1, ' ') + "| ";
+            std::string line_text = std::to_string(line_num) + std::string((std::to_string(ELIZ_EXCEPTION_GET_LINE_NUM(lines.size() - 1)).size() - std::to_string(line_num).size()) + 1, ' ') + "| ";
 
             ss << line_text << lines[i] << "\n";
-            if (log)
-                _PRINTCOLORED((line_text + lines[i] + "\n").c_str(), color);
+            if (log) {
+                if (line_num != this->line) std::cout << line_text + lines[i] + "\n";
+                else _PRINTCOLORED((line_text + lines[i] + "\n").c_str(), color);
+            }
 
             if (line_num == this->line)
             {
-                error_ptr << std::setw(line_text.size() + this->start) << "" << std::string((this->start >= this->end ? 1 : this->end - this->start), '^') << "\n";
+                error_ptr << std::setw(line_text.size() + this->start) << ""
+                          << std::string((this->start >= this->end ? 1 : this->end - this->start), '^') << "\n";
+
                 ss << error_ptr.str();
                 if (log)
                     _PRINTCOLORED(error_ptr.str().c_str(), _GRAY);
+
+                if (this->help_text.has_value())
+                {
+                    error_ptr.str(std::string());
+                    error_ptr << std::setw(line_text.size() + this->start) << "" << "|\n";
+                    error_ptr << std::setw(line_text.size() + this->start) << "" << this->help_text.value() << "\n";
+
+                    ss << error_ptr.str();
+                    if (log)
+                        _PRINTCOLORED(error_ptr.str().c_str(), _CYAN);
+                }
             }
         }
 
@@ -175,7 +191,7 @@ namespace eliz
         {
             if (line > 0)
                 getLine(true);
-            _PRINTCOLORED(std::string("\n|> " + FS::path(filename.value()).string() + "\n").c_str(), _CYAN);
+            _PRINTCOLORED(std::string("\n|> " + FS::path(filename.value()).string() + "\n").c_str(), _GRAY);
         }
     }
 }

@@ -109,8 +109,9 @@ namespace eliz
         std::vector<llvm::Type*> genericParams;
         std::string namespaceID;
         llvm::Type *ty = nullptr;
+        bool modifyValue = false;
 
-        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type*> GenericParams = {}, std::string NamespaceID = "", llvm::Type* Type = nullptr) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type)
+        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type*> GenericParams = {}, std::string NamespaceID = "", llvm::Type* Type = nullptr, bool ModifyingValue = false) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type), modifyValue(ModifyingValue)
         {
         }
 

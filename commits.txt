@@ -1,3 +1,4 @@
-- Improved the "tyToStr" function
-- Added the support for more than one generic type parameter in structs
-- Added an error in case of a redefintion of a structure
+- Better error message (with help text)
+- Struct literal when used with a primitive type considered as cast
+- Added immutability for variables
+- Improved the panic error for div

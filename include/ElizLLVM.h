@@ -31,7 +31,7 @@ namespace eliz
     class Variable;
     class Scope;
     std::map<llvm::Function *, Scope *> fnScopes;
-    std::unordered_map<std::string, Variable *> globalValues;
+    std::map<std::string, Variable *> globalValues;
     static std::map<std::string, llvm::Type *> typeMap;
     static std::map<llvm::Type *, EType *> reverseTypeMap;
     std::map<llvm::Type *, std::map<std::string, uint64_t>> structsFields;
@@ -40,7 +40,7 @@ namespace eliz
     std::map<std::string, struct_decl_stmt *> virtualTypes;
 
     // To use only with functions statements
-    std::map<std::string, stmt*> virtualFuncs;
+    std::map<std::string, stmt *> virtualFuncs;
 
     class ElizLLVM
     {
@@ -319,19 +319,33 @@ namespace eliz
             ast->codegen(CodegenConfig());
         }
 
-        void errLog(std::string message, node_pos pos)
+        void errLog(std::string message, node_pos pos, std::optional<std::string> help = std::nullopt)
         {
-            Exception(COMPILATION_ERROR, 0, message, pos.file, pos.line, pos.start, pos.end).log();
+            Exception(COMPILATION_ERROR, 0, message, pos.file, pos.line, pos.start, pos.end, help).log();
         }
 
-        void warnLog(std::string message, node_pos pos)
+        void warnLog(std::string message, node_pos pos, std::optional<std::string> help = std::nullopt)
         {
-            Exception(COMPILATION_ERROR, 1, message, pos.file, pos.line, pos.start, pos.end).log();
+            Exception(COMPILATION_ERROR, 1, message, pos.file, pos.line, pos.start, pos.end, help).log();
         }
 
         void notImplErr(std::string feature)
         {
             warnLog(feature + " has not been implemented yet", node_pos({0, 0, this->fileName}));
+        }
+
+        void panicAbort(std::string Message, node_pos Position)
+        {
+            this->builder->CreateCall(this->module->getOrInsertFunction("printf", llvm::FunctionType::get(
+                                                                                        this->builder->getInt32Ty(),
+                                                                                        this->builder->getInt8Ty()->getPointerTo(),
+                                                                                        true)),
+                                       {this->builder->CreateGlobalStringPtr("[ELIZ] PANIC! The program panicked at " + (Position.file + ":" + std::to_string(Position.line) + ":" + std::to_string(Position.start)) + "\n  " + Message + "\n", "zerodivcheck.msg")});
+            this->builder->CreateCall(this->module->getOrInsertFunction("exit", llvm::FunctionType::get(
+                                                                                      this->builder->getVoidTy(),
+                                                                                      this->builder->getInt32Ty(),
+                                                                                      false)),
+                                       {this->builder->getInt32(1)});
         }
 
     private:
@@ -504,7 +518,7 @@ namespace eliz
     protected:
         Scope *mParent = nullptr;
         std::vector<Scope *> mChildren;
-        std::unordered_map<std::string, Variable *> mVars;
+        std::map<std::string, Variable *> mVars;
 
     public:
         Scope(Scope *ParentScope = nullptr) : mParent(ParentScope) {}
@@ -568,7 +582,7 @@ namespace eliz
             return nullptr;
         }
 
-        auto getVars() -> std::unordered_map<std::string, eliz::Variable *>
+        auto getVars() -> std::map<std::string, eliz::Variable *>
         {
             return this->mVars;
         }

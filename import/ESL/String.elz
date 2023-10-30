@@ -1,5 +1,7 @@
 // This file is part of the Eliz programming language
 //             HYCO-CORP 2023
+import "./IO";
+import "./Memory";
 
 alias str *i8;
 
@@ -10,7 +12,7 @@ funct@i64 str::size(self)
     var@i64 i = 0;
     var@i8  c = self[0];
 
-    while c != 0
+    while c != null
     {
         c = self[i];
         i = i + 1;
@@ -20,3 +22,67 @@ funct@i64 str::size(self)
     else return 0;
 }
 
+struct String {
+    _size @i64,
+    _alloc@i64,
+    _ptr @*i8
+}
+
+funct@String String::new() {
+    return @String {
+        _size: 0,
+        _alloc: 1024,
+        _ptr: malloc(1024)
+    };
+}
+
+funct@String String::get(str @*i8) {
+    var str_size = str.size() + 1;
+    var@i64 mem_to_alloc = str_size * 2;
+    var@*i8 alloc_mem = malloc(mem_to_alloc);
+
+    if alloc_mem == null {
+        Println("[ESL:String] Failed to allocate memory for the String");
+        exit(1);
+    }
+
+    var s = @String {
+        _size: str_size - 1,
+        _alloc: mem_to_alloc,
+        _ptr: alloc_mem
+    };
+
+    memcpy(s._ptr, str, str_size-1);
+
+    return s;
+}
+
+funct@*i8 String::data(self@String) {
+    var@*i8 s = malloc(self._size+1);
+    memcpy(s, self._ptr, self._size);
+    s[self._size+1] = null;
+    return s;
+}
+
+funct@i64 String::size(self@String) {
+    return self._size;
+}
+
+funct@void String::assign(&self@String, str @*i8) {
+    if (*self)._alloc <= str.size()+1 {
+        (*self)._alloc = str.size()+1 * 2;
+        (*self)._ptr = realloc((*self)._ptr, (*self)._alloc);
+
+        if (*self)._ptr == null {
+            Println("[ESL:String] Failed to reallocate memory for the String");
+            exit(1);
+        }
+    }
+
+    memcpy((*self)._ptr, str, str.size());
+    (*self)._size = str.size();
+}
+
+funct@void String::__destroy__(&self @String) {
+    free((*self)._ptr);
+}

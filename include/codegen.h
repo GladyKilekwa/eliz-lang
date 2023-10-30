@@ -30,11 +30,13 @@ namespace eliz
 
         while (Ty->isPointerTy() || Ty->isArrayTy())
         {
-            if (Ty->isPointerTy()) {
+            if (Ty->isPointerTy())
+            {
                 Ty = Ty->getNonOpaquePointerElementType();
                 begin += "*";
             }
-            else if (Ty->isArrayTy()) {
+            else if (Ty->isArrayTy())
+            {
                 auto arr = bsc::getDerivedFromBase<llvm::Type, llvm::ArrayType>(Ty);
                 Ty = arr->getArrayElementType();
                 begin += "[" + std::to_string(arr->getArrayNumElements()) + "]";
@@ -116,16 +118,21 @@ namespace eliz
             }
             struct_decl_stmt *str = virtualTypes[t->base->id];
 
-            if (t->parameters.size() < str->generic_params.size()) {
-                ELLVM->errLog("Expected "+std::to_string(str->generic_params.size())+" type parameters for generic type, but only "+std::to_string(t->parameters.size())+" "+(t->parameters.size() > 1 ? "were" : "was")+" given", t->position);
+            if (t->parameters.size() < str->generic_params.size())
+            {
+                ELLVM->errLog("Expected " + std::to_string(str->generic_params.size()) + " type parameters for generic type, but only " + std::to_string(t->parameters.size()) + " " + (t->parameters.size() > 1 ? "were" : "was") + " given", t->position);
                 exit(EXIT_FAILURE);
-            } else if (t->parameters.size() > str->generic_params.size()) {
-                ELLVM->warnLog("Expected "+std::to_string(str->generic_params.size())+" type parameters for generic type, but "+std::to_string(t->parameters.size())+" were given (ignoring the rest)", t->position);
+            }
+            else if (t->parameters.size() > str->generic_params.size())
+            {
+                ELLVM->warnLog("Expected " + std::to_string(str->generic_params.size()) + " type parameters for generic type, but " + std::to_string(t->parameters.size()) + " were given (ignoring the rest)", t->position);
             }
 
-            for (uint64_t i = 0; i < str->generic_params.size(); i++) {
-                if (typeMap.count(str->generic_params[i]) > 0) {
-                    ELLVM->errLog("Cannot use existing type '"+str->generic_params[i]+"' as a generic parameter", str->position);
+            for (uint64_t i = 0; i < str->generic_params.size(); i++)
+            {
+                if (typeMap.count(str->generic_params[i]) > 0)
+                {
+                    ELLVM->errLog("Cannot use existing type '" + str->generic_params[i] + "' as a generic parameter", str->position);
                     exit(EXIT_FAILURE);
                 }
                 typeMap[str->generic_params[i]] = getTyFromEType(t->parameters[i]);
@@ -140,12 +147,13 @@ namespace eliz
                 fields[p.first] = idx;
                 idx++;
             }
-            auto final_ty = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type*, std::string>(bsc::transformTo<EType*, llvm::Type*>(t->parameters, getTyFromEType), tyToStr), ", ") + ">");
+            auto final_ty = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(bsc::transformTo<EType *, llvm::Type *>(t->parameters, getTyFromEType), tyToStr), ", ") + ">");
             structsFields[final_ty] = fields;
             typeMap[t->base->id] = final_ty;
             reverseTypeMap[final_ty] = t;
 
-            for (uint64_t i = 0; i < str->generic_params.size(); i++) {
+            for (uint64_t i = 0; i < str->generic_params.size(); i++)
+            {
                 typeMap.erase(str->generic_params[i]);
             }
 
@@ -279,6 +287,10 @@ namespace eliz
 
     llvm::Function *getFn(expr *caller, std::vector<EType *> generics)
     {
+        std::map<std::string, std::string> includeFn{
+            {"Println", "ESL/IO"},
+            {"Printf", "ESL/IO"},
+            {"Prints", "ESL/IO"}};
         std::string sym;
         std::string suffix;
         std::vector<llvm::Type *> gtypes;
@@ -341,7 +353,7 @@ namespace eliz
         if (!fn)
         {
             eliz::debug("UNDEFINED FN SYMBOL");
-            ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position);
+            ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position, (includeFn.count(sym + suffix) > 0 ? std::optional<std::string>("Did you forget to import '" + includeFn.at(sym + suffix) + "' ?") : std::nullopt));
 
             // auto didyoumeanFn = [&](std::string search)
             // {
@@ -398,7 +410,7 @@ namespace eliz
             if (std::find(UNSCOPED_NODES.begin(), UNSCOPED_NODES.end(), s->tag) == UNSCOPED_NODES.end())
             {
                 ELLVM->errLog("Statement has no storage function", s->position);
-                exit(1);
+                exit(EXIT_FAILURE);
             }
             s->codegen(CodegenConfig());
         }
@@ -692,7 +704,7 @@ namespace eliz
         eliz::debug("[END] Args: call");
         return ELLVM->builder->CreateCall(func, args_);
     }
-    llvm::Value *llvmdiv(llvm::Value *lhs, llvm::Value *rhs)
+    llvm::Value *llvmdiv(llvm::Value *lhs, llvm::Value *rhs, node_pos position = node_pos())
     {
         rhs = castTo(rhs, ELLVM->builder->getDoubleTy());
         lhs = castTo(lhs, ELLVM->builder->getDoubleTy());
@@ -700,14 +712,14 @@ namespace eliz
         {
             if (llvm::dyn_cast<llvm::ConstantInt>(rhs)->isZero())
             {
-                ELLVM->errLog("Attempt to divide by zero", node_pos());
+                ELLVM->errLog("Attempt to divide by zero", position);
             }
         }
         else if (llvm::isa<llvm::ConstantFP>(rhs))
         {
             if (llvm::dyn_cast<llvm::ConstantFP>(rhs)->isZero())
             {
-                ELLVM->errLog("Attempt to divide by zero", node_pos());
+                ELLVM->errLog("Attempt to divide by zero", position);
             }
         }
 
@@ -738,16 +750,8 @@ namespace eliz
         eliz::debug("[SECTION 2] LLVM-DIV function ()");
 
         ELLVM->builder->SetInsertPoint(ZeroBB);
-        ELLVM->builder->CreateCall(ELLVM->module->getOrInsertFunction("printf", llvm::FunctionType::get(
-                                                                                    ELLVM->builder->getInt32Ty(),
-                                                                                    ELLVM->builder->getInt8Ty()->getPointerTo(),
-                                                                                    true)),
-                                   {ELLVM->builder->CreateGlobalStringPtr("[ELIZ] (DivisionByZeroError): Division by zero not possible.", "zerodivcheck.msg")});
-        ELLVM->builder->CreateCall(ELLVM->module->getOrInsertFunction("exit", llvm::FunctionType::get(
-                                                                                  ELLVM->builder->getVoidTy(),
-                                                                                  ELLVM->builder->getInt32Ty(),
-                                                                                  false)),
-                                   {ELLVM->builder->getInt32(1)});
+
+        ELLVM->panicAbort("DivisionByZeroError: Division by zero not possible", position);
 
         eliz::debug("[SECTION 4] LLVM-DIV function ()");
         ELLVM->builder->CreateBr(ElseBB);
@@ -808,7 +812,7 @@ namespace eliz
         }
 
         else if (op.name == "DIV")
-            return llvmdiv(left, right);
+            return llvmdiv(left, right, this->position);
 
         else if (op.name == "LOW")
         {
@@ -977,17 +981,21 @@ namespace eliz
     llvm::Value *var_decl_stmt::codegen(CodegenConfig cfg)
     {
         eliz::debug("[START] var_decl_stmt::codegen()");
-        if (ELLVM->currScope->hasLocalVariable(identifier))
-        {
-            ELLVM->errLog("Variable name '" + identifier + "' already defined in this scope", position);
-            exit(EXIT_FAILURE);
-        }
-
         if (!ELLVM->currFn && !this->is_global)
         {
             ELLVM->errLog("Variable declaration without scope. Try using the 'global' keyword before the declaration", position);
-            return nullptr;
+            exit(EXIT_FAILURE);
         }
+
+        if (ELLVM->currScope != nullptr)
+        {
+            if (ELLVM->currScope->hasLocalVariable(identifier))
+            {
+                ELLVM->errLog("Variable name '" + identifier + "' already defined in this scope", position, "Try to change the name '" + identifier + "' to '" + identifier + "1'");
+                exit(EXIT_FAILURE);
+            }
+        }
+
         llvm::Type *varTy = nullptr;
         llvm::Value *v = nullptr;
 
@@ -1005,8 +1013,9 @@ namespace eliz
 
         eliz::debug("[VAR_DECL] SECTION 1: " + tyToStr(varTy));
 
-        if (varTy->isVoidTy()) {
-            ELLVM->errLog("Invalid type ("+tyToStr(varTy)+") for a variable", this->position);
+        if (varTy->isVoidTy())
+        {
+            ELLVM->errLog("Invalid type (void) for a variable", this->position);
             exit(EXIT_FAILURE);
         }
 
@@ -1019,10 +1028,11 @@ namespace eliz
 
             gvar->setAlignment(llvm::MaybeAlign(4));
             eliz::debug("SECTION 1: Global Variable");
-            if (!static_cast<llvm::Value *>(gvar))
+            if (static_cast<llvm::Value *>(gvar) == nullptr)
             {
                 eliz::debug("SECTION 2: Global variable");
             }
+            eliz::debug("SECTION 3: Global variable");
             globalValues[identifier] = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant, this->position);
             eliz::debug("END: Global Variable");
             return gvar;
@@ -1091,7 +1101,34 @@ namespace eliz
 
         if (!var)
         {
-            ELLVM->errLog("Undefined identifier symbol: '" + symbol + "'", position);
+            // Did you mean ??
+            std::string closest;
+            auto it = ELLVM->currScope->getVars().lower_bound(symbol);
+
+            // Try to find the variable name
+            // in lowercase
+            for (const auto &[key, val] : ELLVM->currScope->getVars())
+            {
+                if (bsc::toLower(key) == bsc::toLower(symbol))
+                {
+                    closest = key;
+                    break;
+                }
+            }
+
+            if (closest.empty() && (it != ELLVM->currScope->getVars().end()))
+            {
+                closest = it->first;
+            }
+
+            // _____
+
+            ELLVM->errLog("Undefined identifier symbol: '" + symbol + "'", position, (closest.empty() ? std::nullopt : std::optional<std::string>("Did you mean: '" + closest + "' ?")));
+            exit(EXIT_FAILURE);
+        }
+
+        if (cfg.modifyValue && var->isConst()) {
+            ELLVM->errLog("Trying to modify the value of an immutable variable", position);
             exit(EXIT_FAILURE);
         }
 
@@ -1104,7 +1141,7 @@ namespace eliz
     {
         eliz::debug("START: assign_expr::codegen(CodegenConfig cfg)");
         llvm::Value *var = nullptr;
-        var = assigne->codegen(CodegenConfig(false));
+        var = assigne->codegen(CodegenConfig(false, nullptr, nullptr, {}, "", nullptr, true));
 
         if (!var)
         {
@@ -1168,8 +1205,9 @@ namespace eliz
             return nullptr;
         }
 
-        if (typeMap.count(this->name) > 0) {
-            ELLVM->errLog("The name '"+this->name+"' is already in use as a structure", this->position);
+        if (typeMap.count(this->name) > 0)
+        {
+            ELLVM->errLog("The name '" + this->name + "' is already in use as a structure", this->position);
             exit(EXIT_FAILURE);
         }
 
@@ -1388,16 +1426,21 @@ namespace eliz
                 exit(EXIT_FAILURE);
             }
         }
-        llvm::AllocaInst *var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
+        llvm::AllocaInst *var = nullptr;
         uint64_t counter = 0;
         eliz::debug("[START] llvm::Value *struct_literal_expr::codegen() -> count: " + std::to_string(fields.size()));
 
-        if (!var->getType()->getNonOpaquePointerElementType()->isStructTy())
+        if (!ty->isStructTy())
         {
-            ELLVM->errLog("Unexpected type for a structure literal", this->struct_type->position);
-            exit(EXIT_FAILURE);
-        }
+            if (this->fields.empty()) {
+                ELLVM->errLog("Expected a value because the literal type is not a structure, therefore it is considered a cast", this->position);
+                exit(EXIT_FAILURE);
+            }
 
+            return castTo(this->fields.begin()->second->codegen(CodegenConfig()), ty);
+        }
+        else {
+        var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
         for (auto const &p : this->fields)
         {
             uint64_t fieldIdx = counter;
@@ -1435,7 +1478,7 @@ namespace eliz
 
             ELLVM->builder->CreateStore(fieldVal, fieldPtr);
             counter++;
-        }
+        }}
 
         if (!cfg.load)
             return var;
@@ -1456,9 +1499,11 @@ namespace eliz
         return nullptr;
     }
 
-    llvm::Value *null_expr::codegen(CodegenConfig cfg) {
-        if (!cfg.ty) {
-            return ELLVM->builder->getInt32((uint32_t) 0);
+    llvm::Value *null_expr::codegen(CodegenConfig cfg)
+    {
+        if (!cfg.ty)
+        {
+            return ELLVM->builder->getInt32((uint32_t)0);
         }
 
         return llvm::Constant::getNullValue(cfg.ty);
