@@ -1,25 +1,34 @@
 [main.elz | line 1 | col 0]
 <no-ast-representation> (28)
 
-[main.elz | line 3 | col 0]
+[main.elz | line 2 | col 0]
+<no-ast-representation> (28)
+
+[main.elz | line 4 | col 0]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[main.elz | line 4 | col 4]
+[main.elz | line 5 | col 4]
       VAR DECL {
-         NAME: PI
-         VALUE: [main.elz | line 4 | col 18]
-         NUMERIC LITERAL: 90.000000
-         TYPE: i32
+         NAME: x
+         VALUE: [main.elz | line 5 | col 12]
+         NUMERIC LITERAL: 10.000000
+         TYPE: UNDEFINED
          CONSTANT: false
          GLOBAL: false
       },
-[main.elz | line 5 | col 5]
-      BINARY EXPR (Operator: +) {
-         LHS: [main.elz | line 5 | col 5]
-         NUMERIC LITERAL: 1.000000         RHS: [main.elz | line 5 | col 7]
-         IDENTIFIER EXPR: pi      },
+[main.elz | line 6 | col 4]
+      CALL EXPRESSION {
+         CALLER: [main.elz | line 6 | col 4]
+         IDENTIFIER EXPR: Println
+         ARGS: {
+[main.elz | line 6 | col 12]
+            STRING LITERAL: "{d}",
+[main.elz | line 6 | col 19]
+            <no-ast-representation> (10),
+         }
+      },
    }
 }
 

@@ -572,13 +572,15 @@ namespace eliz
 
         expr *parse_unary_expr()
         {
+            node_pos pos = curtok.pos;
             if (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*")
             {
                 token op = advance();
                 expr *right = parse_unary_expr();
+                pos.end = right->position.end;
 
                 right = new unary_expr(right, op);
-                right->position = curtok.pos;
+                right->position = pos;
                 return right;
                 // throw_syntax_err("Expected a '-' or '!' for unary expression");
             }

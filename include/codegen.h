@@ -616,7 +616,7 @@ namespace eliz
 
         eliz::debug("======= SECTION 3: return_stmt::codegen(CodegenConfig cfg) =======");
 
-        ret_value = value->codegen(CodegenConfig());
+        ret_value = value->codegen(CodegenConfig(ELLVM->currFn->getReturnType()));
 
         eliz::debug("======= SECTION 4: return_stmt::codegen(CodegenConfig cfg) =======");
 
@@ -1127,7 +1127,8 @@ namespace eliz
             exit(EXIT_FAILURE);
         }
 
-        if (cfg.modifyValue && var->isConst()) {
+        if (cfg.modifyValue && var->isConst())
+        {
             ELLVM->errLog("Trying to modify the value of an immutable variable", position);
             exit(EXIT_FAILURE);
         }
@@ -1233,17 +1234,40 @@ namespace eliz
         }
         else if (op.name == "MUL")
         {
-            llvm::Value *v = rhs->codegen(CodegenConfig(false));
+            llvm::Value *v = rhs->codegen(CodegenConfig());
             DEBUG << "[debug] " << tyToStr(v->getType()) << "\n";
 
             if (!v->getType()->isPointerTy())
             {
-                ELLVM->errLog("The value is not a pointer, therefore cannot be dereferenced", rhs->position);
+                ELLVM->errLog("The value is not a pointer (" + tyToStr(v->getType()) + "), therefore cannot be dereferenced", rhs->position);
                 exit(EXIT_FAILURE);
             }
 
+            llvm::Value *nullv = castTo(llvm::ConstantInt::get(ELLVM->builder->getInt8Ty(), 0), v->getType());
+
+            llvm::Value *iszero = ELLVM->builder->CreateICmpEQ(
+                v, nullv, "derefnullcheck.cond");
+
+            llvm::BasicBlock *ZeroBB = ELLVM->createBB("derefnullcheck.segfault", ELLVM->currFn);
+            llvm::BasicBlock *ElseBB = ELLVM->createBB("derefnullcheck.ok", ELLVM->currFn);
+            ELLVM->builder->CreateCondBr(
+                iszero,
+                ZeroBB,
+                ElseBB);
+
+            ELLVM->builder->SetInsertPoint(ZeroBB);
+
+            ELLVM->panicAbort("NullPointerError: Attempt to dereference a null pointer", position);
+
+            ELLVM->builder->CreateBr(ElseBB);
+            ELLVM->builder->SetInsertPoint(ElseBB);
+
             llvm::LoadInst *res = ELLVM->builder->CreateLoad(v->getType()->getNonOpaquePointerElementType(), v, "deref");
             DEBUG << "[debug] " << tyToStr(res->getType()) << "\n";
+
+            if (!cfg.load)
+                return v;
+
             return res;
         }
         else if (op.name == "BANG")
@@ -1257,7 +1281,7 @@ namespace eliz
         }
         else
         {
-            ELLVM->errLog("Unsupported unary operator", position);
+            ELLVM->errLog("Unsupported unary operator", op.pos);
             return rhs->codegen(CodegenConfig());
         }
     }
@@ -1432,53 +1456,56 @@ namespace eliz
 
         if (!ty->isStructTy())
         {
-            if (this->fields.empty()) {
+            if (this->fields.empty())
+            {
                 ELLVM->errLog("Expected a value because the literal type is not a structure, therefore it is considered a cast", this->position);
                 exit(EXIT_FAILURE);
             }
 
             return castTo(this->fields.begin()->second->codegen(CodegenConfig()), ty);
         }
-        else {
-        var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
-        for (auto const &p : this->fields)
+        else
         {
-            uint64_t fieldIdx = counter;
-            if (!this->is_unnamed)
+            var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
+            for (auto const &p : this->fields)
             {
-                if (structsFields.find(ty) != structsFields.end())
+                uint64_t fieldIdx = counter;
+                if (!this->is_unnamed)
                 {
-                    if (structsFields.at(ty).find(p.first) != structsFields.at(ty).end())
-                        fieldIdx = structsFields.at(ty).at(p.first);
+                    if (structsFields.find(ty) != structsFields.end())
+                    {
+                        if (structsFields.at(ty).find(p.first) != structsFields.at(ty).end())
+                            fieldIdx = structsFields.at(ty).at(p.first);
 
+                        else
+                        {
+                            ELLVM->errLog("The field '" + p.first + "' is not a valid field", this->position);
+                        }
+                    }
                     else
                     {
-                        ELLVM->errLog("The field '" + p.first + "' is not a valid field", this->position);
+                        ELLVM->errLog("The type '" + tyToStr(ty) + "' does not have any fields", this->position);
+                        exit(1);
                     }
                 }
-                else
+
+                llvm::Value *fieldPtr = ELLVM->builder->CreateGEP(ty, var, {ELLVM->builder->getInt32(0), ELLVM->builder->getInt32(fieldIdx)}, "structlit.access." + std::to_string(fieldIdx));
+                llvm::Value *fieldVal = p.second->codegen(CodegenConfig());
+                if (!fieldVal)
                 {
-                    ELLVM->errLog("The type '" + tyToStr(ty) + "' does not have any fields", this->position);
+                    ELLVM->errLog("Bad value for struct literal", p.second->position);
                     exit(1);
                 }
-            }
 
-            llvm::Value *fieldPtr = ELLVM->builder->CreateGEP(ty, var, {ELLVM->builder->getInt32(0), ELLVM->builder->getInt32(fieldIdx)}, "structlit.access." + std::to_string(fieldIdx));
-            llvm::Value *fieldVal = p.second->codegen(CodegenConfig());
-            if (!fieldVal)
-            {
-                ELLVM->errLog("Bad value for struct literal", p.second->position);
-                exit(1);
-            }
+                if (fieldVal->getType() != bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx))
+                {
+                    ELLVM->warnLog("Value type (" + tyToStr(fieldVal->getType()) + ") does not match with field type (" + tyToStr(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)) + ")", p.second->position);
+                }
 
-            if (fieldVal->getType() != bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx))
-            {
-                ELLVM->warnLog("Value type (" + tyToStr(fieldVal->getType()) + ") does not match with field type (" + tyToStr(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)) + ")", p.second->position);
+                ELLVM->builder->CreateStore(fieldVal, fieldPtr);
+                counter++;
             }
-
-            ELLVM->builder->CreateStore(fieldVal, fieldPtr);
-            counter++;
-        }}
+        }
 
         if (!cfg.load)
             return var;
@@ -1508,4 +1535,5 @@ namespace eliz
 
         return llvm::Constant::getNullValue(cfg.ty);
     }
+
 }

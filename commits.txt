@@ -1,4 +1,4 @@
 - Better error message (with help text)
 - Struct literal when used with a primitive type considered as cast
 - Added immutability for variables
-- Improved the panic error for div
+- Improved the panic error for div0

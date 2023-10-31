@@ -1,6 +1,9 @@
-import "ESL/IO";
+// This is a comment
+funct f(x @i32) {
+    Println("Hello, world!");
+    return x * x;
+}
 
 funct main() {
-    var @i32 PI = 90;
-    (1+pi);
+    f(50);
 }
