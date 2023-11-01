@@ -1,9 +1,17 @@
-// This is a comment
-funct f(x @i32) {
-    Println("Hello, world!");
-    return x * x;
+
+
+struct Point<T> {
+    x @T, y @T
 }
 
 funct main() {
-    f(50);
+    var@Point<i64> x;
+    struct Vector<T> {
+        size @i64,
+        factor @i64,
+        ptr @*T
+    }
+    var @Vector<i32> vec;
+    return vec;
+    £
 }

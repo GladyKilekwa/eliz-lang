@@ -25,6 +25,7 @@
 #include <sys/unistd.h>
 
 // #define DEBUG_MODE
+#define PASS
 
 #ifdef DEBUG_MODE
 #define DEBUG std::cout
@@ -75,6 +76,7 @@ namespace FS = std::experimental::filesystem;
 #include <llvm/Transforms/InstCombine/InstCombine.h>
 #include <llvm/Transforms/Scalar/GVN.h>
 
+#include "../include/fmt.h"
 #include "../include/exception.h"
 #include "../include/lexer.h"
 #include "../include/ast.h"
@@ -437,8 +439,9 @@ std::map<std::pair<std::string, std::string>, std::string> CL_OPTIONS{
 std::map<std::string, std::string> CL_CMD{
     {"build", "Build a file or a project"},
     {"run", "Run a file or a project"},
-    {"new", "Create a new eliz project"},
-    {"fmt", "Format a file"}};
+    {"new", "Create a new eliz project\nUsage: eliz new <project-name>"},
+    {"fmt", "Format a file"},
+    {"dump", "Dump the content of a file with Eliz syntax highlighting\nUsage: eliz dump <file> [line] [line-end]"}};
 
 std::string get_usage()
 {
@@ -638,6 +641,48 @@ int handle_argv(std::vector<std::string> argv)
 
             return (EXIT_SUCCESS);
         }
+        else if (arg == "dump")
+        {
+            if (!NEXT_EXISTS())
+            {
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Missing file to dump").log();
+                return (EXIT_FAILURE);
+            }
+
+            std::string filename = *++it;
+            uint64_t line = 0;
+
+            if (NEXT_EXISTS()) {
+                line = std::atoi((*++it).c_str());
+            }
+
+            if (!FS::is_regular_file(FS::path(filename))) {
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "File '"+filename+"' not found or unreadable").log();
+                return (EXIT_FAILURE);
+            }
+
+            std::fstream f(filename);
+
+            if (line > 0) {
+                std::string s;
+                bsc::gotoLine(f, line);
+
+                std::getline(f, s);
+                std::cout << "\n";
+                eliz::printHL(s);
+                std::cout << "\n";
+
+            } else eliz::printHL(
+                std::string(
+                    std::istreambuf_iterator<char>(f),
+                    std::istreambuf_iterator<char>()
+                )
+            );
+
+            std::cout << std::endl;
+
+            return (EXIT_SUCCESS);
+        }
         else if (bsc::toLower(arg) == "-asm")
         {
             output_file_type = eliz::ElizLLVM::OutputFileType::ASM_FILE;
@@ -780,11 +825,11 @@ int main(int argc, char *argv[])
 {
     global_argc = argc;
     global_argv = argv;
-    
+
 /* For windows console encoding */
 #ifdef __ELIZ_WINDOWS__
-    SetConsoleOutputCP(1252);
-    SetConsoleCP(1252);
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
 #endif
     // ----------------------
     if (argc <= 1)

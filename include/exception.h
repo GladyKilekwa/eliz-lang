@@ -9,47 +9,6 @@
 #include <cstdint>
 #include <algorithm>
 
-#ifdef __ELIZ_WINDOWS__
-#include <windows.h>
-#define _RED 0x0C
-#define _GREEN 0x0A
-#define _YELLOW 0x0E
-#define _BLUE 0x9
-#define _CYAN 0xB
-#define _GRAY 0x8
-#define _DEFAULT 0x0F
-HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
-#define _PRINTCOLORED(_msg, _color)             \
-    do                                          \
-    {                                           \
-        SetConsoleTextAttribute(__h, _color);   \
-        std::cout << _msg;                      \
-        SetConsoleTextAttribute(__h, _DEFAULT); \
-    } while (false)
-
-#elif __APPLE__ || __linux__
-#define _RED 31
-#define _GREEN 32
-#define _YELLOW 33
-#define _BLUE 34
-#define _CYAN 36
-#define _GRAY 90
-#define _DEFAULT \033[0m
-
-#define _PRINTCOLORED(_msg, _color)                \
-    do                                             \
-    {                                              \
-        printf("\e[1;%dm%s\033[0m", _color, _msg); \
-    } while (false)
-
-#else
-#define _PRINTCOLORED(_msg, _color) \
-    do                              \
-    {                               \
-        std::cout << _msg;          \
-    } while (false)
-#endif
-
 namespace eliz
 {
     typedef enum ExceptionType
@@ -144,7 +103,10 @@ namespace eliz
 
             ss << line_text << lines[i] << "\n";
             if (log) {
-                if (line_num != this->line) std::cout << line_text + lines[i] + "\n";
+                if (line_num != this->line) {
+                    std::cout << line_text;
+                    eliz::printHL(lines[i] + "\n");
+                }
                 else _PRINTCOLORED((line_text + lines[i] + "\n").c_str(), color);
             }
 

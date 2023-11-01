@@ -1,34 +1,31 @@
-[main.elz | line 1 | col 0]
-<no-ast-representation> (28)
+[main.elz | line 3 | col 0]
+<no-ast-representation> (26)
 
-[main.elz | line 2 | col 0]
-<no-ast-representation> (28)
-
-[main.elz | line 4 | col 0]
+[main.elz | line 7 | col 0]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[main.elz | line 5 | col 4]
+[<file> | line 0 | col 0]
       VAR DECL {
          NAME: x
-         VALUE: [main.elz | line 5 | col 12]
-         NUMERIC LITERAL: 10.000000
-         TYPE: UNDEFINED
+         VALUE: UNDEFINED
+         TYPE: Point<i64>
          CONSTANT: false
          GLOBAL: false
       },
-[main.elz | line 6 | col 4]
-      CALL EXPRESSION {
-         CALLER: [main.elz | line 6 | col 4]
-         IDENTIFIER EXPR: Println
-         ARGS: {
-[main.elz | line 6 | col 12]
-            STRING LITERAL: "{d}",
-[main.elz | line 6 | col 19]
-            <no-ast-representation> (10),
-         }
+[main.elz | line 9 | col 4]
+      <no-ast-representation> (26),
+[<file> | line 0 | col 0]
+      VAR DECL {
+         NAME: vec
+         VALUE: UNDEFINED
+         TYPE: Vector<i32>
+         CONSTANT: false
+         GLOBAL: false
       },
+[main.elz | line 15 | col 4]
+      <no-ast-representation> (22),
    }
 }
 
