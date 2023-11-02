@@ -111,6 +111,7 @@ namespace eliz
         case EType::ETypeTag::GENERIC_TYPE:
         {
             auto t = bsc::getDerivedFromBase<EType, GenericTy>(ty);
+
             if (virtualTypes.find(t->base->id) == virtualTypes.end())
             {
                 ELLVM->errLog("Undeclared generic type named: '" + t->base->id + "'", t->position);
@@ -128,12 +129,12 @@ namespace eliz
                 ELLVM->warnLog("Expected " + std::to_string(str->generic_params.size()) + " type parameters for generic type, but " + std::to_string(t->parameters.size()) + " were given (ignoring the rest)", t->position);
             }
 
+            std::map<std::string, llvm::Type *> overridedTypes;
             for (uint64_t i = 0; i < str->generic_params.size(); i++)
             {
-                if (typeMap.count(str->generic_params[i]) > 0)
+                if (typeMap.count(str->generic_params[i]) == 1)
                 {
-                    ELLVM->errLog("Cannot use existing type '" + str->generic_params[i] + "' as a generic parameter", str->position);
-                    exit(EXIT_FAILURE);
+                    overridedTypes[str->generic_params[i]] = typeMap[str->generic_params[i]];
                 }
                 typeMap[str->generic_params[i]] = getTyFromEType(t->parameters[i]);
             }
@@ -147,14 +148,26 @@ namespace eliz
                 fields[p.first] = idx;
                 idx++;
             }
-            auto final_ty = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(bsc::transformTo<EType *, llvm::Type *>(t->parameters, getTyFromEType), tyToStr), ", ") + ">");
+            std::string generic_text = t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(bsc::transformTo<EType *, llvm::Type *>(t->parameters, getTyFromEType), tyToStr), ", ") + ">";
+
+            if (typeMap.count(generic_text) == 1)
+            {
+                for (auto &[key, val] : overridedTypes)
+                {
+                    typeMap[key] = val;
+                }
+                return typeMap[generic_text];
+            }
+
+            auto final_ty = llvm::StructType::create(*ELLVM->ctx, tys, "struct." + generic_text);
             structsFields[final_ty] = fields;
             typeMap[t->base->id] = final_ty;
+            typeMap[generic_text] = final_ty;
             reverseTypeMap[final_ty] = t;
 
-            for (uint64_t i = 0; i < str->generic_params.size(); i++)
+            for (auto &[key, val] : overridedTypes)
             {
-                typeMap.erase(str->generic_params[i]);
+                typeMap[key] = val;
             }
 
             return final_ty;
@@ -478,10 +491,15 @@ namespace eliz
             return nullptr;
         }
 
+        std::map<std::string, llvm::Type *> overridedTypes;
         if (!this->proto->generic_params.empty())
         {
             for (uint64_t i = 0; i < cfg.genericParams.size(); i++)
             {
+                if (typeMap.count(this->proto->generic_params.at(i)) == 1)
+                {
+                    overridedTypes[this->proto->generic_params.at(i)] = typeMap[this->proto->generic_params.at(i)];
+                }
                 typeMap[this->proto->generic_params.at(i)] = cfg.genericParams.at(i);
             }
         }
@@ -581,6 +599,14 @@ namespace eliz
         }
         ELLVM->currFn = nullptr;
         ELLVM->currScope = nullptr;
+
+        if (!this->proto->generic_params.empty())
+        {
+            for (auto &[key, val] : overridedTypes)
+            {
+                typeMap[key] = val;
+            }
+        }
 
         return nullptr;
     }

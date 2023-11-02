@@ -1,31 +1,106 @@
-[main.elz | line 3 | col 0]
+[main.elz | line 2 | col 0]
 <no-ast-representation> (26)
 
 [main.elz | line 7 | col 0]
 FUNCTION DEFINITION {
+   SYMBOL: Vector::new
+   RETURN TYPE: Vector<T>
+   BODY: {
+[main.elz | line 8 | col 4]
+      <no-ast-representation> (22),
+   }
+}
+
+[main.elz | line 14 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: Vector::push
+   RETURN TYPE: void
+   BODY: {
+[<file> | line 0 | col 0]
+      <no-ast-representation> (3),
+   }
+}
+
+[main.elz | line 18 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: Vector::get
+   RETURN TYPE: T
+   BODY: {
+[main.elz | line 19 | col 4]
+      <no-ast-representation> (22),
+   }
+}
+
+[<file> | line 0 | col 0]
+<no-ast-representation> (27)
+
+[main.elz | line 23 | col 0]
+FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[<file> | line 0 | col 0]
+[main.elz | line 24 | col 4]
       VAR DECL {
-         NAME: x
-         VALUE: UNDEFINED
-         TYPE: Point<i64>
+         NAME: v
+         VALUE: [main.elz | line 24 | col 12]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 24 | col 12]
+            <no-ast-representation> (15)
+            ARGS: {
+            }
+         }
+         TYPE: UNDEFINED
          CONSTANT: false
          GLOBAL: false
       },
-[main.elz | line 9 | col 4]
-      <no-ast-representation> (26),
-[<file> | line 0 | col 0]
+[main.elz | line 25 | col 4]
+      CALL EXPRESSION {
+         CALLER: [main.elz | line 25 | col 4]
+         <no-ast-representation> (12)
+         ARGS: {
+[main.elz | line 25 | col 15]
+            NUMERIC LITERAL: 90.000000,
+         }
+      },
+[main.elz | line 27 | col 4]
+      CALL EXPRESSION {
+         CALLER: [main.elz | line 27 | col 4]
+         IDENTIFIER EXPR: printf
+         ARGS: {
+[main.elz | line 27 | col 11]
+            STRING LITERAL: "Value: %d
+",
+[main.elz | line 27 | col 26]
+            CALL EXPRESSION {
+               CALLER: [main.elz | line 27 | col 26]
+               <no-ast-representation> (12)
+               ARGS: {
+               }
+            },
+         }
+      },
+[main.elz | line 28 | col 4]
       VAR DECL {
-         NAME: vec
-         VALUE: UNDEFINED
-         TYPE: Vector<i32>
+         NAME: v2
+         VALUE: [main.elz | line 28 | col 13]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 28 | col 13]
+            <no-ast-representation> (15)
+            ARGS: {
+            }
+         }
+         TYPE: UNDEFINED
          CONSTANT: false
          GLOBAL: false
       },
-[main.elz | line 15 | col 4]
-      <no-ast-representation> (22),
+[<file> | line 0 | col 0]
+      VAR DECL {
+         NAME: v3
+         VALUE: UNDEFINED
+         TYPE: Vector<double>
+         CONSTANT: false
+         GLOBAL: false
+      },
    }
 }
 

@@ -1,17 +1,30 @@
 
-
-struct Point<T> {
-    x @T, y @T
+struct Vector<T> {
+    size @i64,
+    ptr @*T
 }
 
+funct<T> @Vector<T> Vector::new() {
+    return @Vector<T> {
+        size: @i64(0),
+        ptr: @*T(malloc(1 * sizeof @T))
+    };
+}
+
+funct<T> @void Vector::push(this @Vector<T>, val @T) {
+    *this.ptr = val;
+}
+
+funct<T> @T Vector::get(this @Vector<T>) {
+    return *this.ptr;
+} 
+
+alias _ i32;
 funct main() {
-    var@Point<i64> x;
-    struct Vector<T> {
-        size @i64,
-        factor @i64,
-        ptr @*T
-    }
-    var @Vector<i32> vec;
-    return vec;
-    £
+    var v = Vector::new!<_>();
+    v.push!<_>(90);
+
+    printf("Value: %d\n", v.get!<_>());
+    var v2 = Vector::new!<double>();
+    var@Vector<double> v3;
 }

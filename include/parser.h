@@ -118,12 +118,7 @@ namespace eliz
 
                 else
                 {
-                    node_pos missing_spot = previous().pos;
-
-                    missing_spot.start++;
-                    missing_spot.end = missing_spot.start;
-
-                    eliz::Exception(SYNTAX_EXCEPTION, 0, "Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + previous().value + "'", file, missing_spot.line, missing_spot.start, missing_spot.end).log();
+                    eliz::Exception(SYNTAX_EXCEPTION, false, "Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + previous().value + "'", previous().pos.file, previous().pos.line, previous().pos.end, previous().pos.end+1, ";").log();
                     exit(EXIT_FAILURE);
                 }
             }
@@ -171,7 +166,10 @@ namespace eliz
 
         stmt *parse_block_stmt()
         {
-            return new block_stmt(parse_block());
+            node_pos pos = curtok.pos;
+            auto res = new block_stmt(parse_block());
+            res->position = pos;
+            return res;
         }
 
         stmt *parse_import_stmt()

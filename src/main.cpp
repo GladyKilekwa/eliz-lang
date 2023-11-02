@@ -217,6 +217,15 @@ namespace eliz
         return res;
     }
 
+    // A cross-platform way to run an executable
+    // by Glady Kilekwa using the Windows API
+    // and standard C++
+    int cpRun() {
+    #ifdef __ELIZ_WINDOWS__
+        // ...
+    #endif
+    }
+
     int compile(std::string file)
     {
         eliz::debug("------- COMPILE METHOD --------");
