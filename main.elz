@@ -1,30 +1,29 @@
+import "ESL/IO";
+import "ESL/String";
 
-struct Vector<T> {
-    size @i64,
-    ptr @*T
-}
+funct @void InitGame();         // Initialize game
+funct @void UpdateGame();       // Update game (one frame)
+funct @void DrawGame();         // Draw game (one frame)
+funct @void UnloadGame();       // Unload game
+funct @void UpdateDrawFrame();  // Update and Draw (one frame)
 
-funct<T> @Vector<T> Vector::new() {
-    return @Vector<T> {
-        size: @i64(0),
-        ptr: @*T(malloc(1 * sizeof @T))
-    };
-}
+funct @void InitWindow(width @i32, height @i32, title @*i8);
+funct @void SetTargetFPS(fps @i32);
+funct @bool WindowShouldClose();
+funct @void CloseWindow();
 
-funct<T> @void Vector::push(this @Vector<T>, val @T) {
-    *this.ptr = val;
-}
-
-funct<T> @T Vector::get(this @Vector<T>) {
-    return *this.ptr;
-} 
-
-alias _ i32;
 funct main() {
-    var v = Vector::new!<_>();
-    v.push!<_>(90);
+    InitWindow(1280, 720, "Snake in Eliz");
+    Println("[Eliz] Window initialized successfully!");
 
-    printf("Value: %d\n", v.get!<_>());
-    var v2 = Vector::new!<double>();
-    var@Vector<double> v3;
+    InitGame();
+    SetTargetFPS(60);
+
+    while !WindowShouldClose() {
+        UpdateDrawFrame();
+    }
+
+    Println("[Eliz] Game closed.");
+    UnloadGame();
+    CloseWindow();
 }

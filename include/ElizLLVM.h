@@ -220,13 +220,15 @@ namespace eliz
 
         llvm::Function *createFn(
             std::string fnName,
-            llvm::FunctionType *fnType)
+            llvm::FunctionType *fnType,
+            node_pos position = node_pos()
+        )
         {
             llvm::Function *fn = nullptr;
             fn = module->getFunction(fnName);
 
             if (fn != nullptr)
-                warnLog("Function '" + fnName + "' has already been defined in this module", node_pos());
+                warnLog("Function '" + fnName + "' has already been defined in this module", position);
 
             else
                 fn = createFnProto(fnName, fnType);
