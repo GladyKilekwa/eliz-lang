@@ -15,7 +15,8 @@ namespace eliz
         node_pos(uint64_t Line, uint64_t Start, std::string File)
             : line(Line), start(Start), file(File) {}
 
-        std::string toString() {
+        std::string toString()
+        {
             return "(" + file + ", line: " + std::to_string(line) + ", start: " + std::to_string(start) + ", end: " + std::to_string(end) + ")";
         }
     } node_pos;
@@ -28,6 +29,7 @@ namespace eliz
         CONSTANT,
         STRING,
         IDENTIFIER,
+        CHAR,
         EOFILE,
         UNDEFINED
     };
@@ -91,7 +93,7 @@ namespace eliz
             // {"BW_RSHIFT", ">>", OPERATOR}, // Bitwise right shift
             {"BW_NOT", "~", OPERATOR}, //  Bitwise NOT
             {"BW_XOR", "^", OPERATOR}, // Bitwise XOR
-            {"BW_OR", "|", OPERATOR}, // Bitwise OR
+            {"BW_OR", "|", OPERATOR},  // Bitwise OR
             {"BW_AND", "&", OPERATOR}, // Bitwise AND
             {"NULLISH", "??", OPERATOR},
             /* Symbols */
@@ -109,6 +111,7 @@ namespace eliz
             {"COLON", ":", SYMBOL},
             {"SEMI_COLON", ";", SYMBOL},
             {"BANG", "!", SYMBOL},
+            {"QUOTE", "'", SYMBOL},
             {"ELLIPSIS", "...", SYMBOL}};
 
     std::vector<std::string> OP_TOKENS;
@@ -350,7 +353,7 @@ namespace eliz
 
                     while (dit != '"' && notend)
                     {
-                        // \" 
+                        // \"
                         if (dit == '\\' && dit_1 != '\\' && dit1 == '"')
                             it++;
 
@@ -367,8 +370,38 @@ namespace eliz
                     end = col;
 
                     incit;
-                    
-                    res.push_back(token(token_types::STRING, str, "STRING", node_pos(line, start, end, file_name)));
+
+                    res.push_back(token(token_types::STRING, str, "<STRING>", node_pos(line, start, end, file_name)));
+                }
+
+                /* Character lexing */
+                if (dit == '\'')
+                {
+                    char c;
+                    incit;
+
+                    if (it == code.end())
+                    {
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unterminated character literal", file_name, line, col-1, col).log();
+                        exit(EXIT_FAILURE);
+                    }
+
+                    c = dit;
+                    incit;
+
+                    if (it == code.end())
+                    {
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unterminated character literal", file_name, line, col-1, col).log();
+                        exit(EXIT_FAILURE);
+                    }
+
+                    if (dit != '\'') {
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unexpected character '"+std::string(1, dit)+"' while expecting a quote", file_name, line, col-1, col).log();
+                        exit(EXIT_FAILURE);
+                    }
+
+                    incit;
+                    res.push_back(token(token_types::CHAR, std::string(1, c), "<CHAR>"));
                 }
 
                 /* Numeric literals lexing */
@@ -378,7 +411,7 @@ namespace eliz
                 // a digit (except for separator like '_' and '.')
                 if (isdigit(dit))
                 {
-                    node_pos pos (line, col-1, file_name);
+                    node_pos pos(line, col - 1, file_name);
                     std::string num;
                     bool is_fp = false;
                     while (isdigit(dit) || dit == '.' || dit == '_')
@@ -405,10 +438,10 @@ namespace eliz
                         incit;
                     }
 
-                    pos.end = col-1;
+                    pos.end = col - 1;
 
                     // Add the number to the list of tokens
-                    res.push_back(token(token_types::CONSTANT, num, "CONSTANT", pos));
+                    res.push_back(token(token_types::CONSTANT, num, "<CONSTANT>", pos));
                 }
 
                 /* Identifier lexing */
@@ -418,7 +451,7 @@ namespace eliz
                 if (isalpha(dit) || dit == '_')
                 {
                     std::string id;
-                    uint64_t start = (line > 1 ? col-1 : col);
+                    uint64_t start = (line > 1 ? col - 1 : col);
                     uint64_t end = 1;
 
                     while (isalnum(dit) || dit == '_')
@@ -427,14 +460,14 @@ namespace eliz
                         incit;
                     }
 
-                    end = (line > 1 ? col-1 : col);
+                    end = (line > 1 ? col - 1 : col);
 
                     if (is_valid_token(id))
                     {
                         res.push_back(token(token_types::KEYWORD, id, get_token_name(id), node_pos(line, start, end, file_name)));
                     }
                     else
-                        res.push_back(token(token_types::IDENTIFIER, id, "IDENTIFIER", node_pos(line, start, end, file_name)));
+                        res.push_back(token(token_types::IDENTIFIER, id, "<IDENTIFIER>", node_pos(line, start, end, file_name)));
                 }
 
                 /* Operator and Symbol lexing */
@@ -460,7 +493,7 @@ namespace eliz
                     else
                     {
                         // Unexpected character found
-                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '" + ctos(dit) + "'", file_name, line, col-1).log();
+                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '" + ctos(dit) + "'", file_name, line, col - 1).log();
                         exit(1);
                     }
                 }

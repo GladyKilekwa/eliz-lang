@@ -184,6 +184,7 @@ namespace eliz
             SCOPE_RES_EXPR,
             SIZEOF_EXPR,
             NULL_EXPR,
+            CHAR_EXPR,
             // Statements
             VAR_DECL_STMT,
             FUNC_DEF_STMT,
@@ -491,8 +492,9 @@ namespace eliz
         std::string name;
         std::vector<std::string> generic_params;
         std::vector<std::pair<std::string, EType *>> types;
-        struct_decl_stmt(std::string name, std::vector<std::pair<std::string, EType *>> types, std::vector<std::string> generic_params)
-            : name(name), types(types), generic_params(generic_params)
+        bool is_opaque;
+        struct_decl_stmt(std::string name, std::vector<std::pair<std::string, EType *>> types, std::vector<std::string> generic_params, bool is_opaque = false)
+            : name(name), types(types), generic_params(generic_params), is_opaque(is_opaque)
         {
             tag = STRUCT_DECL_STMT;
         }
@@ -733,6 +735,21 @@ namespace eliz
     public:
         null_expr() {
             tag = NULL_EXPR;
+        }
+
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class char_expr: public expr {
+    public:
+        char value;
+
+        char_expr(char Value): value(Value) {
+            tag = CHAR_EXPR;
+        }
+
+        char_expr() {
+            tag = CHAR_EXPR;
         }
 
         llvm::Value *codegen(CodegenConfig);

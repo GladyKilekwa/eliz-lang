@@ -22,22 +22,33 @@ funct@i64 str::size(self)
     else return 0;
 }
 
+funct@i64 str::c_size(self) {
+    return self.size() + 1;
+}
+
 struct String {
-    _size @i64,
-    _alloc@i64,
-    _ptr @*i8
+    _size  @i64,
+    _alloc @i64,
+    _ptr   @*i8
 }
 
 funct@String String::new() {
+    var@*i8 allocated = malloc(1024);
+
+    if allocated == null {
+        Println("[ESL:String] Failed to allocate memory for the String");
+        exit(1);
+    }
+
     return @String {
         _size: 0,
         _alloc: 1024,
-        _ptr: malloc(1024)
+        _ptr: allocated
     };
 }
 
 funct@String String::get(str @*i8) {
-    var str_size = str.size() + 1;
+    var str_size = str.c_size();
     var@i64 mem_to_alloc = str_size * 2;
     var@*i8 alloc_mem = malloc(mem_to_alloc);
 
@@ -46,13 +57,13 @@ funct@String String::get(str @*i8) {
         exit(1);
     }
 
+    memcpy(alloc_mem, str, str.size());
+
     var s = @String {
-        _size: str_size - 1,
+        _size: str.size(),
         _alloc: mem_to_alloc,
         _ptr: alloc_mem
     };
-
-    memcpy(s._ptr, str, str_size-1);
 
     return s;
 }
@@ -69,9 +80,10 @@ funct@i64 String::size(self@String) {
 }
 
 funct@void String::assign(&self@String, str @*i8) {
-    if (*self)._alloc <= str.size()+1 {
-        (*self)._alloc = str.size()+1 * 2;
-        (*self)._ptr = realloc((*self)._ptr, (*self)._alloc);
+    if (*self)._alloc <= str.c_size() {
+        (*self)._alloc = str.c_size() * 2;
+        free((*self)._ptr);
+        (*self)._ptr = malloc((*self)._alloc);
 
         if (*self)._ptr == null {
             Println("[ESL:String] Failed to reallocate memory for the String");
@@ -83,6 +95,38 @@ funct@void String::assign(&self@String, str @*i8) {
     (*self)._size = str.size();
 }
 
-funct@void String::__destroy__(&self @String) {
-    free((*self)._ptr);
+funct@void String::push(&self @String, ch @i8) {
+    if (*self)._alloc <= (*self)._size+1 {
+        (*self)._alloc = ((*self)._size+1) * 2;
+        (*self)._ptr = realloc((*self)._ptr, (*self)._alloc);
+
+        if (*self)._ptr == null {
+            Println("[ESL:String] Failed to reallocate memory for the String");
+            exit(1);
+        }
+    }
+
+    (*self)._ptr[(*self)._size] = ch;
+    (*self)._size = (*self)._size + 1;
 }
+
+funct@bool String::__eq__(lhs @String, rhs @String) {
+    var@i64 ctr = 0;
+    
+    if lhs.size() != rhs.size() return false;
+
+    while ctr < lhs.size() {
+        if lhs._ptr[ctr] != rhs._ptr[ctr] return false;
+        ctr = ctr+1;
+    }
+
+    return true;
+}
+
+funct@bool String::__ne__(lhs @String, rhs @String) {
+    return !(lhs == rhs);
+}
+
+// funct@void String::__destroy__(&self @String) {
+//     free((*self)._ptr);
+// }

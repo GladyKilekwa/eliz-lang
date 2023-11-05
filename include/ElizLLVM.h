@@ -342,7 +342,7 @@ namespace eliz
                                                                                         this->builder->getInt32Ty(),
                                                                                         this->builder->getInt8Ty()->getPointerTo(),
                                                                                         true)),
-                                       {this->builder->CreateGlobalStringPtr("[ELIZ] PANIC! The program panicked at " + (Position.file + ":" + std::to_string(Position.line) + ":" + std::to_string(Position.start)) + "\n  " + Message + "\n", "zerodivcheck.msg")});
+                                       {this->builder->CreateGlobalStringPtr("[ELIZ] PANIC! The program panicked at " + (Position.file + ":" + std::to_string(Position.line) + ":" + std::to_string(Position.start)) + "\n  " + Message + "\n", "__panic.error.msg")});
             this->builder->CreateCall(this->module->getOrInsertFunction("exit", llvm::FunctionType::get(
                                                                                       this->builder->getVoidTy(),
                                                                                       this->builder->getInt32Ty(),

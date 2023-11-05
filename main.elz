@@ -1,29 +1,117 @@
 import "ESL/IO";
 import "ESL/String";
 
-funct @void InitGame();         // Initialize game
-funct @void UpdateGame();       // Update game (one frame)
-funct @void DrawGame();         // Draw game (one frame)
-funct @void UnloadGame();       // Unload game
-funct @void UpdateDrawFrame();  // Update and Draw (one frame)
+alias size_t i64;
 
-funct @void InitWindow(width @i32, height @i32, title @*i8);
-funct @void SetTargetFPS(fps @i32);
-funct @bool WindowShouldClose();
-funct @void CloseWindow();
+struct CFile {
+    _ptr  @*i8,    // char* _ptr;
+    _cnt  @i32,    // int   _cnt;
+    _base @*i8,    // char* _base;
+    _flag @i32,    // int   _flag;
+    _file @i32,    // int   _file;
+    _charbuf @i32  // int   _charbuf;
+    _bufsize @i32  // int   _bufsiz;
+    _tmpfname @*i8 // char* _tmpfname;
+}
 
-funct main() {
-    InitWindow(1280, 720, "Snake in Eliz");
-    Println("[Eliz] Window initialized successfully!");
+funct@size_t fwrite(ptr @*i8, size @size_t, nmemb @size_t, stream @*CFile);
+funct @*CFile fopen(filename @*i8, mode @*i8);
+funct @*i8 fgets(string @*i8, length @i32, stream @*CFile);
+funct @i32 fgetc(ptr @*CFile);
 
-    InitGame();
-    SetTargetFPS(60);
+funct @i32 feof(stream @*CFile);
+funct @i32 ferror(stream @*CFile);
+funct @i32 fclose(stream @*CFile);
+funct @size_t fread(buffer @*i8, size @size_t, count @size_t, stream @*CFile);
 
-    while !WindowShouldClose() {
-        UpdateDrawFrame();
+funct @void free(pointer @*i8);
+
+variadic funct @i32 fprintf(stream @*CFile, format @*i8);
+variadic funct @i32 sprintf(buffer @*i8, format @*i8);
+
+struct File {
+    m_ptr @*CFile,
+    m_mode @*i8,
+    m_path @*i8,
+    m_failure @i32,
+    m_closed @bool
+}
+
+funct @File File::open(path @*i8, mode @*i8) {
+    var@*CFile fptr = fopen(path, mode);
+    var@File file = @File {
+        m_ptr: fptr,
+        m_path: path,
+        m_mode: mode,
+        m_closed: false
+    };
+    
+    if fptr == null {
+        file.m_failure = 1;
     }
 
-    Println("[Eliz] Game closed.");
-    UnloadGame();
-    CloseWindow();
+    return file;
+}
+
+funct@bool File::failed(self @File) {
+    return self.m_failure >= 1;
+}
+
+funct@bool File::closed(&self @File) {
+    return (*self).m_closed;
+}
+
+
+funct@String File::getError(self @File) {
+    if self.m_failure == 0 {
+        return String::get("No error");
+    }
+    
+    if self.m_failure == 1 {
+        return String::get("File does not exist");
+    }
+    
+    return String::get("<unknown-error>");
+}
+
+funct@String File::read(&self @File) {
+    if (*self).failed() {
+        return String::new();
+    }
+
+    var@String str = String::new();
+
+    while !feof((*self).m_ptr) {
+        str.push(fgetc((*self).m_ptr));
+    }
+
+    return str;
+}
+
+funct@void File::close(&self @File) {
+    if (*self).failed() return;
+    if (*self).m_ptr == null {
+        return;
+    }
+
+    fclose((*self).m_ptr);
+
+    (*self).m_closed = true;
+}
+
+funct main() {
+    var f = File::open("commits.txt", "r");
+    if f.failed() {
+        // Println(f.getError());
+        Println("Error!");
+        return;
+    }
+    var buffer = f.read();
+    
+    Println("File content: ");
+    Println("{s}", buffer.data());
+
+    Println("finish.");
+
+    f.close();
 }

@@ -1,101 +1,252 @@
 [main.elz | line 1 | col 0]
-<no-ast-representation> (28)
+<no-ast-representation> (29)
 
 [main.elz | line 2 | col 0]
+<no-ast-representation> (29)
+
+[<file> | line 0 | col 0]
 <no-ast-representation> (28)
 
-[main.elz | line 4 | col 0]
-<no-ast-representation> (20)
-
-[main.elz | line 5 | col 0]
-<no-ast-representation> (20)
-
 [main.elz | line 6 | col 0]
-<no-ast-representation> (20)
+<no-ast-representation> (27)
 
-[main.elz | line 7 | col 0]
-<no-ast-representation> (20)
+[main.elz | line 17 | col 0]
+<no-ast-representation> (21)
 
-[main.elz | line 8 | col 0]
-<no-ast-representation> (20)
+[main.elz | line 18 | col 0]
+<no-ast-representation> (21)
 
-[main.elz | line 10 | col 0]
-<no-ast-representation> (20)
+[main.elz | line 19 | col 0]
+<no-ast-representation> (21)
 
-[main.elz | line 11 | col 0]
-<no-ast-representation> (20)
+[main.elz | line 20 | col 0]
+<no-ast-representation> (21)
 
-[main.elz | line 12 | col 0]
-<no-ast-representation> (20)
+[main.elz | line 22 | col 0]
+<no-ast-representation> (21)
 
-[main.elz | line 13 | col 0]
-<no-ast-representation> (20)
+[main.elz | line 23 | col 0]
+<no-ast-representation> (21)
 
-[main.elz | line 15 | col 0]
+[main.elz | line 24 | col 0]
+<no-ast-representation> (21)
+
+[main.elz | line 25 | col 0]
+<no-ast-representation> (21)
+
+[main.elz | line 27 | col 0]
+<no-ast-representation> (21)
+
+[main.elz | line 29 | col 9]
+<no-ast-representation> (21)
+
+[main.elz | line 30 | col 9]
+<no-ast-representation> (21)
+
+[main.elz | line 32 | col 0]
+<no-ast-representation> (27)
+
+[main.elz | line 40 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: File::open
+   RETURN TYPE: File
+   BODY: {
+[main.elz | line 41 | col 4]
+      VAR DECL {
+         NAME: fptr
+         VALUE: [main.elz | line 41 | col 22]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 41 | col 22]
+            IDENTIFIER EXPR: fopen
+            ARGS: {
+[main.elz | line 41 | col 28]
+               IDENTIFIER EXPR: path,
+[main.elz | line 41 | col 34]
+               IDENTIFIER EXPR: mode,
+            }
+         }
+         TYPE: *CFile
+         CONSTANT: false
+         GLOBAL: false
+      },
+[main.elz | line 42 | col 4]
+      VAR DECL {
+         NAME: file
+         VALUE: [main.elz | line 42 | col 20]
+         <no-ast-representation> (10)
+         TYPE: File
+         CONSTANT: false
+         GLOBAL: false
+      },
+[<file> | line 0 | col 0]
+      <no-ast-representation> (22),
+[main.elz | line 53 | col 4]
+      <no-ast-representation> (23),
+   }
+}
+
+[main.elz | line 56 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: File::failed
+   RETURN TYPE: bool
+   BODY: {
+[main.elz | line 57 | col 4]
+      <no-ast-representation> (23),
+   }
+}
+
+[main.elz | line 60 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: File::closed
+   RETURN TYPE: bool
+   BODY: {
+[main.elz | line 61 | col 4]
+      <no-ast-representation> (23),
+   }
+}
+
+[main.elz | line 65 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: File::getError
+   RETURN TYPE: String
+   BODY: {
+[<file> | line 0 | col 0]
+      <no-ast-representation> (22),
+[<file> | line 0 | col 0]
+      <no-ast-representation> (22),
+[main.elz | line 74 | col 4]
+      <no-ast-representation> (23),
+   }
+}
+
+[main.elz | line 77 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: File::read
+   RETURN TYPE: String
+   BODY: {
+[<file> | line 0 | col 0]
+      <no-ast-representation> (22),
+[main.elz | line 82 | col 4]
+      VAR DECL {
+         NAME: str
+         VALUE: [main.elz | line 82 | col 21]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 82 | col 21]
+            <no-ast-representation> (15)
+            ARGS: {
+            }
+         }
+         TYPE: String
+         CONSTANT: false
+         GLOBAL: false
+      },
+[<file> | line 0 | col 0]
+      <no-ast-representation> (24),
+[main.elz | line 88 | col 4]
+      <no-ast-representation> (23),
+   }
+}
+
+[main.elz | line 91 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: File::close
+   RETURN TYPE: void
+   BODY: {
+[<file> | line 0 | col 0]
+      <no-ast-representation> (22),
+[<file> | line 0 | col 0]
+      <no-ast-representation> (22),
+[main.elz | line 97 | col 4]
+      CALL EXPRESSION {
+         CALLER: [main.elz | line 97 | col 4]
+         IDENTIFIER EXPR: fclose
+         ARGS: {
+[main.elz | line 97 | col 12]
+            <no-ast-representation> (12),
+         }
+      },
+[<file> | line 0 | col 0]
+      <no-ast-representation> (3),
+   }
+}
+
+[main.elz | line 102 | col 0]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[main.elz | line 16 | col 4]
-      CALL EXPRESSION {
-         CALLER: [main.elz | line 16 | col 4]
-         IDENTIFIER EXPR: InitWindow
-         ARGS: {
-[main.elz | line 16 | col 15]
-            NUMERIC LITERAL: 1280.000000,
-[main.elz | line 16 | col 21]
-            NUMERIC LITERAL: 720.000000,
-[main.elz | line 16 | col 26]
-            STRING LITERAL: "Snake in Eliz",
+[main.elz | line 103 | col 4]
+      VAR DECL {
+         NAME: f
+         VALUE: [main.elz | line 103 | col 12]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 103 | col 12]
+            <no-ast-representation> (15)
+            ARGS: {
+[main.elz | line 103 | col 23]
+               STRING LITERAL: "commits.txt",
+[main.elz | line 103 | col 38]
+               STRING LITERAL: "r",
+            }
          }
-      },
-[main.elz | line 17 | col 4]
-      CALL EXPRESSION {
-         CALLER: [main.elz | line 17 | col 4]
-         IDENTIFIER EXPR: Println
-         ARGS: {
-[main.elz | line 17 | col 12]
-            STRING LITERAL: "[Eliz] Window initialized successfully!",
-         }
-      },
-[main.elz | line 19 | col 4]
-      CALL EXPRESSION {
-         CALLER: [main.elz | line 19 | col 4]
-         IDENTIFIER EXPR: InitGame
-         ARGS: {
-         }
-      },
-[main.elz | line 20 | col 4]
-      CALL EXPRESSION {
-         CALLER: [main.elz | line 20 | col 4]
-         IDENTIFIER EXPR: SetTargetFPS
-         ARGS: {
-[main.elz | line 20 | col 17]
-            NUMERIC LITERAL: 60.000000,
-         }
+         TYPE: UNDEFINED
+         CONSTANT: false
+         GLOBAL: false
       },
 [<file> | line 0 | col 0]
-      <no-ast-representation> (23),
-[main.elz | line 26 | col 4]
+      <no-ast-representation> (22),
+[main.elz | line 109 | col 4]
+      VAR DECL {
+         NAME: buffer
+         VALUE: [main.elz | line 109 | col 17]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 109 | col 17]
+            <no-ast-representation> (12)
+            ARGS: {
+            }
+         }
+         TYPE: UNDEFINED
+         CONSTANT: false
+         GLOBAL: false
+      },
+[main.elz | line 111 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 26 | col 4]
+         CALLER: [main.elz | line 111 | col 4]
          IDENTIFIER EXPR: Println
          ARGS: {
-[main.elz | line 26 | col 12]
-            STRING LITERAL: "[Eliz] Game closed.",
+[main.elz | line 111 | col 12]
+            STRING LITERAL: "File content: ",
          }
       },
-[main.elz | line 27 | col 4]
+[main.elz | line 112 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 27 | col 4]
-         IDENTIFIER EXPR: UnloadGame
+         CALLER: [main.elz | line 112 | col 4]
+         IDENTIFIER EXPR: Println
          ARGS: {
+[main.elz | line 112 | col 12]
+            STRING LITERAL: "{s}",
+[main.elz | line 112 | col 19]
+            CALL EXPRESSION {
+               CALLER: [main.elz | line 112 | col 19]
+               <no-ast-representation> (12)
+               ARGS: {
+               }
+            },
          }
       },
-[main.elz | line 28 | col 4]
+[main.elz | line 114 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 28 | col 4]
-         IDENTIFIER EXPR: CloseWindow
+         CALLER: [main.elz | line 114 | col 4]
+         IDENTIFIER EXPR: Println
+         ARGS: {
+[main.elz | line 114 | col 12]
+            STRING LITERAL: "finish.",
+         }
+      },
+[main.elz | line 116 | col 4]
+      CALL EXPRESSION {
+         CALLER: [main.elz | line 116 | col 4]
+         <no-ast-representation> (12)
          ARGS: {
          }
       },

@@ -221,6 +221,11 @@ namespace eliz
             }
             pos.end = previous().pos.end;
             res->position = pos;
+            if (curtok.value == ";") {
+                eat(SYMBOL);
+                res->is_opaque = true;
+                return res;
+            }
             eat("{", "Expected '{' before structure declaration");
             while (curtok.name != "R_CBRA" && curtok.type_ != EOFILE)
             {
@@ -238,6 +243,7 @@ namespace eliz
                 }
             }
             eat("}", "Expected '}' after structure declaration");
+            res->is_opaque = false;
             return res;
         }
 
@@ -571,7 +577,7 @@ namespace eliz
         expr *parse_unary_expr()
         {
             node_pos pos = curtok.pos;
-            if (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*")
+            if (curtok.type_ != STRING && (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*"))
             {
                 token op = advance();
                 expr *right = parse_unary_expr();
@@ -795,6 +801,11 @@ namespace eliz
             {
                 eat(KEYWORD);
                 return new null_expr();
+            }
+            else if (tk == CHAR) {
+                auto res = new char_expr(encode_str(eat(CHAR).value)[0]);
+                res->position = pos;
+                return res;
             }
             else
             {

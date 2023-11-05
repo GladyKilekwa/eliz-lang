@@ -1,4 +1,5 @@
-- Better error message (with help text)
-- Struct literal when used with a primitive type considered as cast
-- Added immutability for variables
-- Improved the panic error for div0
+- Added the ability to use a structure inside of itself
+- Implemented opaque structures
+- Implemented the '==' and '!=' operators for ESL/String's
+- Implemented character literals
+- Tried to improve the filesystem [X]
