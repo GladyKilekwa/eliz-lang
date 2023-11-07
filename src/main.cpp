@@ -27,10 +27,12 @@
 // #define DEBUG_MODE
 #define PASS
 
+std::stringstream __canceled_output;
+
 #ifdef DEBUG_MODE
 #define DEBUG std::cout
 #else
-#define DEBUG std::ostringstream()
+#define DEBUG __canceled_output
 #endif
 
 #if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)

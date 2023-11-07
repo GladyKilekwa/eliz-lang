@@ -54,12 +54,18 @@ namespace bsc
 
         triplet() = default;
 
-        bool operator==(const triplet<T1, T2, T3> t)
+        bool operator==(triplet<T1, T2, T3> t)
         {
             return (
                 this->first == t.first &&
                 this->second == t.second &&
                 this->third == t.third);
+        }
+
+        void operator=(triplet<T1, T2, T3> t) {
+            this->first = t.first;
+            this->second = t.second;
+            this->third = t.third;
         }
 
         T1 first;
@@ -72,28 +78,33 @@ namespace bsc
     class triplet_map : public std::vector<triplet<T1, T2, T3>>
     {
     public:
-        triplet_map(std::initializer_list<triplet<T1, T2, T3>> values)
+        triplet_map(std::initializer_list<triplet<T1, T2, T3>> values = {})
         {
-            for (triplet<T1, T2, T3> t : values)
-            {
-                triplet_map::push_back(t);
+            for (auto t: values) {
+                this->push_back(t);
             }
+            // std::for_each(values.begin(), values.end(), [this](triplet<T1, T2, T3> &t) {
+            //     this->push_back(t);
+            // });
         }
 
-        triplet_map() = default;
-
         // Return the triplet where the first element is equal to i
-        triplet<T1, T2, T3> operator[](const T1 i)
+        triplet<T1, T2, T3> operator[](T1 i)
         {
-            for (auto x{triplet_map::begin()}; x != triplet_map::end(); x++)
+            for (auto x{this->begin()}; x != this->end(); x++)
             {
                 if (x->first == i)
                     return *x;
             }
 
-            std::cout << "BASIC_ERROR: Could not find triplet using key: " << i << " (returning first element)\n";
-            return *triplet_map::begin();
+            // "BASIC_ERROR: Could not find triplet using key (returning first element)"
+            return *this->begin();
         }
+
+        // triplet_map<T1, T2, T3>::iterator find(T1 __key) {
+        //     return std::find(this->begin(), this->end(), __key);
+        // }
+
     };
 
     // Returns the string between "start_i__" index and "last_i__"

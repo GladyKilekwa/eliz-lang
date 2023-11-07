@@ -2,4 +2,4 @@
 - Implemented opaque structures
 - Implemented the '==' and '!=' operators for ESL/String's
 - Implemented character literals
-- Tried to improve the filesystem [X]
+- Tried to improve the filesystem [failed]

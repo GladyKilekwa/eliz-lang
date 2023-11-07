@@ -302,7 +302,7 @@ namespace eliz
         return typeToStr(g);
     }
 
-    llvm::Function *getFn(expr *caller, std::vector<EType *> generics)
+    llvm::Function *getFn(expr *caller, std::vector<EType *> generics = {})
     {
         std::map<std::string, std::string> includeFn{
             {"Println", "ESL/IO"},
@@ -1219,7 +1219,7 @@ namespace eliz
 
         llvm::Value *toAssign = value->codegen(CodegenConfig(var->getType()->getNonOpaquePointerElementType()));
 
-        if (toAssign->getType() != var->getType()) {
+        if (toAssign->getType() != var->getType()->getNonOpaquePointerElementType()) {
             ELLVM->warnLog("Value type ("+tyToStr(toAssign->getType())+") does not match with the assigne type ("+tyToStr(var->getType()->getNonOpaquePointerElementType())+")", value->position);
             toAssign = castTo(toAssign, var->getType()->getNonOpaquePointerElementType());
         }
@@ -1355,6 +1355,19 @@ namespace eliz
             v = ELLVM->builder->CreateICmpEQ(
                 v, ELLVM->builder->getInt1(0), "logical.not");
             v = castTo(v, ELLVM->builder->getInt1Ty());
+            return v;
+        }
+        else if (op.name == "MINUS") {
+            llvm::Value *v = rhs->codegen(CodegenConfig());
+            llvm::Value *zero = nullptr;
+            if (v->getType()->isFloatingPointTy()) {
+                zero = llvm::ConstantFP::get(*ELLVM->ctx, llvm::APFloat(0.0));
+                v = ELLVM->builder->CreateFSub(zero, v, "negate.fp");
+            } else if (v->getType()->isIntegerTy()) {
+                zero = llvm::ConstantInt::get(ELLVM->builder->getInt32Ty(), llvm::APInt(32, 0, true));
+                v = ELLVM->builder->CreateSub(zero, v, "negate.int");
+            }
+
             return v;
         }
         else

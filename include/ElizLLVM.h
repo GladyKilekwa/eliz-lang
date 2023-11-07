@@ -25,6 +25,7 @@ namespace eliz
         {"DOUBLE_EQ", "__eq__"},
         {"LOW_EQ", "__le__"},
         {"SUP_EQ", "__ge__"},
+        {"MINUS", "__minus__"},
         {"DESTROY", "__destroy__"},
         {"CAST", "__cast__"}};
 
