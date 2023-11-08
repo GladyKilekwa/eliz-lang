@@ -67,10 +67,11 @@ namespace eliz
 
     llvm::Type *getTyFromName(std::string Name, node_pos ExceptionPos = node_pos())
     {
-        if (Name.empty() || Name == "")
+        if (Name.empty())
             return ELLVM->builder->getVoidTy();
 
         llvm::Type *ret = typeMap[Name];
+        
         if (!ret)
         {
             ELLVM->errLog("Undeclared type usage: '" + Name + "'", ExceptionPos);
@@ -627,7 +628,7 @@ namespace eliz
     {
         LogInexistingMemoryAddress(cfg, this);
         if (!is_fp)
-            return llvm::ConstantInt::get(ELLVM->builder->getInt32Ty(), std::round(value));
+            return llvm::ConstantInt::get(ELLVM->builder->getInt32Ty(), (uint64_t) (value));
         return llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), value);
     }
     llvm::Value *return_stmt::codegen(CodegenConfig cfg)
@@ -668,7 +669,7 @@ namespace eliz
 
         eliz::debug("======= END: return_stmt::codegen(CodegenConfig cfg) =======");
 
-        return ELLVM->builder->CreateRet(castTo(ret_value, ELLVM->currFn->getReturnType()));
+        return ELLVM->builder->CreateRet(castTo(ret_value, ELLVM->currFn->getReturnType(), this->value->position));
     }
     llvm::Value *string_literal_expr::codegen(CodegenConfig cfg)
     {
@@ -754,8 +755,8 @@ namespace eliz
     }
     llvm::Value *llvmdiv(llvm::Value *lhs, llvm::Value *rhs, node_pos position = node_pos())
     {
-        rhs = castTo(rhs, ELLVM->builder->getDoubleTy());
-        lhs = castTo(lhs, ELLVM->builder->getDoubleTy());
+        rhs = castTo(rhs, ELLVM->builder->getDoubleTy(), position);
+        lhs = castTo(lhs, ELLVM->builder->getDoubleTy(), position);
         if (llvm::isa<llvm::ConstantInt>(rhs))
         {
             if (llvm::dyn_cast<llvm::ConstantInt>(rhs)->isZero())
@@ -833,20 +834,19 @@ namespace eliz
         }
 
         if (right->getType() != left->getType())
-            right = castTo(right, left->getType());
+            right = castTo(right, left->getType(), rhs->position);
 
         if (op.name == "PLUS")
         {
             if (left->getType()->isFloatingPointTy())
-                return ELLVM->builder->CreateFAdd(left, right, "bin.fp.add");
+                return ELLVM->builder->CreateFAdd(left, right, "bin.add.fp");
 
             return ELLVM->builder->CreateAdd(left, right, "bin.add");
         }
-
         else if (op.name == "MINUS")
         {
             if (left->getType()->isFloatingPointTy())
-                return ELLVM->builder->CreateFSub(left, right, "bin.fp.sub");
+                return ELLVM->builder->CreateFSub(left, right, "bin.sub.fp");
 
             return ELLVM->builder->CreateSub(left, right, "bin.sub");
         }
@@ -854,7 +854,7 @@ namespace eliz
         else if (op.name == "MUL")
         {
             if (left->getType()->isFloatingPointTy())
-                return ELLVM->builder->CreateFMul(left, right, "bin.fp.mul");
+                return ELLVM->builder->CreateFMul(left, right, "bin.mul.fp");
 
             return ELLVM->builder->CreateMul(left, right, "bin.mul");
         }
@@ -864,40 +864,33 @@ namespace eliz
 
         else if (op.name == "LOW")
         {
-            if (right->getType() != ELLVM->builder->getDoubleTy())
-                right = castTo(right, ELLVM->builder->getDoubleTy());
-
-            if (left->getType() != ELLVM->builder->getDoubleTy())
-                left = castTo(left, ELLVM->builder->getDoubleTy());
-
-            left = ELLVM->builder->CreateFCmpOLT(
+            if (left->getType()->isFloatingPointTy()) {
+                left = ELLVM->builder->CreateFCmpOLT(
                 left,
                 right,
-                "cmp.olt");
+                "cmp.lt.fp");
+            } else {
+                left = ELLVM->builder->CreateICmpSLT(left, right,"cmp.lt");
+            }
         }
         else if (op.name == "SUP")
         {
-            if (right->getType() != ELLVM->builder->getDoubleTy())
-                right = castTo(right, ELLVM->builder->getDoubleTy());
-
-            if (left->getType() != ELLVM->builder->getDoubleTy())
-                left = castTo(left, ELLVM->builder->getDoubleTy());
-
-            left = ELLVM->builder->CreateFCmpOGT(
+            if (left->getType()->isFloatingPointTy()) {
+                left = ELLVM->builder->CreateFCmpOGT(
                 left,
                 right,
-                "cmp.ogt");
+                "cmp.gt.fp");
+            } else {
+                left = ELLVM->builder->CreateICmpSGT(left, right,"cmp.gt");
+            }
         }
         else if (op.name == "NOT_EQ")
         {
-            if (right->getType() != left->getType())
-                right = castTo(right, left->getType());
-
             if (left->getType()->isFloatingPointTy())
                 left = ELLVM->builder->CreateFCmpUNE(
                     left,
                     right,
-                    "fcmp.ne");
+                    "cmp.ne.fp");
 
             else
                 left = ELLVM->builder->CreateICmpNE(
@@ -907,14 +900,11 @@ namespace eliz
         }
         else if (op.name == "DOUBLE_EQ")
         {
-            if (right->getType() != left->getType())
-                right = castTo(right, left->getType());
-
             if (left->getType()->isFloatingPointTy())
                 left = ELLVM->builder->CreateFCmpUNE(
                     left,
                     right,
-                    "fcmp.eq");
+                    "cmp.eq.fp");
 
             else
                 left = ELLVM->builder->CreateICmpEQ(
@@ -924,43 +914,39 @@ namespace eliz
         }
         else if (op.name == "LOW_EQ")
         {
-            if (right->getType() != ELLVM->builder->getDoubleTy())
-                right = castTo(right, ELLVM->builder->getDoubleTy());
-
-            if (left->getType() != ELLVM->builder->getDoubleTy())
-                left = castTo(left, ELLVM->builder->getDoubleTy());
-
-            left = ELLVM->builder->CreateFCmpOLE(
+            if (left->getType()->isFloatingPointTy()) {
+                left = ELLVM->builder->CreateFCmpOLE(
                 left,
                 right,
-                "cmp.ole");
+                "cmp.le.fp");
+            } else {
+                left = ELLVM->builder->CreateICmpSLE(left, right,"cmp.le");
+            }
         }
         else if (op.name == "SUP_EQ")
         {
-            if (right->getType() != ELLVM->builder->getDoubleTy())
-                right = castTo(right, ELLVM->builder->getDoubleTy());
-
-            if (left->getType() != ELLVM->builder->getDoubleTy())
-                left = castTo(left, ELLVM->builder->getDoubleTy());
-
-            left = ELLVM->builder->CreateFCmpOGE(
+            if (left->getType()->isFloatingPointTy()) {
+                left = ELLVM->builder->CreateFCmpOGE(
                 left,
                 right,
-                "cmp.oge");
+                "cmp.ge.fp");
+            } else {
+                left = ELLVM->builder->CreateICmpSGE(left, right,"cmp.ge");
+            }
         }
         else if (op.name == "AND")
         {
             // &&/and
-            left = castTo(left, ELLVM->builder->getInt1Ty());
-            right = castTo(right, ELLVM->builder->getInt1Ty());
+            // left = castTo(left, ELLVM->builder->getInt1Ty());
+            // right = castTo(right, ELLVM->builder->getInt1Ty());
 
             left = ELLVM->builder->CreateAnd(left, right, "bin.and");
         }
         else if (op.name == "OR")
         {
             // ||/or
-            left = castTo(left, ELLVM->builder->getInt1Ty());
-            right = castTo(right, ELLVM->builder->getInt1Ty());
+            // left = castTo(left, ELLVM->builder->getInt1Ty());
+            // right = castTo(right, ELLVM->builder->getInt1Ty());
 
             left = ELLVM->builder->CreateOr(left, right, "bin.or");
         }

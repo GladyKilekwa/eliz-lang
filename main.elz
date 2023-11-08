@@ -1,22 +1,15 @@
 import "ESL/IO";
-import "ESL/Fmt";
 import "ESL/String";
 
-struct Allocator {
-
-}
-
-funct<T>@T Allocator::alloc(size @i64) {
-    
-}
-
-struct Ptr<T> {
-    _ptr @*T,
-    _size @i64
-}
-
-funct<T>@Ptr<T> Ptr::new()
-
 funct main() {
-    const@i64 s = @i64(100);
+    // 25,403
+    var@i64 bin = 0b110001100111011;
+    var@i64 dec = 0d25403;
+    var@i64 hex = 0x0633b;
+    var@i64 n   = 25_403;
+    
+    Println("Binary:  {d}", bin);
+    Println("Decimal: {d}", dec);
+    Println("Hexa:    {d}", hex);
+    Println("Normal:  {d}", n);
 }

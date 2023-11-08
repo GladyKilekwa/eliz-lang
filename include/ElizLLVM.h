@@ -20,6 +20,7 @@ namespace eliz
         {"MINUS", "__sub__"},
         {"MUL", "__mul__"},
         {"LOW", "__lt__"},
+        {"DIV", "__div__"},
         {"SUP", "__gt__"},
         {"NOT_EQ", "__ne__"},
         {"DOUBLE_EQ", "__eq__"},

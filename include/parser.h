@@ -740,7 +740,23 @@ namespace eliz
                         res->position = pos;
                         return res;
                     }
-                    auto res = new numeric_literal_expr((double)(std::stoi(num)), false);
+
+                    uint64_t val = 0;
+                    if (num.size() >= 3 && num.at(0) == '0') {
+                        if (num.at(1) == 'x') {
+                            val = std::stoul(num, nullptr, 16);
+                        } else if (num.at(1) == 'b') {
+                            val = std::stoul(bsc::split(num, 'b')[1], nullptr, 2);
+                        } else if (num.at(1) == 'o') {
+                            val = std::stoul(bsc::split(num, 'o')[1], nullptr, 8);
+                        } else if (num.at(1) == 'd') {
+                            val = std::stoul(bsc::split(num, 'd')[1], nullptr, 10);
+                        }
+                    } else {
+                        val = std::stoul(num);
+                    }
+
+                    auto res = new numeric_literal_expr((double) val, false);
                     res->position = pos;
                     return res;
                 }

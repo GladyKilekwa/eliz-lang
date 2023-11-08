@@ -24,7 +24,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 #define PASS
 
 std::stringstream __canceled_output;

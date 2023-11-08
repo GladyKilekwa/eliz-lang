@@ -382,7 +382,7 @@ namespace eliz
 
                     if (it == code.end())
                     {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unterminated character literal", file_name, line, col-1, col).log();
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unterminated character literal", file_name, line, col - 1, col).log();
                         exit(EXIT_FAILURE);
                     }
 
@@ -391,12 +391,13 @@ namespace eliz
 
                     if (it == code.end())
                     {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unterminated character literal", file_name, line, col-1, col).log();
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unterminated character literal", file_name, line, col - 1, col).log();
                         exit(EXIT_FAILURE);
                     }
 
-                    if (dit != '\'') {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unexpected character '"+std::string(1, dit)+"' while expecting a quote", file_name, line, col-1, col).log();
+                    if (dit != '\'')
+                    {
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unexpected character '" + std::string(1, dit) + "' while expecting a quote", file_name, line, col - 1, col).log();
                         exit(EXIT_FAILURE);
                     }
 
@@ -414,6 +415,80 @@ namespace eliz
                     node_pos pos(line, col - 1, file_name);
                     std::string num;
                     bool is_fp = false;
+
+                    if (dit == '0')
+                    {
+                        if (it + 1 != code.end())
+                        {
+                            if (dit1 == 'x')
+                            {
+                                it += 2;
+                                col += 2;
+
+                                do
+                                {
+                                    if (isalpha(dit) && !(tolower(dit) == 'a' || tolower(dit) == 'b' || tolower(dit) == 'c' || tolower(dit) == 'd' || tolower(dit) == 'e' || tolower(dit) == 'f'))
+                                    {
+                                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Invalid syntax for a hexadecimal number", pos.file, pos.line, pos.start, col).log();
+                                        exit(EXIT_FAILURE);
+                                    }
+
+                                    num.push_back(dit);
+                                    incit;
+                                } while (isdigit(dit) || isalpha(dit));
+                                num = "0x" + bsc::toLower(num);
+                                DEBUG << "\nHexadecimal value: (" << num << ")\n";
+                                DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::toLower(num), nullptr, 16)) << ")\n";
+                            }
+                            else if (dit1 == 'b')
+                            {
+                                it += 2;
+                                col += 2;
+
+                                do
+                                {
+                                    if (dit != '0' && dit != '1')
+                                    {
+                                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Invalid syntax for a binary number", pos.file, pos.line, pos.start, col).log();
+                                        exit(EXIT_FAILURE);
+                                    }
+
+                                    num.push_back(dit);
+                                    incit;
+                                } while (isdigit(dit));
+                                num = "0b" + num;
+                                DEBUG << "\nBinary value: (" << num << ")\n";
+                                DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::split(num, 'b')[1], nullptr, 2)) << ")\n";
+                            }
+                            else if (dit1 == 'd')
+                            {
+                                it += 2;
+                                col += 2;
+
+                                do
+                                {
+                                    num.push_back(dit);
+                                    incit;
+
+                                    // if (it + 1 == code.end())
+                                    //     break;
+                                } while (isdigit(dit));
+                                num = "0d" + num;
+                                DEBUG << "\nDecimal value: (" << num << ")\n";
+                                DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::split(num, 'd')[1], nullptr, 10)) << ")\n";
+                            }
+
+                            if (!num.empty())
+                            {
+                                pos.end = col - 1;
+                                res.push_back(token(token_types::CONSTANT, num, "<CONSTANT>", pos));
+                                DEBUG << "Curchar: " << *it << std::endl;
+                                continue;
+                            }
+                        }
+
+                    }
+
                     while (isdigit(dit) || dit == '.' || dit == '_')
                     {
                         if (dit == '.')
@@ -421,7 +496,7 @@ namespace eliz
                             if (is_fp)
                             {
                                 eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "More than one dot is not allowed in a floating point value", file_name, line, col).log();
-                                exit(1);
+                                exit(EXIT_FAILURE);
                             }
                             is_fp = true;
                         }
