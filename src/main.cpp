@@ -152,7 +152,7 @@ namespace eliz
         case stmt::FUNC_DEF_STMT:
             res << GETW << "FUNCTION DEFINITION {\n";
             repr_width++;
-            res << GETW << "SYMBOL: " << stmtToStr(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->symbol) << "\n"
+            res << GETW << "SYMBOL: " << bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->symbol->toString() << "\n"
                 << GETW << "RETURN TYPE: " << (bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type != nullptr ? (typeToStr(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type) + "\n") : "UNDEFINED\n")
                 << GETW << "BODY: {\n";
 
@@ -364,7 +364,7 @@ namespace eliz
         case stmt::FUNC_DEF_STMT:
         {
             auto fn = bsc::getDerivedFromBase<stmt, func_def_stmt>(node);
-            ss << (fn->proto->variadic ? "variadic " : "") << "funct @" << eliz::typeToStr(fn->proto->ret_type) << " " << ast_node_to_string(fn->proto->symbol) << "() {\n";
+            ss << (fn->proto->variadic ? "variadic " : "") << "funct @" << eliz::typeToStr(fn->proto->ret_type) << " " << fn->proto->symbol->toString() << "() {\n";
             node_str_offset++;
             for (stmt *s : fn->body)
             {

@@ -77,25 +77,27 @@ namespace eliz
         }
     };
 
-    class GenericTy : public EType {
+    class GenericTy : public EType
+    {
     public:
         BaseType *base;
-        std::vector<EType*> parameters;
+        std::vector<EType *> parameters;
 
-        GenericTy(BaseType *Base, std::vector<EType*> GenericParameters)
+        GenericTy(BaseType *Base, std::vector<EType *> GenericParameters)
             : base(Base), parameters(GenericParameters)
         {
             tag = GENERIC_TYPE;
         }
 
-        GenericTy(std::string Base, std::vector<EType*> GenericParameters)
+        GenericTy(std::string Base, std::vector<EType *> GenericParameters)
             : parameters(GenericParameters)
         {
             base = new BaseType(Base);
             tag = GENERIC_TYPE;
         }
 
-        GenericTy() {
+        GenericTy()
+        {
             tag = GENERIC_TYPE;
         }
     };
@@ -106,18 +108,18 @@ namespace eliz
         bool load = true;
         llvm::BasicBlock *condBB = nullptr;
         llvm::BasicBlock *endBB = nullptr;
-        std::vector<llvm::Type*> genericParams;
+        std::vector<llvm::Type *> genericParams;
         std::string namespaceID;
         llvm::Type *ty = nullptr;
         bool modifyValue = false;
 
-        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type*> GenericParams = {}, std::string NamespaceID = "", llvm::Type* Type = nullptr, bool ModifyingValue = false) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type), modifyValue(ModifyingValue)
+        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type *> GenericParams = {}, std::string NamespaceID = "", llvm::Type *Type = nullptr, bool ModifyingValue = false) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type), modifyValue(ModifyingValue)
         {
         }
 
-        CodegenConfig(llvm::Type *Type): ty(Type) {}
+        CodegenConfig(llvm::Type *Type) : ty(Type) {}
 
-        CodegenConfig() {};
+        CodegenConfig(){};
         ~CodegenConfig()
         {
             if (condBB)
@@ -126,17 +128,21 @@ namespace eliz
                 delete endBB;
         }
 
-        bool inNamespace() {
+        bool inNamespace()
+        {
             return !this->namespaceID.empty();
         }
 
-        std::string getNamespaceString() {
+        std::string getNamespaceString()
+        {
             return this->namespaceID.empty() ? "" : this->namespaceID + "::";
         }
     };
 
+    std::string typeToStr(eliz::EType *ty);
+
     class stmt;
-    
+
     class expr;
     class binary_expr;
     class unary_expr;
@@ -362,15 +368,98 @@ namespace eliz
         llvm::Value *codegen(CodegenConfig);
     };
 
+    typedef enum FunctionSymbolType {
+        UNDEFINED_FUNC,
+        BASE_FUNC,
+        METHOD_IMPL_FUNC,
+        STRING_FUNC
+    } FunctionSymbolType;
+
+    class FunctionSymbol
+    {
+    public:
+        FunctionSymbolType type;
+        node_pos position;
+
+        FunctionSymbol(): type(UNDEFINED_FUNC) {}
+        virtual ~FunctionSymbol() {}
+
+        virtual auto toString() -> std::string {
+            return "<unknown-fn-symbol>";
+        }
+    };
+
+    class BaseFn: public FunctionSymbol {
+    public:
+        EType *symbol;
+
+        BaseFn(EType *Name): symbol(Name) {
+            this->type = FunctionSymbolType::BASE_FUNC;
+        }
+
+        BaseFn(identifier_expr *Name) {
+            this->symbol = new BaseType(Name->symbol);
+            this->type = FunctionSymbolType::BASE_FUNC;
+        }
+
+        BaseFn(std::string Name) {
+            this->symbol = new BaseType(Name);
+            this->type = FunctionSymbolType::BASE_FUNC;
+        }
+
+        BaseFn() {
+            this->type = FunctionSymbolType::BASE_FUNC;
+        }
+
+        auto toString() -> std::string {
+            return typeToStr(this->symbol);
+        }
+    };
+
+    class StringFn: public FunctionSymbol {
+    public:
+        std::string name;
+
+        StringFn(std::string Name): name(Name) {
+            this->type = FunctionSymbolType::STRING_FUNC;
+        }
+
+        StringFn() {
+            this->type = FunctionSymbolType::STRING_FUNC;
+        }
+
+        auto toString() -> std::string {
+            return this->name;
+        }
+    };
+
+    class MethodImplFn: public FunctionSymbol {
+    public:
+        BaseFn *lhs;
+        std::string rhs;
+
+        MethodImplFn(BaseFn *Left, std::string Right): lhs(Left), rhs(Right) {
+            this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
+        }
+
+        MethodImplFn() {
+            this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
+        }
+
+        auto toString() -> std::string {
+            return this->lhs->toString() + "::" + this->rhs;
+        }
+    };
+
     class func_proto_stmt : public stmt
     {
     public:
         std::vector<bsc::triplet<std::string, EType *, bool>> parameters;
-        expr *symbol;
+        FunctionSymbol *symbol;
         EType *ret_type;
         bool variadic;
         std::vector<std::string> generic_params;
-        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, expr *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {})
+        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {})
             : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic), generic_params(generic_params)
         {
             tag = FUNC_PROTO_STMT;
@@ -420,14 +509,14 @@ namespace eliz
     class call_expr : public expr
     {
     public:
-        std::vector<EType*> generic_params;
+        std::vector<EType *> generic_params;
         std::vector<expr *> args;
         expr *caller;
         call_expr()
         {
             tag = CALL_EXPR;
         }
-        call_expr(std::vector<expr *> args, expr *caller, std::vector<EType*> generic_params = {})
+        call_expr(std::vector<expr *> args, expr *caller, std::vector<EType *> generic_params = {})
             : args(args), caller(caller), generic_params(generic_params)
         {
             tag = CALL_EXPR;
@@ -714,41 +803,49 @@ namespace eliz
         llvm::Value *codegen(CodegenConfig);
     };
 
-    class namespace_decl : public stmt {
+    class namespace_decl : public stmt
+    {
     public:
         identifier_expr *name;
-        std::vector<stmt*> body;
+        std::vector<stmt *> body;
 
-        namespace_decl(identifier_expr *Name, std::vector<stmt*> Body)
-        : name(Name), body(Body) {
+        namespace_decl(identifier_expr *Name, std::vector<stmt *> Body)
+            : name(Name), body(Body)
+        {
             tag = NAMESPACE_DECL;
         }
 
-        namespace_decl() {
+        namespace_decl()
+        {
             tag = NAMESPACE_DECL;
         }
 
         llvm::Value *codegen(CodegenConfig);
     };
 
-    class null_expr: public expr {
+    class null_expr : public expr
+    {
     public:
-        null_expr() {
+        null_expr()
+        {
             tag = NULL_EXPR;
         }
 
         llvm::Value *codegen(CodegenConfig);
     };
 
-    class char_expr: public expr {
+    class char_expr : public expr
+    {
     public:
         char value;
 
-        char_expr(char Value): value(Value) {
+        char_expr(char Value) : value(Value)
+        {
             tag = CHAR_EXPR;
         }
 
-        char_expr() {
+        char_expr()
+        {
             tag = CHAR_EXPR;
         }
 
@@ -770,9 +867,8 @@ namespace eliz
         case EType::ETypeTag::ARRAY_OF:
             return std::string("[") + std::to_string(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size) + "]" + (typeToStr(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType));
         case EType::GENERIC_TYPE:
-            return typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->base) + "<" + bsc::join(bsc::transformTo<EType*, std::string>(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters, typeToStr), ", ") + ">";
+            return typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->base) + "<" + bsc::join(bsc::transformTo<EType *, std::string>(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters, typeToStr), ", ") + ">";
         case EType::ETypeTag::UNKNOWN_TYPE:
-            return "<unknown-type>";
         default:
             return "<unknown-type>";
         }
@@ -809,6 +905,12 @@ namespace eliz
 
         case stmt::RETURN_STMT:
             return "return " + stmtToStr(bsc::getDerivedFromBase<stmt, return_stmt>(s)->value);
+
+        case stmt::NULL_EXPR:
+            return "null";
+
+        case stmt::CHAR_EXPR:
+            return "'" + std::string(1, bsc::getDerivedFromBase<stmt, char_expr>(s)->value) + "'";
 
         default:
             return "<tag-" + std::to_string((int)s->tag) + ">";

@@ -110,6 +110,22 @@ funct@void String::push(&self @String, ch @i8) {
     (*self)._size = (*self)._size + 1;
 }
 
+funct@void String::clear(&self @String) {
+    (*self)._size = 0;
+}
+
+funct@i8 String::at(self @String, index @i64) {
+    if self._size <= index {
+        return null;
+    }
+
+    return self._ptr[index];
+}
+
+funct@bool String::empty(self @String) {
+    return self.size() <= 0;
+}
+
 funct@bool String::__eq__(lhs @String, rhs @String) {
     var@i64 ctr = 0;
     

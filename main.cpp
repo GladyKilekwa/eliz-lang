@@ -1,3 +1,6 @@
+
+#include <windows.h>
+
 int main() {
-    int a = 0xG00F;
+    HWND win = CreateWindowExA(0, "Win", "Win", 0, 0, 0, 500, 500, NULL, NULL, NULL, NULL);
 }

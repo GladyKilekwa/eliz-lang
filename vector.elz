@@ -1,0 +1,77 @@
+import "ESL/IO";
+import "ESL/Fmt";
+import "ESL/Memory";
+// import "ESL/String";
+
+struct Vector<T> {
+    _size  @i64,
+    _alloc @i64,
+    _ptr   @*T
+}
+
+funct<T>@Vector<T> Vector::new() {
+    var@*T allocated = malloc(1024 * sizeof @T);
+
+    if allocated == null {
+        Println("[ESL:Vector] Failed to allocate memory for the String");
+        exit(1);
+    }
+
+    return @Vector<T> {
+        _size: 0,
+        _alloc: 1024,
+        _ptr: allocated
+    };
+}
+
+funct<T>@*T Vector::data(self@Vector<T>) {
+    var@*T s = malloc(self._size * sizeof @T + 1);
+    memcpy(s, self._ptr, self._size * sizeof @T);
+    s[self._size * sizeof @T + 1] = null;
+    return s;
+}
+
+funct<T>@T Vector::size(self@Vector<T>) {
+    return self._size;
+}
+
+funct<T>@void Vector::push(&self @Vector<T>, value @T) {
+    if (*self)._alloc <= (*self)._size+1 {
+        (*self)._alloc = ((*self)._size+1) * 2;
+        (*self)._ptr = realloc((*self)._ptr, (*self)._alloc * sizeof @T);
+
+        if (*self)._ptr == null {
+            Println("[ESL:String] Failed to reallocate memory for the String");
+            exit(1);
+        }
+    }
+
+    (*self)._ptr[(*self)._size] = value;
+    (*self)._size = (*self)._size + 1;
+}
+
+funct<T>@void Vector::clear(&self @Vector<T>) {
+    (*self)._size = 0;
+}
+
+funct<T>@T Vector::at(self @Vector<T>, index @i64) {
+    if self._size <= index {
+        return null;
+    }
+
+    return self._ptr[index];
+}
+
+funct<T>@bool Vector::empty(self @Vector<T>) {
+    return self.size!<T>() <= 0;
+}
+
+funct main() {
+    var v = Vector::new!<i32>();
+    v.push!<i32>(30);
+    v.push!<i32>(90);
+    v.push(00);
+
+    Println("{d}", v.at!<i32>(0));
+    Println("{d}", v.at!<i32>(1));
+}

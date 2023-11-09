@@ -1,15 +1,28 @@
 import "ESL/IO";
-import "ESL/String";
+import "ESL/Fmt";
+
+struct List<T> {
+    _size @i64,
+    _ptr @*T
+}
+
+funct<T>@List<T> List() {
+    return @List<T> {
+        _size: 0,
+        _ptr: malloc(1024 * sizeof @T)
+    };
+}
+
+funct<T>@void List<T>::clear(&self@List<T>, value @T) {
+    (*self)._size = 0;
+}
+funct@void "ZnSomeMangledC++Name"();
 
 funct main() {
-    // 25,403
-    var@i64 bin = 0b110001100111011;
-    var@i64 dec = 0d25403;
-    var@i64 hex = 0x0633b;
-    var@i64 n   = 25_403;
-    
-    Println("Binary:  {d}", bin);
-    Println("Decimal: {d}", dec);
-    Println("Hexa:    {d}", hex);
-    Println("Normal:  {d}", n);
+    var@List<i32> l = List!<i32>();
+    l._size = 100;
+
+    Println("Size: {d}", l._size);
+    l.clear!<i32>();
+    Println("Size: {d}", l._size);
 }

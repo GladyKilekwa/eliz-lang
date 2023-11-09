@@ -293,7 +293,12 @@ namespace eliz
             if (curtok.value == "<")
             {
                 eat(OPERATOR);
-                generic_params.push_back(eat(IDENTIFIER).value);
+                do
+                {
+                    generic_params.push_back(eat(IDENTIFIER).value);
+                    if (curtok.value != ">")
+                        eat(",", "Expected a ',' or '>' after the generic type identifier");
+                } while (curtok.value != ">");
                 eat(">", "Expected a '>' after generic parameters");
             }
 
@@ -305,7 +310,7 @@ namespace eliz
             else
                 ret_type = new EType;
 
-            expr *name = parse_scope_res();
+            FunctionSymbol *name = parse_func_symbol();
 
             std::vector<expr *> args;
             std::vector<bsc::triplet<std::string, EType *, bool>> params;
@@ -351,6 +356,29 @@ namespace eliz
             res->position = pos;
 
             return res;
+        }
+
+        FunctionSymbol *parse_func_symbol() {
+            if (curtok.type_ == token_types::STRING) {
+                auto res = new StringFn(eat(STRING).value);
+                res->position = previous().pos;
+                return res;
+            }
+
+            EType *base_type = parse_type();
+            BaseFn *base = new BaseFn(base_type);
+            base->position = base_type->position;
+
+            if (curtok.name == "SCOPE") {
+                eat(OPERATOR);
+                std::string right = eat(IDENTIFIER).value;
+                auto res = new MethodImplFn(base, right);
+                res->position = base->position;
+                res->position.end = previous().pos.end;
+                return res;
+            }
+
+            return base;
         }
 
         stmt *parse_func_def()
@@ -616,11 +644,16 @@ namespace eliz
             {
                 eat(SYMBOL);
                 eat(OPERATOR);
-                generics.push_back(parse_type());
+                do
+                {
+                    generics.push_back(parse_type());
+                    if (curtok.value != ">")
+                        eat(",", "Expected a ',' or '>' after the generic parameter");
+                } while (curtok.value != ">");
                 eat(">", "Expected a '>' after generic parameters");
             }
 
-            if (curtok.value == "(")
+            while (curtok.value == "(")
             {
                 member = parse_call_expr(member, generics);
             }

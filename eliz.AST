@@ -5,88 +5,79 @@
 <no-ast-representation> (29)
 
 [main.elz | line 4 | col 0]
+<no-ast-representation> (27)
+
+[main.elz | line 9 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: List
+   RETURN TYPE: List<T>
+   BODY: {
+[main.elz | line 10 | col 4]
+      <no-ast-representation> (23),
+   }
+}
+
+[main.elz | line 16 | col 0]
+FUNCTION DEFINITION {
+   SYMBOL: List<T>::clear
+   RETURN TYPE: void
+   BODY: {
+[<file> | line 0 | col 0]
+      <no-ast-representation> (3),
+   }
+}
+
+[main.elz | line 19 | col 0]
+<no-ast-representation> (21)
+
+[main.elz | line 21 | col 0]
 FUNCTION DEFINITION {
    SYMBOL: main
    RETURN TYPE: <unknown-type>
    BODY: {
-[main.elz | line 6 | col 4]
+[main.elz | line 22 | col 4]
       VAR DECL {
-         NAME: bin
-         VALUE: [main.elz | line 6 | col 18]
-         <no-ast-representation> (5)
-         TYPE: i64
+         NAME: l
+         VALUE: [main.elz | line 22 | col 22]
+         CALL EXPRESSION {
+            CALLER: [main.elz | line 22 | col 22]
+            IDENTIFIER EXPR: List
+            ARGS: {
+            }
+         }
+         TYPE: List<i32>
          CONSTANT: false
          GLOBAL: false
       },
-[main.elz | line 7 | col 4]
-      VAR DECL {
-         NAME: dec
-         VALUE: [main.elz | line 7 | col 18]
-         <no-ast-representation> (5)
-         TYPE: i64
-         CONSTANT: false
-         GLOBAL: false
-      },
-[main.elz | line 8 | col 4]
-      VAR DECL {
-         NAME: hex
-         VALUE: [main.elz | line 8 | col 18]
-         <no-ast-representation> (5)
-         TYPE: i64
-         CONSTANT: false
-         GLOBAL: false
-      },
-[main.elz | line 9 | col 4]
-      VAR DECL {
-         NAME: n
-         VALUE: [main.elz | line 9 | col 18]
-         <no-ast-representation> (5)
-         TYPE: i64
-         CONSTANT: false
-         GLOBAL: false
-      },
-[main.elz | line 11 | col 4]
+[<file> | line 0 | col 0]
+      <no-ast-representation> (3),
+[main.elz | line 25 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 11 | col 4]
+         CALLER: [main.elz | line 25 | col 4]
          IDENTIFIER EXPR: Println
          ARGS: {
-[main.elz | line 11 | col 12]
-            STRING LITERAL: "Binary:  {d}",
-[main.elz | line 11 | col 28]
-            IDENTIFIER EXPR: bin,
+[main.elz | line 25 | col 12]
+            STRING LITERAL: "Size: {d}",
+[main.elz | line 25 | col 25]
+            <no-ast-representation> (12),
          }
       },
-[main.elz | line 12 | col 4]
+[main.elz | line 26 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 12 | col 4]
-         IDENTIFIER EXPR: Println
+         CALLER: [main.elz | line 26 | col 4]
+         <no-ast-representation> (12)
          ARGS: {
-[main.elz | line 12 | col 12]
-            STRING LITERAL: "Decimal: {d}",
-[main.elz | line 12 | col 28]
-            IDENTIFIER EXPR: dec,
          }
       },
-[main.elz | line 13 | col 4]
+[main.elz | line 27 | col 4]
       CALL EXPRESSION {
-         CALLER: [main.elz | line 13 | col 4]
+         CALLER: [main.elz | line 27 | col 4]
          IDENTIFIER EXPR: Println
          ARGS: {
-[main.elz | line 13 | col 12]
-            STRING LITERAL: "Hexa:    {d}",
-[main.elz | line 13 | col 28]
-            IDENTIFIER EXPR: hex,
-         }
-      },
-[main.elz | line 14 | col 4]
-      CALL EXPRESSION {
-         CALLER: [main.elz | line 14 | col 4]
-         IDENTIFIER EXPR: Println
-         ARGS: {
-[main.elz | line 14 | col 12]
-            STRING LITERAL: "Normal:  {d}",
-[main.elz | line 14 | col 28]
-            IDENTIFIER EXPR: n,
+[main.elz | line 27 | col 12]
+            STRING LITERAL: "Size: {d}",
+[main.elz | line 27 | col 25]
+            <no-ast-representation> (12),
          }
       },
    }
