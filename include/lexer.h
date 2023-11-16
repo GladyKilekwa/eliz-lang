@@ -377,7 +377,8 @@ namespace eliz
                 /* Character lexing */
                 if (dit == '\'')
                 {
-                    char c;
+                    node_pos position = node_pos(line, col-1, this->file_name);
+                    std::string c;
                     incit;
 
                     if (it == code.end())
@@ -386,7 +387,18 @@ namespace eliz
                         exit(EXIT_FAILURE);
                     }
 
-                    c = dit;
+                    c += dit;
+
+                    if (dit == '\\')
+                    {
+                        incit;
+                        if (it == code.end())
+                        {
+                            Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Unterminated character literal", file_name, line, col - 1, col).log();
+                            exit(EXIT_FAILURE);
+                        }
+                        c += dit;
+                    }
                     incit;
 
                     if (it == code.end())
@@ -401,8 +413,9 @@ namespace eliz
                         exit(EXIT_FAILURE);
                     }
 
+                    position.end = col;
                     incit;
-                    res.push_back(token(token_types::CHAR, std::string(1, c), "<CHAR>"));
+                    res.push_back(token(token_types::CHAR, c, "<CHAR>", position));
                 }
 
                 /* Numeric literals lexing */
@@ -486,7 +499,6 @@ namespace eliz
                                 continue;
                             }
                         }
-
                     }
 
                     while (isdigit(dit) || dit == '.' || dit == '_')

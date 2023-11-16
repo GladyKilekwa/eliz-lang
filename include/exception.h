@@ -66,9 +66,10 @@ namespace eliz
         if (!this->filename.has_value())
             return "";
 
-        std::ifstream f(this->filename.value());
-        if (!f.is_open())
+        if (!OPENED_FILES.count(this->filename.value()))
             return "";
+
+        std::stringstream f(OPENED_FILES[this->filename.value()]);
 
         std::string line;
         std::stringstream ss;
@@ -131,8 +132,6 @@ namespace eliz
                 }
             }
         }
-
-        f.close();
 
         return ss.str();
     }

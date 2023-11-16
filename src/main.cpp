@@ -24,7 +24,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-#define DEBUG_MODE
+// #define DEBUG_MODE
 #define PASS
 
 std::stringstream __canceled_output;
@@ -44,6 +44,8 @@ namespace FS = std::filesystem;
 #include <experimental/filesystem>
 namespace FS = std::experimental::filesystem;
 #endif
+
+std::map<FS::path, std::string> OPENED_FILES;
 
 #ifndef WEXITSTATUS
 #define WEXITSTATUS(e) (((e)&0xC0000000) == 0)
@@ -241,6 +243,7 @@ namespace eliz
         }
 
         code = codeOpt.value();
+        OPENED_FILES[FS::path(file)] = code;
 
         if (code.empty() || (code.size() <= 1 && code[0] == '\0'))
         {

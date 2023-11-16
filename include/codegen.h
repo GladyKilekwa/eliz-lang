@@ -109,7 +109,7 @@ namespace eliz
             {
                 tys.push_back(getTyFromEType(t));
             }
-            return llvm::StructType::create(tys, "tuple.struct");
+            return llvm::StructType::create(tys, "tuple("+bsc::join(bsc::transformTo<llvm::Type*, std::string>(tys, tyToStr), ", ")+")");
         }
         case EType::ETypeTag::GENERIC_TYPE:
         {
@@ -120,6 +120,7 @@ namespace eliz
                 ELLVM->errLog("Undeclared generic type named: '" + t->base->id + "'", t->position);
                 exit(EXIT_FAILURE);
             }
+
             struct_decl_stmt *str = virtualTypes[t->base->id];
 
             if (t->parameters.size() < str->generic_params.size())
@@ -132,51 +133,61 @@ namespace eliz
                 ELLVM->warnLog("Expected " + std::to_string(str->generic_params.size()) + " type parameters for generic type, but " + std::to_string(t->parameters.size()) + " were given (ignoring the rest)", t->position);
             }
 
-            std::string generic_text = t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(bsc::transformTo<EType *, llvm::Type *>(t->parameters, getTyFromEType), tyToStr), ", ") + ">";
-            auto final_ty = llvm::StructType::create(*ELLVM->ctx, "struct." + generic_text);
+            std::vector<llvm::Type *> tys = bsc::transformTo<EType *, llvm::Type *>(t->parameters, getTyFromEType);
+            str->codegen(CodegenConfig().setGeneric(tys));
+            std::string generic_text = t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(tys, tyToStr), ", ") + ">";
 
-            std::map<std::string, llvm::Type *> overridedTypes;
-            for (uint64_t i = 0; i < str->generic_params.size(); i++)
+            // auto final_ty = llvm::StructType::create(*ELLVM->ctx, "struct." + generic_text);
+
+            // std::map<std::string, llvm::Type *> overridedTypes;
+            // for (uint64_t i = 0; i < str->generic_params.size(); i++)
+            // {
+            //     if (typeMap.count(str->generic_params[i]) == 1)
+            //     {
+            //         overridedTypes[str->generic_params[i]] = typeMap[str->generic_params[i]];
+            //     }
+            //     typeMap[str->generic_params[i]] = getTyFromEType(t->parameters[i]);
+            // }
+
+            // std::vector<llvm::Type *> tys;
+            // int idx = 0;
+            // std::map<std::string, uint64_t> fields;
+            // for (std::pair<std::string, EType *> p : str->types)
+            // {
+            //     tys.push_back(getTyFromEType(p.second));
+            //     fields[p.first] = idx;
+            //     idx++;
+            // }
+
+            // if (typeMap.count(generic_text) == 1)
+            // {
+            //     for (auto &[key, val] : overridedTypes)
+            //     {
+            //         typeMap[key] = val;
+            //     }
+            //     return typeMap[generic_text];
+            // }
+
+            // if (!str->is_opaque)
+            //     final_ty->setBody(tys, false);
+
+            // structsFields[final_ty] = fields;
+            // typeMap[generic_text] = final_ty;
+            // reverseTypeMap[final_ty] = t;
+
+            // for (auto &[key, val] : overridedTypes)
+            // {
+            //     typeMap[key] = val;
+            // }
+
+            // return final_ty;
+            if (typeMap.find(generic_text) == typeMap.end())
             {
-                if (typeMap.count(str->generic_params[i]) == 1)
-                {
-                    overridedTypes[str->generic_params[i]] = typeMap[str->generic_params[i]];
-                }
-                typeMap[str->generic_params[i]] = getTyFromEType(t->parameters[i]);
+                ELLVM->errLog("Failed to generate concrete type from generic type", t->position);
+                exit(EXIT_FAILURE);
             }
 
-            std::vector<llvm::Type *> tys;
-            int idx = 0;
-            std::map<std::string, uint64_t> fields;
-            for (std::pair<std::string, EType *> p : str->types)
-            {
-                tys.push_back(getTyFromEType(p.second));
-                fields[p.first] = idx;
-                idx++;
-            }
-
-            if (typeMap.count(generic_text) == 1)
-            {
-                for (auto &[key, val] : overridedTypes)
-                {
-                    typeMap[key] = val;
-                }
-                return typeMap[generic_text];
-            }
-
-            if (!str->is_opaque)
-                final_ty->setBody(tys, false);
-
-            structsFields[final_ty] = fields;
-            typeMap[generic_text] = final_ty;
-            reverseTypeMap[final_ty] = t;
-
-            for (auto &[key, val] : overridedTypes)
-            {
-                typeMap[key] = val;
-            }
-
-            return final_ty;
+            return typeMap[generic_text];
         }
         case EType::ETypeTag::UNKNOWN_TYPE:
             return ELLVM->builder->getInt32Ty();
@@ -320,11 +331,13 @@ namespace eliz
         std::string suffix;
         std::vector<llvm::Type *> gtypes;
         llvm::Value *memberObj = nullptr;
-        if (caller->tag == stmt::MEMBER_EXPR) {
+        if (caller->tag == stmt::MEMBER_EXPR)
+        {
             memberObj = bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(CodegenConfig());
+            DEBUG << "caller->tag == stmt::MEMBER_EXPR = " << typeToStr(getETypeFromTy(memberObj->getType())) << " (" << (int)getETypeFromTy(memberObj->getType())->tag << ")\n";
         }
         gtypes = bsc::transformTo<EType *, llvm::Type *>(generics, getTyFromEType);
-        
+
         suffix = (gtypes.empty() ? "" : "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(gtypes, tyToStr), ", ") + ">");
 
 #define ELIZ_CODEGEN_TRY_FIND_GENERIC()                                            \
@@ -332,7 +345,7 @@ namespace eliz
     {                                                                              \
         llvm::BasicBlock *old = ELLVM->builder->GetInsertBlock();                  \
         Scope *oldS = ELLVM->currScope;                                            \
-        virtualFuncs[sym]->codegen(CodegenConfig(true, nullptr, nullptr, gtypes)); \
+        virtualFuncs[sym]->codegen(CodegenConfig().setGeneric(gtypes)); \
         ELLVM->currFn = old->getParent();                                          \
         ELLVM->builder->SetInsertPoint(old);                                       \
         ELLVM->currScope = oldS;                                                   \
@@ -435,12 +448,13 @@ namespace eliz
     }
     llvm::Value *func_proto_stmt::codegen(CodegenConfig cfg)
     {
-        std::string function_name = symbol->toString() + (this->generic_params.empty() ? "" : "<" + (bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ")) + ">");
-        if (cfg.genericParams.empty() && !this->generic_params.empty())
+        if (!this->generic_params.empty() && !cfg.isGeneratingGen())
         {
             virtualFuncs[symbol->toString()] = this;
             return nullptr;
         }
+
+        std::string function_name = symbol->toString() + (this->generic_params.empty() ? "" : "<" + (bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ")) + ">");
 
         if (!this->generic_params.empty())
         {
@@ -492,12 +506,13 @@ namespace eliz
 
     llvm::Value *func_def_stmt::codegen(CodegenConfig cfg)
     {
-        std::string function_name = proto->symbol->toString() + (this->proto->generic_params.empty() ? "" : "<" + (bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ")) + ">");
-        if (cfg.genericParams.empty() && !this->proto->generic_params.empty())
+        if (!this->proto->generic_params.empty() && !cfg.isGeneratingGen())
         {
             virtualFuncs[proto->symbol->toString()] = this;
             return nullptr;
         }
+
+        std::string function_name = proto->symbol->toString() + (this->proto->generic_params.empty() ? "" : "<" + (bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ")) + ">");
 
         if (!this->proto->generic_params.empty())
         {
@@ -588,7 +603,7 @@ namespace eliz
 
             if (s->tag == stmt::FUNC_DEF_STMT)
             {
-                ELLVM->errLog("Nested functions in Eliz are not allowed", this->proto->position);
+                ELLVM->errLog("Nested functions in Eliz are not allowed", s->position);
                 exit(EXIT_FAILURE);
             }
 
@@ -605,7 +620,14 @@ namespace eliz
                 return nullptr;
             }
 
-            ELLVM->warnLog("Expected at least one return statement for a non-void function", this->proto->position);
+            node_pos last_stmt_pos = this->proto->position;
+            if (!this->body.empty())
+            {
+                last_stmt_pos = this->body.back()->position;
+                last_stmt_pos.start = last_stmt_pos.end;
+                last_stmt_pos.end += 1;
+            }
+            ELLVM->warnLog("Expected at least one return statement for a non-void function", last_stmt_pos);
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
         ELLVM->currFn = nullptr;
@@ -689,7 +711,7 @@ namespace eliz
             eliz::debug("[SECTION 1] call_expr::codegen()");
         }
 
-        eliz::debug("[DEBUG 1] '"+ func->getName().str() +"' call_expr::codegen()");
+        eliz::debug("[DEBUG 1] '" + func->getName().str() + "' call_expr::codegen()");
 
         if (args.size() != func->arg_size() && !func->isVarArg() && caller->tag != stmt::MEMBER_EXPR)
         {
@@ -702,8 +724,9 @@ namespace eliz
 
         if (caller->tag == stmt::MEMBER_EXPR)
         {
-            if (func->arg_size() <= 0) {
-                ELLVM->errLog("The method '"+func->getName().str()+"' did not expect a 'self' value", caller->position);
+            if (func->arg_size() <= 0)
+            {
+                ELLVM->errLog("The method '" + func->getName().str() + "' did not expect a 'self' value", caller->position);
                 exit(EXIT_FAILURE);
             }
             eliz::debug("[SECTION 4+1] call_expr::codegen()");
@@ -723,9 +746,11 @@ namespace eliz
 
             eliz::debug("[SECTION 4+4] call_expr::codegen()");
             self_value = bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(call_cfg);
-            if (!func->isVarArg()) {
-                if ((func->arg_begin() + i)->getType() != self_value->getType()) {
-                    ELLVM->warnLog("Self type ("+typeToStr(getETypeFromTy(self_value->getType()))+") does not match with the method first argument type ("+typeToStr(getETypeFromTy(func->arg_begin()->getType()))+")", bsc::getDerivedFromBase<expr, member_expr>(caller)->object->position);
+            if (!func->isVarArg())
+            {
+                if ((func->arg_begin() + i)->getType() != self_value->getType())
+                {
+                    ELLVM->warnLog("Self type (" + typeToStr(getETypeFromTy(self_value->getType())) + ") does not match with the method first argument type (" + typeToStr(getETypeFromTy(func->arg_begin()->getType())) + ")", bsc::getDerivedFromBase<expr, member_expr>(caller)->object->position);
                 }
             }
 
@@ -1002,7 +1027,7 @@ namespace eliz
             exit(1);
         }
 
-        return castTo(left, ELLVM->builder->getInt1Ty());
+        return castTo(left, ELLVM->builder->getInt1Ty(), this->position);
     }
     llvm::Value *bool_literal_expr::codegen(CodegenConfig cfg)
     {
@@ -1016,7 +1041,7 @@ namespace eliz
             return nullptr;
 
         eliz::debug("The if statement debuug");
-        CondV = castTo(CondV, ELLVM->builder->getInt1Ty());
+        CondV = castTo(CondV, ELLVM->builder->getInt1Ty(), condition->position);
         eliz::debug("After The if statement debuug");
 
         llvm::BasicBlock *ThenBB = ELLVM->createBB("if.then", ELLVM->currFn);
@@ -1031,13 +1056,13 @@ namespace eliz
             (ElseBB != nullptr ? ElseBB : MergeBB));
 
         ELLVM->builder->SetInsertPoint(ThenBB);
-        body->codegen(CodegenConfig());
+        body->codegen(CodegenConfig().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
         ELLVM->builder->CreateBr(MergeBB);
 
         if (ElseBB != nullptr)
         {
             ELLVM->builder->SetInsertPoint(ElseBB);
-            elseBody->codegen(CodegenConfig());
+            elseBody->codegen(CodegenConfig().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
 
             ELLVM->builder->CreateBr(MergeBB);
         }
@@ -1117,8 +1142,13 @@ namespace eliz
             {
                 eliz::debug("SECTION 2: Global variable");
             }
+
+            if (!llvm::isa<llvm::Constant>(v)) {
+                v = llvm::Constant::getNullValue(varTy);
+            }
+
             eliz::debug("SECTION 3: Global variable");
-            globalValues[identifier] = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, nullptr, is_constant, this->position);
+            globalValues[identifier] = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant, this->position);
             eliz::debug("END: Global Variable");
             return gvar;
         }
@@ -1149,8 +1179,8 @@ namespace eliz
 
                     if (member->getType() != memberPtr->getType()->getNonOpaquePointerElementType())
                     {
-                        ELLVM->warnLog("Value type (" + tyToStr(member->getType()) + ") does not match with the struct member type (" + tyToStr(memberPtr->getType()->getNonOpaquePointerElementType()) + ")", position);
-                        member = castTo(member, memberPtr->getType()->getNonOpaquePointerElementType());
+                        ELLVM->warnLog("Value type (" + tyToStr(member->getType()) + ") does not match with the struct member type (" + tyToStr(memberPtr->getType()->getNonOpaquePointerElementType()) + ")", e->position);
+                        member = castTo(member, memberPtr->getType()->getNonOpaquePointerElementType(), e->position);
                     }
 
                     ELLVM->builder->CreateStore(
@@ -1242,7 +1272,7 @@ namespace eliz
         if (toAssign->getType() != var->getType()->getNonOpaquePointerElementType())
         {
             ELLVM->warnLog("Value type (" + tyToStr(toAssign->getType()) + ") does not match with the assigne type (" + tyToStr(var->getType()->getNonOpaquePointerElementType()) + ")", value->position);
-            toAssign = castTo(toAssign, var->getType()->getNonOpaquePointerElementType());
+            toAssign = castTo(toAssign, var->getType()->getNonOpaquePointerElementType(), value->position);
         }
 
         if (!toAssign)
@@ -1256,7 +1286,7 @@ namespace eliz
         }
         else
         {
-            ELLVM->errLog("Unsupported assignement operator: '" + op.value + "'", position);
+            ELLVM->errLog("Unsupported assignement operator: '" + op.value + "'", op.pos);
             exit(EXIT_FAILURE);
         }
 
@@ -1275,7 +1305,7 @@ namespace eliz
         llvm::Value *CondV = condition->codegen(CodegenConfig());
         if (!CondV)
             return nullptr;
-        CondV = castTo(CondV, ELLVM->builder->getInt1Ty());
+        CondV = castTo(CondV, ELLVM->builder->getInt1Ty(), condition->position);
         eliz::debug("After The while statement debuug");
 
         llvm::BasicBlock *LoopBB = ELLVM->createBB("while.loop", ELLVM->currFn);
@@ -1284,7 +1314,7 @@ namespace eliz
         ELLVM->builder->CreateCondBr(CondV, LoopBB, EndBB);
         ELLVM->builder->SetInsertPoint(LoopBB);
 
-        body->codegen(CodegenConfig());
+        body->codegen(CodegenConfig().setContinueBB(LoopBB).setEndBB(EndBB));
 
         ELLVM->builder->CreateBr(CondBB);
         ELLVM->builder->SetInsertPoint(EndBB);
@@ -1293,20 +1323,34 @@ namespace eliz
     }
     llvm::Value *struct_decl_stmt::codegen(CodegenConfig cfg)
     {
-        if (!this->generic_params.empty())
+        if (!this->generic_params.empty() && !cfg.isGeneratingGen())
         {
             virtualTypes[this->name] = this;
             return nullptr;
         }
 
-        if (typeMap.count(this->name) > 0)
+        std::string finalName = name + (cfg.isGeneratingGen() ? "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ") + ">" : "");
+
+        if (typeMap.count(finalName) > 0)
         {
-            ELLVM->errLog("The name '" + this->name + "' is already in use as a type", this->position);
+            if (cfg.isGeneratingGen()) return nullptr;
+
+            ELLVM->errLog("The name '" + finalName + "' is already in use as a type", this->position);
             exit(EXIT_FAILURE);
         }
 
-        llvm::StructType *structure = llvm::StructType::create(*ELLVM->ctx, "struct." + (this->generic_params.empty() ? name : name + "<" + tyToStr(typeMap[this->generic_params[0]]) + ">"));
-        typeMap[name] = structure;
+        llvm::StructType *structure = llvm::StructType::create(*ELLVM->ctx, "struct." + finalName);
+        typeMap[finalName] = structure;
+
+        std::map<std::string, llvm::Type *> overridedTypes;
+        for (uint64_t i = 0; i < generic_params.size(); i++)
+        {
+            if (typeMap.count(generic_params[i]) == 1)
+            {
+                overridedTypes[generic_params[i]] = typeMap[generic_params[i]];
+            }
+            typeMap[generic_params[i]] = cfg.genericParams.at(i);
+        }
 
         std::vector<llvm::Type *> tys;
         int idx = 0;
@@ -1322,7 +1366,13 @@ namespace eliz
             structure->setBody(tys, false);
 
         structsFields[structure] = fields;
-        reverseTypeMap[structure] = new BaseType(this->name);
+        reverseTypeMap[structure] = new BaseType(finalName);
+
+        for (auto &[key, val] : overridedTypes)
+        {
+            typeMap[key] = val;
+        }
+
         return nullptr;
     }
     llvm::Value *unary_expr::codegen(CodegenConfig cfg)
@@ -1372,10 +1422,10 @@ namespace eliz
         else if (op.name == "BANG")
         {
             llvm::Value *v = rhs->codegen(CodegenConfig());
-            v = castTo(v, ELLVM->builder->getInt1Ty());
+            v = castTo(v, ELLVM->builder->getInt1Ty(), rhs->position);
             v = ELLVM->builder->CreateICmpEQ(
                 v, ELLVM->builder->getInt1(0), "logical.not");
-            v = castTo(v, ELLVM->builder->getInt1Ty());
+            v = castTo(v, ELLVM->builder->getInt1Ty(), this->position);
             return v;
         }
         else if (op.name == "MINUS")
@@ -1453,7 +1503,7 @@ namespace eliz
         {
             llvm::Value *indices[2] = {
                 llvm::ConstantInt::get(*ELLVM->ctx, llvm::APInt(32, 0, true)),
-                castTo(index->codegen(CodegenConfig()), ELLVM->builder->getInt32Ty())};
+                castTo(index->codegen(CodegenConfig()), ELLVM->builder->getInt32Ty(), index->position)};
 
             if (!indices[1])
             {
@@ -1499,6 +1549,8 @@ namespace eliz
         }
         std::string mod((std::istreambuf_iterator<char>(modFile)),
                         (std::istreambuf_iterator<char>()));
+
+        OPENED_FILES[FS::path(path)] = mod;
         FS::path old_path = FS::current_path();
         FS::current_path(FS::path(path).parent_path());
         DEBUG << "----- IMPORT (" << path << ") -----\n";
@@ -1531,7 +1583,7 @@ namespace eliz
             if (!s)
                 continue;
 
-            v = s->codegen(CodegenConfig());
+            v = s->codegen(CodegenConfig().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
         }
 
         s->freeVars();
@@ -1578,11 +1630,11 @@ namespace eliz
                 exit(EXIT_FAILURE);
             }
 
-            return castTo(this->fields.begin()->second->codegen(CodegenConfig()), ty);
+            return castTo(this->fields.begin()->second->codegen(CodegenConfig()), ty, this->position);
         }
         else
         {
-            var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "structlit", ty);
+            var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "struct.literal", ty);
             for (auto const &p : this->fields)
             {
                 uint64_t fieldIdx = counter;
@@ -1605,7 +1657,7 @@ namespace eliz
                     }
                 }
 
-                llvm::Value *fieldPtr = ELLVM->builder->CreateGEP(ty, var, {ELLVM->builder->getInt32(0), ELLVM->builder->getInt32(fieldIdx)}, "structlit.access." + std::to_string(fieldIdx));
+                llvm::Value *fieldPtr = ELLVM->builder->CreateGEP(ty, var, {ELLVM->builder->getInt32(0), ELLVM->builder->getInt32(fieldIdx)}, "struct.literal.access." + std::to_string(fieldIdx));
                 llvm::Value *fieldVal = p.second->codegen(CodegenConfig(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)));
                 if (!fieldVal)
                 {
@@ -1618,7 +1670,7 @@ namespace eliz
                     ELLVM->warnLog("Value type (" + tyToStr(fieldVal->getType()) + ") does not match with field type (" + tyToStr(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)) + ")", p.second->position);
                 }
 
-                fieldVal = castTo(fieldVal, bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx));
+                fieldVal = castTo(fieldVal, bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx), p.second->position);
                 ELLVM->builder->CreateStore(fieldVal, fieldPtr);
                 counter++;
             }
@@ -1627,7 +1679,7 @@ namespace eliz
         if (!cfg.load)
             return var;
 
-        return ELLVM->builder->CreateLoad(ty, var, "structlit.load");
+        return ELLVM->builder->CreateLoad(ty, var, "struct.literal.load");
     }
 
     llvm::Value *namespace_decl::codegen(CodegenConfig cfg)
@@ -1657,5 +1709,23 @@ namespace eliz
     {
         LogInexistingMemoryAddress(cfg, this);
         return ELLVM->builder->getInt8(this->value);
+    }
+
+    llvm::Value *continue_stmt::codegen(CodegenConfig cfg) {
+        if (!cfg.continueBB) {
+            ELLVM->errLog("'continue' cannot be used here", this->position);
+            exit(EXIT_FAILURE);
+        }
+        ELLVM->builder->CreateBr(cfg.continueBB);
+        return nullptr;
+    }
+
+    llvm::Value *break_stmt::codegen(CodegenConfig cfg) {
+        if (!cfg.endBB) {
+            ELLVM->errLog("'break' cannot be used here", this->position);
+            exit(EXIT_FAILURE);
+        }
+        ELLVM->builder->CreateBr(cfg.endBB);
+        return nullptr;
     }
 }

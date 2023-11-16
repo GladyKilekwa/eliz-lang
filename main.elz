@@ -1,28 +1,10 @@
 import "ESL/IO";
-import "ESL/Fmt";
 
-struct List<T> {
-    _size @i64,
-    _ptr @*T
-}
+funct<T>   @i32 main() {
+    var a
+    =                 
+    
+    10     ;
 
-funct<T>@List<T> List() {
-    return @List<T> {
-        _size: 0,
-        _ptr: malloc(1024 * sizeof @T)
-    };
-}
-
-funct<T>@void List<T>::clear(&self@List<T>, value @T) {
-    (*self)._size = 0;
-}
-funct@void "ZnSomeMangledC++Name"();
-
-funct main() {
-    var@List<i32> l = List!<i32>();
-    l._size = 100;
-
-    Println("Size: {d}", l._size);
-    l.clear!<i32>();
-    Println("Size: {d}", l._size);
+    Println  ("Hello, world!");
 }

@@ -106,27 +106,51 @@ namespace eliz
     {
     public:
         bool load = true;
-        llvm::BasicBlock *condBB = nullptr;
+        llvm::BasicBlock *continueBB = nullptr;
         llvm::BasicBlock *endBB = nullptr;
         std::vector<llvm::Type *> genericParams;
+        bool genericGen = false;
         std::string namespaceID;
         llvm::Type *ty = nullptr;
         bool modifyValue = false;
 
-        CodegenConfig(bool Load, llvm::BasicBlock *CondBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type *> GenericParams = {}, std::string NamespaceID = "", llvm::Type *Type = nullptr, bool ModifyingValue = false) : load(Load), condBB(CondBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type), modifyValue(ModifyingValue)
+        CodegenConfig(bool Load, llvm::BasicBlock *ContinueBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type *> GenericParams = {}, std::string NamespaceID = "", llvm::Type *Type = nullptr, bool ModifyingValue = false, bool GenericGen = false) : load(Load), continueBB(ContinueBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type), modifyValue(ModifyingValue), genericGen(GenericGen)
         {
         }
 
         CodegenConfig(llvm::Type *Type) : ty(Type) {}
 
-        CodegenConfig(){};
-        ~CodegenConfig()
-        {
-            if (condBB)
-                delete condBB;
-            if (endBB)
-                delete endBB;
+        CodegenConfig &setGeneric(std::vector<llvm::Type*> GenericParameters, bool Gen = true) {
+            this->genericGen = Gen;
+            this->genericParams = GenericParameters;
+
+            return *this;
         }
+
+        bool isGeneratingGen() {
+            return this->genericGen;
+        }
+
+        CodegenConfig &setContinueBB(llvm::BasicBlock *BB = nullptr) {
+            this->continueBB = BB;
+
+            return *this;
+        }
+
+        CodegenConfig &setEndBB(llvm::BasicBlock *BB = nullptr) {
+            this->endBB = BB;
+
+            return *this;
+        }
+
+        CodegenConfig &setLoad(bool Load = true) {
+            this->load = Load;
+
+            return *this;
+        }
+
+        CodegenConfig(){};
+        ~CodegenConfig() = default;
 
         bool inNamespace()
         {
@@ -286,14 +310,16 @@ namespace eliz
     {
     public:
         std::string symbol;
-        identifier_expr(std::string symbol)
+        identifier_expr(std::string symbol, node_pos pos = node_pos())
             : symbol(symbol)
         {
             tag = IDENTIFIER_EXPR;
+            position = pos;
         }
-        identifier_expr()
+        identifier_expr(node_pos pos = node_pos())
         {
             tag = IDENTIFIER_EXPR;
+            position = pos;
         }
         llvm::Value *codegen(CodegenConfig);
     };
@@ -303,15 +329,19 @@ namespace eliz
     public:
         double value;
         bool is_fp; // Is floating point
-        numeric_literal_expr(double value, bool is_fp)
+        numeric_literal_expr(double value, bool is_fp, node_pos pos = node_pos())
             : value(value), is_fp(is_fp)
         {
             tag = NUMERIC_LITERAL_EXPR;
+            position = pos;
         }
-        numeric_literal_expr()
+
+        numeric_literal_expr(node_pos pos = node_pos())
         {
             tag = NUMERIC_LITERAL_EXPR;
+            position = pos;
         }
+
         llvm::Value *codegen(CodegenConfig);
     };
 
@@ -319,14 +349,17 @@ namespace eliz
     {
     public:
         std::string value;
-        string_literal_expr(std::string value)
+        string_literal_expr(std::string value, node_pos pos = node_pos())
             : value(value)
         {
             tag = STRING_LITERAL_EXPR;
+            position = pos;
         }
-        string_literal_expr()
+        
+        string_literal_expr(node_pos pos = node_pos())
         {
             tag = STRING_LITERAL_EXPR;
+            position = pos;
         }
         llvm::Value *codegen(CodegenConfig);
     };
@@ -356,15 +389,19 @@ namespace eliz
         std::string identifier;
         expr *value;
 
-        var_decl_stmt()
+        var_decl_stmt(node_pos pos = node_pos())
         {
             tag = VAR_DECL_STMT;
+            position = pos;
         }
-        var_decl_stmt(bool is_constant, bool is_global, EType *var_type, std::string identifier, expr *value)
+
+        var_decl_stmt(bool is_constant, bool is_global, EType *var_type, std::string identifier, expr *value, node_pos pos = node_pos())
             : is_constant(is_constant), is_global(is_global), var_type(var_type), identifier(identifier), value(value)
         {
             tag = VAR_DECL_STMT;
+            position = pos;
         }
+
         llvm::Value *codegen(CodegenConfig);
     };
 
@@ -494,14 +531,16 @@ namespace eliz
         expr *assigne;
         expr *value;
         token op;
-        assign_expr()
+        assign_expr(node_pos pos = node_pos())
         {
             tag = ASSIGN_EXPR;
+            position = pos;
         }
-        assign_expr(expr *assigne, expr *value, token op)
+        assign_expr(expr *assigne, expr *value, token op, node_pos pos = node_pos())
             : assigne(assigne), value(value), op(op)
         {
             tag = ASSIGN_EXPR;
+            position = pos;
         }
         llvm::Value *codegen(CodegenConfig);
     };
@@ -732,15 +771,13 @@ namespace eliz
     class continue_stmt : public stmt
     {
     public:
-        continue_stmt()
+        continue_stmt(node_pos pos = node_pos())
         {
             tag = CONTINUE_STMT;
+            position = pos;
         }
 
-        llvm::Value *codegen(CodegenConfig)
-        {
-            return nullptr;
-        }
+        llvm::Value *codegen(CodegenConfig);
     };
 
     class sizeof_expr : public expr
@@ -749,35 +786,38 @@ namespace eliz
         bool is_expr = true;
         std::variant<EType *, expr *> value;
 
-        sizeof_expr(EType *ty)
+        sizeof_expr(EType *ty, node_pos pos = node_pos())
         {
             value = ty;
             is_expr = false;
             tag = SIZEOF_EXPR;
+            position = pos;
         }
 
-        sizeof_expr(expr *exp)
+        sizeof_expr(expr *exp, node_pos pos = node_pos())
         {
             value = exp;
             tag = SIZEOF_EXPR;
+            position = pos;
         }
 
-        sizeof_expr() = default;
+        sizeof_expr(node_pos pos = node_pos()) {
+            tag = SIZEOF_EXPR;
+            position = pos;
+        }
         llvm::Value *codegen(CodegenConfig);
     };
 
     class break_stmt : public stmt
     {
     public:
-        break_stmt()
+        break_stmt(node_pos pos = node_pos())
         {
             tag = BREAK_STMT;
+            position = pos;
         }
 
-        llvm::Value *codegen(CodegenConfig)
-        {
-            return nullptr;
-        }
+        llvm::Value *codegen(CodegenConfig);
     };
 
     class struct_literal_expr : public expr
@@ -789,15 +829,17 @@ namespace eliz
         bool is_cast = false;
         bool is_const = false;
 
-        struct_literal_expr(EType *Type, std::map<std::string, expr *> Fields, bool isUnnamed = false, bool isCast = false, bool isConst = false)
+        struct_literal_expr(EType *Type, std::map<std::string, expr *> Fields, bool isUnnamed = false, bool isCast = false, bool isConst = false, node_pos pos = node_pos())
             : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast), is_const(isConst)
         {
             tag = STRUCT_LITERAL_EXPR;
+            position = pos;
         }
 
-        struct_literal_expr()
+        struct_literal_expr(node_pos pos = node_pos())
         {
             tag = STRUCT_LITERAL_EXPR;
+            position = pos;
         }
 
         llvm::Value *codegen(CodegenConfig);
