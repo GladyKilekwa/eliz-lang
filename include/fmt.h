@@ -134,6 +134,8 @@ namespace eliz
             {"variadic", THLTokenType::THL_KEYWORD_1},
             {"struct", THLTokenType::THL_KEYWORD_1},
             {"null", THLTokenType::THL_KEYWORD_1},
+            {"import", THLTokenType::THL_KEYWORD_1},
+            {"namespace", THLTokenType::THL_KEYWORD_1},
 
             {"return", THLTokenType::THL_KEYWORD_2},
             {"if", THLTokenType::THL_KEYWORD_2},
@@ -174,11 +176,12 @@ namespace eliz
                     }
                 }
 
-                if (get_() == '"')
+                if (get_() == '"' || get_() == '\'')
                 {
+                    auto quote = get_();
                     it++;
-                    acc.push_back('"');
-                    while (get_() != '"')
+                    acc.push_back(quote);
+                    while (get_() != quote)
                     {
                         acc.push_back(get_());
                         it++;
@@ -190,7 +193,7 @@ namespace eliz
                         }
                     }
                     it++;
-                    acc.push_back('"');
+                    acc.push_back(quote);
 
                     res.push_back(THLToken(THLTokenType::THL_STRING, acc));
                     acc.clear();
@@ -248,6 +251,18 @@ namespace eliz
         }
     };
 
+    template <typename _Lambda>
+    void skipWhitespaces(
+        std::vector<eliz::THLToken>::iterator &it, _Lambda mapper = [](std::vector<eliz::THLToken>::iterator &_it)
+                                                   { it++; })
+    {
+        while (it->type == THLTokenType::THL_WHITESPACE)
+        {
+            mapper(it);
+            it++;
+        }
+    }
+
     void printHL(std::string code)
     {
         THLLexer lexer;
@@ -269,6 +284,25 @@ namespace eliz
                     _PRINTCOLORED((it + 1)->text.c_str(), _GREEN);
                     it++;
                     continue;
+                }
+
+                if (it->text == "struct")
+                {
+                    it->print();
+                    it++;
+                    skipWhitespaces(it, [](std::vector<eliz::THLToken>::iterator &__it)
+                                    { __it->print(); });
+                    _PRINTCOLORED(it->text.c_str(), _GREEN);
+                    continue;
+                }
+
+                if (it->type == THLTokenType::THL_IDENTIFIER && (it + 1)->text == ":" && (it + 2 != tokens.end()))
+                {
+                    if ((it + 2)->text == ":")
+                    {
+                        _PRINTCOLORED(it->text.c_str(), _GREEN);
+                        continue;
+                    }
                 }
             }
             it->print();

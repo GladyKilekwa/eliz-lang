@@ -1,10 +1,13 @@
 [main.elz | line 1 | col 0]
-<no-ast-representation> (29)
+<no-ast-representation> (30)
 
-[main.elz | line 3 | col 0]
+[main.elz | line 5 | col 0]
+<no-ast-representation> (28)
+
+[main.elz | line 9 | col 0]
 FUNCTION DEFINITION {
    SYMBOL: main
-   RETURN TYPE: <unknown-type>
+   RETURN TYPE: i32
    BODY: {
    }
 }

@@ -1,13 +1,11 @@
 // This file is part of the Eliz programming language
 //             HYCO-CORP 2023
-import "./IO";
-import "./Memory";
 
 alias str *i8;
 
 // Eliz standard library (ESL) *i8::size function
 // Returns the length of a C-Style string
-funct@i64 str::size(self)
+funct@i64 *i8::size(self @*i8)
 {
     var@i64 i = 0;
     var@i8  c = self[0];
@@ -22,16 +20,26 @@ funct@i64 str::size(self)
     else return 0;
 }
 
-funct@i64 str::c_size(self) {
+funct@i64 *i8::c_size(self @*i8) {
     return self.size() + 1;
 }
 
+// The String type
+// A fundamental type in Eliz that makes it easy
+// to handle character arrays
+// The equivalent to:
+// - C++ `std::string`
+// - C# `string`
+// - Python `str`
+// - Java `String`
 struct String {
     _size  @i64,
     _alloc @i64,
     _ptr   @*i8
 }
 
+// Creates a new uninitialized and
+// pre-allocated String (size: 0)
 funct@String String::new() {
     var@*i8 allocated = malloc(1024);
 
@@ -124,6 +132,22 @@ funct@i8 String::at(self @String, index @i64) {
 
 funct@bool String::empty(self @String) {
     return self.size() <= 0;
+}
+
+// Returns the reversed version of the String
+funct@String String::reverse(&self @String) {
+    // "olleH".reverse()
+    // -> Hello
+
+    var@String res = String::new();
+    var@i64 ctr = (*self)._size - 1;
+
+    while ctr >= 0 {
+        res.push((*self)._ptr[ctr]);
+        ctr = ctr - 1;
+    }
+
+    return res;
 }
 
 funct@bool String::__eq__(lhs @String, rhs @String) {

@@ -3,9 +3,25 @@
 
 // A method of the boolean type that returns its string representation
 // e.g: true.toString();
-
-funct@*i8 bool::toString(self)
+funct@String bool::toString(self @bool)
 {
-    if self return "true";
-    return "false";
+    if self return String::get("true");
+    return String::get("false");
+}
+
+// A method of the i32 type that returns its string representation
+// e.g: 42.toString();
+funct@String i32::toString(self @i32) {
+    var@i32 digit = 0;
+    var@i32 numDigits = 0;
+    var@String res = String::new();
+
+    while(self > 0) {
+        digit = self % 10;
+        self = self / 10;
+        numDigits = numDigits + 1;
+        res.push(@i8(digit + 0x30));
+    }
+
+    return res.reverse();
 }

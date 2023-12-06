@@ -120,30 +120,35 @@ namespace eliz
 
         CodegenConfig(llvm::Type *Type) : ty(Type) {}
 
-        CodegenConfig &setGeneric(std::vector<llvm::Type*> GenericParameters, bool Gen = true) {
+        CodegenConfig &setGeneric(std::vector<llvm::Type *> GenericParameters, bool Gen = true)
+        {
             this->genericGen = Gen;
             this->genericParams = GenericParameters;
 
             return *this;
         }
 
-        bool isGeneratingGen() {
+        bool isGeneratingGen()
+        {
             return this->genericGen;
         }
 
-        CodegenConfig &setContinueBB(llvm::BasicBlock *BB = nullptr) {
+        CodegenConfig &setContinueBB(llvm::BasicBlock *BB = nullptr)
+        {
             this->continueBB = BB;
 
             return *this;
         }
 
-        CodegenConfig &setEndBB(llvm::BasicBlock *BB = nullptr) {
+        CodegenConfig &setEndBB(llvm::BasicBlock *BB = nullptr)
+        {
             this->endBB = BB;
 
             return *this;
         }
 
-        CodegenConfig &setLoad(bool Load = true) {
+        CodegenConfig &setLoad(bool Load = true)
+        {
             this->load = Load;
 
             return *this;
@@ -165,6 +170,54 @@ namespace eliz
 
     std::string typeToStr(eliz::EType *ty);
 
+    typedef struct node_attr
+    {
+    private:
+        std::map<std::string, bool> mBoolAttrs;
+        std::map<std::string, EType*> mTypeAttrs;
+        // Other attributes will be added later
+    public:
+        node_attr() {}
+
+        node_attr setAttr(std::string attrName, bool attrVal = true)
+        {
+            mBoolAttrs[attrName] = attrVal;
+            return *this;
+        }
+
+        node_attr setAttr(std::string attrName, EType *attrVal)
+        {
+            mTypeAttrs[attrName] = attrVal;
+            return *this;
+        }
+
+        bool hasBoolAttr(std::string attrName)
+        {
+            return mBoolAttrs.count(attrName) > 0;
+        }
+
+        bool hasTypeAttr(std::string attrName)
+        {
+            return mTypeAttrs.count(attrName) > 0;
+        }
+
+        bool getBoolAttr(std::string attrName, bool defaultValue = false)
+        {
+            if (hasBoolAttr(attrName))
+                return mBoolAttrs.at(attrName);
+
+            return defaultValue;
+        }
+
+        EType *getTypeAttr(std::string attrName, EType *defaultValue = nullptr)
+        {
+            if (hasTypeAttr(attrName))
+                return mTypeAttrs.at(attrName);
+
+            return defaultValue;
+        }
+    } node_attr;
+
     class stmt;
 
     class expr;
@@ -178,6 +231,8 @@ namespace eliz
     class call_expr;
     class member_expr;
     class null_expr;
+    class char_expr;
+    class if_expr;
 
     class program;
     class var_decl_stmt;
@@ -215,6 +270,7 @@ namespace eliz
             SIZEOF_EXPR,
             NULL_EXPR,
             CHAR_EXPR,
+            IF_EXPR,
             // Statements
             VAR_DECL_STMT,
             FUNC_DEF_STMT,
@@ -233,7 +289,9 @@ namespace eliz
             NAMESPACE_DECL
         } node_kind;
         node_kind tag;
-        eliz::node_pos position;
+        node_pos position;
+        node_attr attr;
+
         stmt()
         {
             tag = DEFAULT;
@@ -355,7 +413,7 @@ namespace eliz
             tag = STRING_LITERAL_EXPR;
             position = pos;
         }
-        
+
         string_literal_expr(node_pos pos = node_pos())
         {
             tag = STRING_LITERAL_EXPR;
@@ -368,14 +426,16 @@ namespace eliz
     {
     public:
         bool value;
-        bool_literal_expr(bool value)
+        bool_literal_expr(bool value, node_pos pos = node_pos())
             : value(value)
         {
             tag = BOOL_LITERAL_EXPR;
+            position = pos;
         }
-        bool_literal_expr()
+        bool_literal_expr(node_pos pos = node_pos())
         {
             tag = BOOL_LITERAL_EXPR;
+            position = pos;
         }
         llvm::Value *codegen(CodegenConfig);
     };
@@ -405,7 +465,8 @@ namespace eliz
         llvm::Value *codegen(CodegenConfig);
     };
 
-    typedef enum FunctionSymbolType {
+    typedef enum FunctionSymbolType
+    {
         UNDEFINED_FUNC,
         BASE_FUNC,
         METHOD_IMPL_FUNC,
@@ -418,72 +479,87 @@ namespace eliz
         FunctionSymbolType type;
         node_pos position;
 
-        FunctionSymbol(): type(UNDEFINED_FUNC) {}
+        FunctionSymbol() : type(UNDEFINED_FUNC) {}
         virtual ~FunctionSymbol() {}
 
-        virtual auto toString() -> std::string {
+        virtual auto toString() -> std::string
+        {
             return "<unknown-fn-symbol>";
         }
     };
 
-    class BaseFn: public FunctionSymbol {
+    class BaseFn : public FunctionSymbol
+    {
     public:
         EType *symbol;
 
-        BaseFn(EType *Name): symbol(Name) {
+        BaseFn(EType *Name) : symbol(Name)
+        {
             this->type = FunctionSymbolType::BASE_FUNC;
         }
 
-        BaseFn(identifier_expr *Name) {
+        BaseFn(identifier_expr *Name)
+        {
             this->symbol = new BaseType(Name->symbol);
             this->type = FunctionSymbolType::BASE_FUNC;
         }
 
-        BaseFn(std::string Name) {
+        BaseFn(std::string Name)
+        {
             this->symbol = new BaseType(Name);
             this->type = FunctionSymbolType::BASE_FUNC;
         }
 
-        BaseFn() {
+        BaseFn()
+        {
             this->type = FunctionSymbolType::BASE_FUNC;
         }
 
-        auto toString() -> std::string {
+        auto toString() -> std::string
+        {
             return typeToStr(this->symbol);
         }
     };
 
-    class StringFn: public FunctionSymbol {
+    class StringFn : public FunctionSymbol
+    {
     public:
         std::string name;
 
-        StringFn(std::string Name): name(Name) {
+        StringFn(std::string Name) : name(Name)
+        {
             this->type = FunctionSymbolType::STRING_FUNC;
         }
 
-        StringFn() {
+        StringFn()
+        {
             this->type = FunctionSymbolType::STRING_FUNC;
         }
 
-        auto toString() -> std::string {
+        auto toString() -> std::string
+        {
             return this->name;
         }
     };
 
-    class MethodImplFn: public FunctionSymbol {
+    class MethodImplFn : public FunctionSymbol
+    {
     public:
         BaseFn *lhs;
         std::string rhs;
 
-        MethodImplFn(BaseFn *Left, std::string Right): lhs(Left), rhs(Right) {
+        MethodImplFn(BaseFn *Left, std::string Right) : lhs(Left), rhs(Right)
+        {
             this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
         }
 
-        MethodImplFn() {
+        MethodImplFn()
+        {
             this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
         }
 
-        auto toString() -> std::string {
+        auto toString() -> std::string
+        {
             return this->lhs->toString() + "::" + this->rhs;
         }
     };
@@ -496,15 +572,21 @@ namespace eliz
         EType *ret_type;
         bool variadic;
         std::vector<std::string> generic_params;
-        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {})
+        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {}, node_pos pos = node_pos(), node_attr att = node_attr())
             : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic), generic_params(generic_params)
         {
             tag = FUNC_PROTO_STMT;
+            position = pos;
+            attr = att;
         }
-        func_proto_stmt()
+
+        func_proto_stmt(node_pos pos = node_pos(), node_attr att = node_attr())
         {
             tag = FUNC_PROTO_STMT;
+            position = pos;
+            attr = att;
         }
+
         llvm::Value *codegen(CodegenConfig);
     };
 
@@ -513,15 +595,21 @@ namespace eliz
     public:
         func_proto_stmt *proto;
         std::vector<stmt *> body;
-        func_def_stmt(func_proto_stmt *proto, std::vector<stmt *> body)
+        func_def_stmt(func_proto_stmt *proto, std::vector<stmt *> body, node_pos pos = node_pos(), node_attr att = node_attr())
             : proto(proto), body(body)
         {
             tag = FUNC_DEF_STMT;
+            position = pos;
+            attr = att;
         }
-        func_def_stmt()
+
+        func_def_stmt(node_pos pos = node_pos(), node_attr att = node_attr())
         {
             tag = FUNC_DEF_STMT;
+            position = pos;
+            attr = att;
         }
+
         llvm::Value *codegen(CodegenConfig);
     };
 
@@ -584,14 +672,16 @@ namespace eliz
     {
     public:
         expr *value;
-        return_stmt(expr *value)
+        return_stmt(expr *value, node_pos pos = node_pos())
             : value(value)
         {
             tag = RETURN_STMT;
+            position = pos;
         }
-        return_stmt()
+        return_stmt(node_pos pos = node_pos())
         {
             tag = RETURN_STMT;
+            position = pos;
         }
         llvm::Value *codegen(CodegenConfig);
     };
@@ -801,7 +891,8 @@ namespace eliz
             position = pos;
         }
 
-        sizeof_expr(node_pos pos = node_pos()) {
+        sizeof_expr(node_pos pos = node_pos())
+        {
             tag = SIZEOF_EXPR;
             position = pos;
         }
@@ -868,9 +959,10 @@ namespace eliz
     class null_expr : public expr
     {
     public:
-        null_expr()
+        null_expr(node_pos pos = node_pos())
         {
             tag = NULL_EXPR;
+            position = pos;
         }
 
         llvm::Value *codegen(CodegenConfig);
@@ -881,14 +973,33 @@ namespace eliz
     public:
         char value;
 
-        char_expr(char Value) : value(Value)
+        char_expr(char Value, node_pos pos = node_pos()) : value(Value)
         {
             tag = CHAR_EXPR;
+            position = pos;
         }
 
-        char_expr()
+        char_expr(node_pos pos = node_pos())
         {
             tag = CHAR_EXPR;
+            position = pos;
+        }
+
+        llvm::Value *codegen(CodegenConfig);
+    };
+
+    class if_expr : public expr
+    {
+    public:
+        expr *cond;
+        expr *then_val;
+        expr *else_val;
+
+        if_expr(expr *Condition = nullptr, expr *ThenValue = nullptr, expr *ElseValue = nullptr, node_pos pos = node_pos())
+            : cond(Condition), then_val(ThenValue), else_val(ElseValue)
+        {
+            tag = IF_EXPR;
+            position = pos;
         }
 
         llvm::Value *codegen(CodegenConfig);
@@ -897,7 +1008,7 @@ namespace eliz
     std::string typeToStr(EType *ty)
     {
         if (!ty)
-            return "UNDEFINED";
+            return "<unknown-type>";
 
         std::string temp;
         switch (ty->tag)

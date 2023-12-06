@@ -2,6 +2,7 @@
 namespace eliz
 {
     program *ast = new program;
+    node_attr global_attr;
 
     class Parser
     {
@@ -53,11 +54,78 @@ namespace eliz
             VariadicFnFlag = false;
         }
 
+        // Returns a pair containing the attribute
+        // itself and a bool to signal if
+        // it is global or not
+        std::pair<node_attr, bool> parse_attr()
+        {
+            eat("#", "Expected a '#' for declaring attributes");
+            std::string closing_brace;
+            node_attr base;
+
+            if (curtok.name != "L_PAR" && curtok.name != "L_SBRA")
+                throw_syntax_err("Expected a '(' or '[' after the '#' for specifying the attributes");
+
+            closing_brace = curtok.name == "L_PAR" ? "R_PAR" : "R_SBRA";
+            advance();
+
+            node_attr &attr = closing_brace == "R_SBRA" ? global_attr : base;
+
+            while (curtok.name != closing_brace)
+            {
+                std::string attr_name = advance().value;
+                std::variant<bool, EType *> attr_value = true;
+
+                if (curtok.name == "COLON")
+                {
+                    eat(":", "Expected a ':' after the attribute name");
+
+                    std::array<std::string, 1> TYPE_ATTRIBUTES = {
+                        "default_ret_type"};
+
+                    std::array<std::string, 1> BOOL_ATTRIBUTES = {
+                        "entry"};
+
+                    if (std::count(TYPE_ATTRIBUTES.begin(), TYPE_ATTRIBUTES.end(), attr_name) >= 1)
+                    {
+                        attr_value = parse_type();
+                        attr.setAttr(attr_name, std::get<EType *>(attr_value));
+                    }
+                    else if (std::count(BOOL_ATTRIBUTES.begin(), BOOL_ATTRIBUTES.end(), attr_name) >= 1)
+                    {
+                        attr_value = eat(KEYWORD).value == "true";
+                        attr.setAttr(attr_name, std::get<bool>(attr_value));
+                    }
+                    else
+                    {
+                        throw_syntax_err("Unknown attribute: '" + attr_name + "'");
+                    }
+                }
+
+                if (curtok.name != closing_brace)
+                    eat(";", "Expected a ';' for separating attributes");
+            }
+
+            advance();
+            return (std::make_pair(attr, (
+                closing_brace == "R_SBRA"
+            )));
+        }
+
         stmt *parse_stmt()
         {
             eliz::debug("BEGINNING END OF parse_stmt()");
 
             stmt *res;
+            node_attr attr;
+
+            // Parses attributes
+            while (curtok.name == "HASH")
+            {
+                auto the_attr = parse_attr();
+                if (!the_attr.second)
+                    attr = the_attr.first;
+            }
 
             if (curtok.name == "GLOBAL")
             {
@@ -130,6 +198,7 @@ namespace eliz
             }
 
             eliz::debug("END OF parse_stmt()");
+            res->attr = attr;
             clear_flags();
             return res;
         }
@@ -324,8 +393,6 @@ namespace eliz
                 eat(SYMBOL);
                 ret_type = parse_type();
             }
-            else
-                ret_type = new EType;
 
             FunctionSymbol *name = parse_func_symbol();
 
@@ -406,9 +473,23 @@ namespace eliz
             func_proto_stmt *proto = bsc::getDerivedFromBase<stmt, func_proto_stmt>(parse_func_proto());
             std::vector<stmt *> body;
 
-            if (curtok.value == ";")
+            if (curtok.name == END_OF_EXPR)
                 return proto;
 
+            else if (curtok.name == "EQ")
+            {
+                advance();
+                expr *e = parse_expr();
+                body.push_back(
+                    new return_stmt(e, e->position));
+
+                if (curtok.name != END_OF_EXPR)
+                {
+                    throw_syntax_err("Expected a ';' after the direct function", ";");
+                }
+
+                advance();
+            }
             else
                 body = parse_block();
 
@@ -437,7 +518,7 @@ namespace eliz
 
                 return new var_decl_stmt(is_constant, GlobalFlag, var_type, identifier, nullptr, pos);
             }
-            eat(TOKENS["EQ"].second, "Expected '=' after the identifier in variable declaration");
+            eat(TOKENS["EQ"].second, "Expected '=' or ';' after the variable identifier", "=");
             return new var_decl_stmt(
                 is_constant, GlobalFlag, var_type, identifier, parse_expr(), pos);
         }
@@ -562,14 +643,14 @@ namespace eliz
 
         expr *parse_multiplicative_expr()
         {
-            expr *left = parse_power_expr();
+            expr *left = parse_sizeof_expr();
 
-            while (curtok.value == "*" || curtok.value == "/" || curtok.value == "%")
+            while (curtok.name == "MUL" || curtok.name == "DIV" || curtok.name == "MOD")
             {
                 token op = advance();
-                expr *right = parse_power_expr();
+                expr *right = parse_sizeof_expr();
                 // Division by zero checking at parsing
-                if (op.name == "DIV" && right->tag == stmt::NUMERIC_LITERAL_EXPR)
+                if ((op.name == "DIV" || op.name == "MOD") && right->tag == stmt::NUMERIC_LITERAL_EXPR)
                 {
                     if (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(right)->value == 0.0)
                     {
@@ -583,20 +664,20 @@ namespace eliz
             return left;
         }
 
-        expr *parse_power_expr()
-        {
-            expr *left = parse_sizeof_expr();
+        // expr *parse_power_expr()
+        // {
+        //     expr *left = parse_sizeof_expr();
 
-            while (curtok.value == "*" && next().value == "*")
-            {
-                token op = advance();
-                expr *right = parse_sizeof_expr();
-                left = new binary_expr(
-                    left, right, op);
-            }
+        //     while (curtok.value == "*" && next().value == "*")
+        //     {
+        //         token op = advance();
+        //         expr *right = parse_sizeof_expr();
+        //         left = new binary_expr(
+        //             left, right, op);
+        //     }
 
-            return left;
-        }
+        //     return left;
+        // }
 
         expr *parse_sizeof_expr()
         {
@@ -625,10 +706,15 @@ namespace eliz
             return parse_unary_expr();
         }
 
+        bool not_str(token t)
+        {
+            return t.type_ != STRING && t.type_ != CHAR;
+        }
+
         expr *parse_unary_expr()
         {
             node_pos pos = curtok.pos;
-            if (curtok.type_ != STRING && (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*"))
+            if (not_str(curtok) && (curtok.value == "-" || curtok.value == "!" || curtok.value == "&" || curtok.value == "*"))
             {
                 token op = advance();
                 expr *right = parse_unary_expr();
@@ -663,7 +749,14 @@ namespace eliz
             expr *member = parse_member_expr();
             std::vector<EType *> generics;
 
-            if (curtok.value == "!" && next().value == "<")
+            if (member->tag != stmt::MEMBER_EXPR && member->tag != stmt::SCOPE_RES_EXPR && member->tag != stmt::IDENTIFIER_EXPR && member->tag != stmt::STRING_LITERAL_EXPR)
+                return member;
+
+            // I want this to be possible:
+            // builder.build().unwrap()
+
+            // Generic type parameters parsing
+            if (not_str(curtok) && curtok.value == "!" && next().value == "<")
             {
                 eat(SYMBOL);
                 eat(OPERATOR);
@@ -767,67 +860,70 @@ namespace eliz
             return object;
         }
 
+        expr *parse_identifier_expr()
+        {
+            eliz::debug("[IDENTIFIER] expr *parse_primary_expr()");
+            token ident = eat(IDENTIFIER);
+            auto id = new identifier_expr(ident.value);
+            id->position = ident.pos;
+
+            if (id->symbol.size() >= 45)
+                eliz::Exception(eliz::ExceptionType::SYNTAX_EXCEPTION, true, "The identifier is too long", ident.pos.file, ident.pos.line, ident.pos.start, ident.pos.start).log();
+
+            return id;
+        }
+
+        expr *parse_numeric_expr()
+        {
+            eliz::debug("[CONSTANT] expr *parse_primary_expr()");
+
+            token number = eat(CONSTANT);
+            std::string num = number.value;
+
+            try
+            {
+                if (std::count(num.begin(), num.end(), '.') >= 1)
+                    return new numeric_literal_expr(std::stod(num), true, number.pos);
+
+                uint64_t val = 0;
+                if (num.size() >= 3 && num.at(0) == '0')
+                {
+                    if (num.at(1) == 'x')
+                        val = std::stoul(num, nullptr, 16);
+
+                    else if (num.at(1) == 'b')
+                        val = std::stoul(bsc::split(num, 'b')[1], nullptr, 2);
+
+                    else if (num.at(1) == 'o')
+                        val = std::stoul(bsc::split(num, 'o')[1], nullptr, 8);
+
+                    else if (num.at(1) == 'd')
+                        val = std::stoul(bsc::split(num, 'd')[1], nullptr, 10);
+                }
+                else
+                    val = std::stoul(num);
+
+                return new numeric_literal_expr((double)val, false, number.pos);
+            }
+            catch (std::out_of_range &e)
+            {
+                eliz::Exception(ExceptionType::SYNTAX_EXCEPTION, false, "Number too large to handle", number.pos.file, number.pos.line, number.pos.start, number.pos.end).log();
+                exit(EXIT_FAILURE);
+            }
+        }
+
         expr *parse_primary_expr()
         {
             eliz::debug("expr *parse_primary_expr()");
             token tk = curtok.type_;
             auto pos = curtok.pos;
+
             if (tk == IDENTIFIER)
-            {
-                eliz::debug("[IDENTIFIER] expr *parse_primary_expr()");
-                auto id = new identifier_expr(eat(IDENTIFIER).value);
-                id->position = pos;
+                return parse_identifier_expr();
 
-                if (id->symbol.size() >= 45)
-                    eliz::Exception(eliz::ExceptionType::SYNTAX_EXCEPTION, true, "The identifier is too long", pos.file, pos.line, pos.start, pos.start).log();
-
-                return id;
-            }
             else if (tk == CONSTANT)
-            {
-                eliz::debug("[CONSTANT] expr *parse_primary_expr()");
+                return parse_numeric_expr();
 
-                std::string num = eat(CONSTANT).value;
-                try
-                {
-                    if (std::count(num.begin(), num.end(), '.') >= 1)
-                        return new numeric_literal_expr(std::stod(num), true, pos);
-
-                    uint64_t val = 0;
-                    if (num.size() >= 3 && num.at(0) == '0')
-                    {
-                        if (num.at(1) == 'x')
-                        {
-                            val = std::stoul(num, nullptr, 16);
-                        }
-                        else if (num.at(1) == 'b')
-                        {
-                            val = std::stoul(bsc::split(num, 'b')[1], nullptr, 2);
-                        }
-                        else if (num.at(1) == 'o')
-                        {
-                            val = std::stoul(bsc::split(num, 'o')[1], nullptr, 8);
-                        }
-                        else if (num.at(1) == 'd')
-                        {
-                            val = std::stoul(bsc::split(num, 'd')[1], nullptr, 10);
-                        }
-                    }
-                    else
-                    {
-                        val = std::stoul(num);
-                    }
-
-                    auto res = new numeric_literal_expr((double)val, false);
-                    res->position = pos;
-                    return res;
-                }
-                catch (std::out_of_range &e)
-                {
-                    eliz::Exception(ExceptionType::SYNTAX_EXCEPTION, false, "Number too large for Eliz to handle", this->file, pos.line, pos.start, pos.end).log();
-                    exit(EXIT_FAILURE);
-                }
-            }
             else if (tk == STRING)
             {
                 eliz::debug("[STRING] expr *parse_primary_expr()");
@@ -836,9 +932,7 @@ namespace eliz
             else if (tk == KEYWORD && (curtok.name == "TRUE" || curtok.name == "FALSE"))
             {
                 eliz::debug("[BOOLEAN] expr *parse_primary_expr()");
-                auto res = new bool_literal_expr(eat(KEYWORD).name == "TRUE");
-                res->position = pos;
-                return res;
+                return new bool_literal_expr(eat(KEYWORD).name == "TRUE", pos);
             }
             else if (tk == SYMBOL && curtok.name == "L_PAR")
             {
@@ -868,26 +962,37 @@ namespace eliz
                 return res;
             }
             else if (tk == SYMBOL && curtok.value == "@")
-            {
-                eliz::debug("[STRUCT LITERAL] expr *parse_primary_expr()");
-
                 return parse_struct_literal();
-            }
+
             else if (tk == KEYWORD && curtok.name == "NULL")
-            {
-                eat(KEYWORD);
-                return new null_expr();
-            }
+                return new null_expr(eat(KEYWORD).pos);
+
+            else if (tk == KEYWORD && curtok.value == "if")
+                return parse_if_expr();
+
             else if (tk == CHAR)
-            {
-                auto res = new char_expr(encode_str(eat(CHAR).value)[0]);
-                res->position = pos;
-                return res;
-            }
+                return new char_expr(encode_str(eat(CHAR).value)[0], pos);
+
             else
             {
                 throw_syntax_err("Unexpected token '" + curtok.value + "'");
             }
+        }
+
+        expr *parse_if_expr()
+        {
+            node_pos pos = eat(KEYWORD).pos;
+            expr *cond = parse_expr();
+            expr *then_value = parse_expr();
+            if (curtok.type_ != KEYWORD && curtok.value != "else")
+            {
+                Exception(SYNTAX_EXCEPTION, false, "Expected a 'else' after the if value", curtok.pos.file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
+                exit(EXIT_FAILURE);
+            }
+            eat(KEYWORD);
+            expr *else_value = parse_expr();
+            pos.end = else_value->position.end;
+            return new if_expr(cond, then_value, else_value, pos);
         }
 
         expr *parse_struct_literal()
@@ -1022,7 +1127,7 @@ namespace eliz
                     {
                         eat(",", "Expected a ',' as type separator, in tuple type");
                     }
-                }while (curtok.name != "R_PAR" && curtok.type_ != EOFILE);
+                } while (curtok.name != "R_PAR" && curtok.type_ != EOFILE);
                 pos.end = eat(")", "Expected a ')' to close the tuple type").pos.end;
                 auto res = new TupleTy(tys);
                 res->position = pos;
@@ -1101,7 +1206,7 @@ namespace eliz
                         break;
 
                     case '\'':
-                        c = '"';
+                        c = '\'';
                         break;
 
                     default:
@@ -1117,7 +1222,6 @@ namespace eliz
                             tmp,
                             tmp + 2)
                             .log();
-                        res.push_back('\\');
                     }
                         continue;
                     }
@@ -1134,9 +1238,9 @@ namespace eliz
             return node_pos(l->position.line, l->position.start, r->position.end, l->position.file);
         }
 
-        void throw_syntax_err(std::string m)
+        void throw_syntax_err(std::string m, std::optional<std::string> h = std::nullopt)
         {
-            eliz::Exception(SYNTAX_EXCEPTION, false, m, curtok.pos.file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
+            eliz::Exception(SYNTAX_EXCEPTION, false, m, curtok.pos.file, curtok.pos.line, curtok.pos.start, curtok.pos.end, h).log();
             exit(EXIT_FAILURE);
         }
 
@@ -1167,7 +1271,7 @@ namespace eliz
             }
             eliz::debug("END OF THE eat() function: token_types Type");
         }
-        token eat(std::string Value, std::string Message)
+        token eat(std::string Value, std::string Message, std::optional<std::string> HelpMsg = std::nullopt)
         {
             eliz::debug("INSIDE THE eat() function: std::string Value, std::string Message; Pos: " + curtok.pos.toString());
 
@@ -1176,7 +1280,7 @@ namespace eliz
 
             else
             {
-                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.start, curtok.pos.end).log();
+                eliz::Exception(SYNTAX_EXCEPTION, 0, std::string(Message), file, curtok.pos.line, curtok.pos.start, curtok.pos.end, HelpMsg).log();
                 exit(EXIT_FAILURE);
             }
             eliz::debug("END OF THE eat() function: std::string Value, std::string Message");

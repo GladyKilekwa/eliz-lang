@@ -1,10 +1,11 @@
 import "ESL/IO";
+// import "ESL/Memory";
+// import "ESL/String";
 
-funct<T>   @i32 main() {
-    var a
-    =                 
-    
-    10     ;
+struct Vector {
 
-    Println  ("Hello, world!");
+}
+
+funct @i32 main() {
+
 }

@@ -19,12 +19,13 @@
 #include <optional>
 #include <variant>
 #include <numeric>
+#include <sstream>
 
 #include <stdlib.h>
 #include <stdio.h>
 #include <sys/unistd.h>
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 #define PASS
 
 std::stringstream __canceled_output;
@@ -445,17 +446,17 @@ std::string wstr_to_str(std::basic_string<wchar_t> ws)
 std::map<std::pair<std::string, std::string>, std::string> CL_OPTIONS{
     {{"--help", "-h"}, "Display help informations"},
     {{"--output <file>", "-o <file>"}, "Compile the output into <file>"},
-    {{"--ignore-ext", "-iext"}, "Ignore the warning when the file extension does not end with '.elz', '.melz' or '.eliz'"},
+    {{"--all-ext", "-aext"}, "Ignore the warning when the file extension does not end with '.elz', '.melz' or '.eliz'"},
     {{"-ASM", ""}, "Compile the program to Assembly"},
     {{"-OBJ", ""}, "Compile the program to object code"},
     {{"-LLVM", ""}, "Compile the program to LLVM IR"}};
 
 std::map<std::string, std::string> CL_CMD{
-    {"build", "Build a file or a project"},
-    {"run", "Run a file or a project"},
-    {"new", "Create a new eliz project\nUsage: eliz new <project-name>"},
-    {"fmt", "Format a file"},
-    {"dump", "Dump the content of a file with Eliz syntax highlighting\nUsage: eliz dump <file> [line] [line-end]"}};
+    {"build", "Build a file or a project (usage: eliz build <project-directory>)"},
+    {"run", "Run a file or a project (usage: eliz run <project-directory>)"},
+    {"new", "Create a new eliz project (usage: eliz new <project-name>)"},
+    {"fmt", "Format a file (usage: eliz fmt <file>)"},
+    {"dump", "Dump the content of a file with Eliz syntax highlighting (usage: eliz dump <file> [line] [line-end])"}};
 
 std::string get_usage()
 {
@@ -524,6 +525,7 @@ int handle_argv(std::vector<std::string> argv)
         RUN,
         NONE
     } execution_type = NONE;
+    bool ALLOW_ALL_EXT = false;
 
     auto logBuild = [&](std::string header, std::string file)
     {
@@ -547,7 +549,7 @@ int handle_argv(std::vector<std::string> argv)
             std::string command = *++it;
             if (CL_CMD.find(command) == CL_CMD.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Cannnot provide help about inexisting command '" + command + "'").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Cannnot provide help about inexisting command: '" + command + "'").log();
                 return 1;
             }
             std::cout << command << ": " << CL_CMD[command] << "\n";
@@ -712,7 +714,7 @@ int handle_argv(std::vector<std::string> argv)
         else if (arg == "-v" || arg == "--version")
         {
             std::cout
-                << "Eliz v" << eliz::VERSION << "\n"
+                << "Eliz v" << eliz::VERSION << " (Compiled at " << __TIMESTAMP__ << ")\n"
                 << "Current platform: " << llvm::sys::getDefaultTargetTriple() << "\n\n"
                 << "Written by Glady Kilekwa in C++, using LLVM as the backend.\n\n"
                 << "Run `" << compiler_path << " --help` or `" << compiler_path << " --intro` to get started!" << std::endl;
@@ -749,6 +751,9 @@ int handle_argv(std::vector<std::string> argv)
             show_intro();
             return 0;
         }
+        else if (arg == "--all-ext" || arg == "-aext") {
+            ALLOW_ALL_EXT = true;
+        }
         else
         {
             eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Unknown command line argument '" + arg + "'").log();
@@ -774,7 +779,7 @@ int handle_argv(std::vector<std::string> argv)
 
     auto VALID_EXT = std::vector<std::string>({".elz", ".melz", ".eliz"});
 
-    if (!input_file.empty() && std::find(VALID_EXT.begin(), VALID_EXT.end(), FS::path(input_file).extension()) == VALID_EXT.end())
+    if (!ALLOW_ALL_EXT && !input_file.empty() && std::find(VALID_EXT.begin(), VALID_EXT.end(), FS::path(input_file).extension()) == VALID_EXT.end())
     {
         std::string ch;
         std::cout << "The file '" << input_file << "' extension (" << FS::path(input_file).extension() << ") is not a valid Eliz program extension\n";

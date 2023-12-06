@@ -3,6 +3,7 @@ import "ESL/Fmt";
 import "ESL/Memory";
 // import "ESL/String";
 
+struct Vector;
 struct Vector<T> {
     _size  @i64,
     _alloc @i64,
@@ -31,7 +32,7 @@ funct<T>@*T Vector::data(self@Vector<T>) {
     return s;
 }
 
-funct<T>@T Vector::size(self@Vector<T>) {
+funct<T>@i64 Vector::size(self@Vector<T>) {
     return self._size;
 }
 
@@ -66,12 +67,12 @@ funct<T>@bool Vector::empty(self @Vector<T>) {
     return self.size!<T>() <= 0;
 }
 
-funct main() {
-    var v = Vector::new!<i32>();
-    v.push!<i32>(30);
-    v.push!<i32>(90);
-    v.push(00);
+// funct main() {
+//     var v = Vector::new!<i32>();
+//     v.push!<i32>(30);
+//     v.push!<i32>(90);
+//     v.push(0);
 
-    Println("{d}", v.at!<i32>(0));
-    Println("{d}", v.at!<i32>(1));
-}
+//     Println("{d}", v.at!<i32>(0));
+//     Println("{d}", v.at!<i32>(1));
+// }

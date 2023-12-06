@@ -68,6 +68,12 @@ namespace bsc
             this->third = t.third;
         }
 
+        auto toString() -> std::string {
+            std::ostringstream ss;
+            ss << "{ " << this->first << ", " << this->second << ", " << this->third << " }";
+            return ss.str();
+        }
+
         T1 first;
         T2 second;
         T3 third;
@@ -83,28 +89,35 @@ namespace bsc
             for (auto t: values) {
                 this->push_back(t);
             }
-            // std::for_each(values.begin(), values.end(), [this](triplet<T1, T2, T3> &t) {
-            //     this->push_back(t);
-            // });
         }
 
-        // Return the triplet where the first element is equal to i
-        triplet<T1, T2, T3> operator[](T1 i)
-        {
+        // Return the triplet where the first element/key is equal to `_v`
+        triplet<T1, T2, T3> &operator[](T1 _v)
+        {   
             for (auto x{this->begin()}; x != this->end(); x++)
             {
-                if (x->first == i)
+                if (x->first == _v)
                     return *x;
             }
 
-            // "BASIC_ERROR: Could not find triplet using key (returning first element)"
+            // "BASIC_WARNING: Could not find triplet using key (returning first element)"
             return *this->begin();
         }
 
-        // triplet_map<T1, T2, T3>::iterator find(T1 __key) {
-        //     return std::find(this->begin(), this->end(), __key);
-        // }
+        // Find a certain triplet in the map using a key
+        // and returns an iterator to that triplet
+        // If nothing was found, returns `end()`
+        auto find(T1 _v) {
+            return std::find_if(this->begin(), this->end(), [&_v](triplet<T1, T2, T3> _t) {
+                return _t.first == _v;
+            });
+        }
 
+        auto count(T1 _v) {
+            return std::count_if(this->begin(), this->end(), [&_v](triplet<T1, T2, T3> _t) {
+                return _t.first == _v;
+            });
+        }
     };
 
     // Returns the string between "start_i__" index and "last_i__"

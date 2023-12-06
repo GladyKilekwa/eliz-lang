@@ -1,6 +1,8 @@
 // This file is part of the Eliz programming language
 //             HYCO-CORP 2023
 
+alias size_t i64;
+
 struct CFile {
     _ptr  @*i8,    // char* _ptr;
     _cnt  @i32,    // int   _cnt;
@@ -12,47 +14,50 @@ struct CFile {
     _tmpfname @*i8 // char* _tmpfname;
 }
 
-struct File {
-    file @*CFile,
-    path @*i8,
-    failed @bool
-}
-
-// C stdlib functions
+funct@size_t fwrite(ptr @*i8, size @size_t, nmemb @size_t, stream @*CFile);
 funct @*CFile fopen(filename @*i8, mode @*i8);
-funct @i32 fclose(stream @*CFile);
-variadic funct @i32 fprintf(stream @*CFile, format @*i8);
-funct @i32 fgets(string @*i8, length @i32, stream @*CFile);
+funct @*i8 fgets(string @*i8, length @i32, stream @*CFile);
+funct @i32 fgetc(ptr @*CFile);
+
 funct @i32 feof(stream @*CFile);
 funct @i32 ferror(stream @*CFile);
-funct @void free(pointer @*void);
+funct @i32 fclose(stream @*CFile);
+funct @size_t fread(buffer @*i8, size @size_t, count @size_t, stream @*CFile);
 
-funct @File File::open(path @*i8, mode @*i8)
-{
-    var@*CFile f = fopen(path, mode);
-    if (f == 0)
-        return @File { path: path, failed: true };
+funct @void free(pointer @*i8);
 
-    return @File { file: f, path: path, failed: false };
+variadic funct @i32 fprintf(stream @*CFile, format @*i8);
+variadic funct @i32 sprintf(buffer @*i8, format @*i8);
+
+funct@((bool, String), String) readFile(path @String) {
+    var@*CFile file = fopen(path.data(), "r");
+    if file == null {
+        return @((bool, String), String) (
+            @(bool, String) (
+                true, String::get("Could not read the file")
+            )
+        );
+    }
+
+    var@String output = String::new();
+
+    while !feof(file) {
+        output.push(fgetc(file));
+    }
+
+    fclose(file);
+    return @((bool, String), String) (
+        @(bool, String) (false),
+        output
+    );
 }
 
-funct @*i8 File::read(self)
-{
-    const @i32 MAXLEN = 1024;
-    var @*i8 buffer = malloc(MAXLEN);
-    while !feof(self.file) {
-        fgets(buffer, MAXLEN, self.file);
-        if ferror(self.file) {
-            free(buffer);
-            return 0;
-        }
-    }
-    return buffer;
-}
+funct@i32 writeFile(path @String, text @String) {
+    var@*CFile file = fopen(path.data(), "w");
+    if file == null
+        return 1;
 
-funct @i32 File::close(&self)
-{
-    if (*self).file != 0 {
-        return fclose((*self).file);
-    }
+    fprintf(file, "%s", text.data());
+
+    return 0;
 }

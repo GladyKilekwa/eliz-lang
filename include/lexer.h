@@ -326,6 +326,7 @@ namespace eliz
 
             // Iterate through the code (std::string)
             // character by character with an std::string::iterator
+            // to lex all the tokens
             while (it != code.end())
             {
                 // Skip the line if the two first
@@ -431,6 +432,7 @@ namespace eliz
 
                     if (dit == '0')
                     {
+                        try {
                         if (it + 1 != code.end())
                         {
                             if (dit1 == 'x')
@@ -499,12 +501,22 @@ namespace eliz
                                 continue;
                             }
                         }
+                        } catch (std::out_of_range &e) {
+                            Exception(SYNTAX_EXCEPTION, false, "Numeric value too large to handle", this->file_name, line, col-num.size()-1, col-1).log();
+                            exit(EXIT_FAILURE);
+                        }
                     }
 
                     while (isdigit(dit) || dit == '.' || dit == '_')
                     {
                         if (dit == '.')
                         {
+                            if ((it + 1) != code.end()) {
+                                if (!isdigit(dit1)) {
+                                    break;
+                                }
+                            }
+                            
                             if (is_fp)
                             {
                                 eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "More than one dot is not allowed in a floating point value", file_name, line, col).log();
@@ -518,8 +530,10 @@ namespace eliz
                         // Because in Eliz, when lexing numbers
                         // underscores are just for better
                         // readability
-                        if (dit == '_')
+                        if (dit == '_') {
                             incit;
+                            continue;
+                        }
 
                         num += dit;
                         incit;
@@ -555,6 +569,8 @@ namespace eliz
                     }
                     else
                         res.push_back(token(token_types::IDENTIFIER, id, "<IDENTIFIER>", node_pos(line, start, end, file_name)));
+
+                    continue;
                 }
 
                 /* Operator and Symbol lexing */

@@ -35,4 +35,4 @@ variadic funct@void Printf(fmt@*i8);
 
 // e.g: Prints("Hello, world!");
 
-funct Prints(str@*i8);
+funct@void Prints(str@*i8);

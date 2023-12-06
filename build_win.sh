@@ -1,1 +1,1 @@
-clang++ -O3 -o eliz_win -I"C:/Program Files/msys64/clang64/include" -stdlib=libc++ -D_FILE_OFFSET_BITS=64 -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS -L"C:/Program Files/msys64/clang64/lib" -lLLVM-16 -std=c++17 src/main.cpp -w -fexceptions
+clang++ -O3 -o eliz_win -I"C:/Program Files/msys64/clang64/include" -stdlib=libc++ -D_FILE_OFFSET_BITS=64 -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS -L"C:/Program Files/msys64/clang64/lib" -lLLVM-16 src/main.cpp -w -fexceptions -std=c++17

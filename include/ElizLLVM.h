@@ -3,6 +3,7 @@
 #define ElizLLVM_h
 
 #include "ast.h"
+#include <variant>
 
 namespace eliz
 {
@@ -26,7 +27,7 @@ namespace eliz
         {"DOUBLE_EQ", "__eq__"},
         {"LOW_EQ", "__le__"},
         {"SUP_EQ", "__ge__"},
-        {"MINUS", "__minus__"},
+        {"SUBSCRIPT", "__ss__"},
         {"DESTROY", "__destroy__"},
         {"CAST", "__cast__"}};
 
@@ -38,11 +39,6 @@ namespace eliz
     static std::map<llvm::Type *, EType *> reverseTypeMap;
     std::map<llvm::Type *, std::map<std::string, uint64_t>> structsFields;
     std::map<llvm::Type *, std::map<std::string, llvm::Function *>> structsMethods;
-
-    std::map<std::string, struct_decl_stmt *> virtualTypes;
-
-    // To use only with functions statements
-    std::map<std::string, stmt *> virtualFuncs;
 
     class ElizLLVM
     {
@@ -223,8 +219,7 @@ namespace eliz
         llvm::Function *createFn(
             std::string fnName,
             llvm::FunctionType *fnType,
-            node_pos position = node_pos()
-        )
+            node_pos position = node_pos())
         {
             llvm::Function *fn = nullptr;
             fn = module->getFunction(fnName);
@@ -341,15 +336,15 @@ namespace eliz
         void panicAbort(std::string Message, node_pos Position)
         {
             this->builder->CreateCall(this->module->getOrInsertFunction("printf", llvm::FunctionType::get(
-                                                                                        this->builder->getInt32Ty(),
-                                                                                        this->builder->getInt8Ty()->getPointerTo(),
-                                                                                        true)),
-                                       {this->builder->CreateGlobalStringPtr("[ELIZ] PANIC! The program panicked at " + (Position.file + ":" + std::to_string(Position.line) + ":" + std::to_string(Position.start)) + "\n  " + Message + "\n", "__panic.error.msg")});
-            this->builder->CreateCall(this->module->getOrInsertFunction("exit", llvm::FunctionType::get(
-                                                                                      this->builder->getVoidTy(),
                                                                                       this->builder->getInt32Ty(),
-                                                                                      false)),
-                                       {this->builder->getInt32(1)});
+                                                                                      this->builder->getInt8Ty()->getPointerTo(),
+                                                                                      true)),
+                                      {this->builder->CreateGlobalStringPtr("[ELIZ] PANIC! The program panicked at " + (Position.file + ":" + std::to_string(Position.line) + ":" + std::to_string(Position.start)) + "\n  " + Message + "\n", "__panic.error.msg")});
+            this->builder->CreateCall(this->module->getOrInsertFunction("exit", llvm::FunctionType::get(
+                                                                                    this->builder->getVoidTy(),
+                                                                                    this->builder->getInt32Ty(),
+                                                                                    false)),
+                                      {this->builder->getInt32(1)});
         }
 
     private:
@@ -553,8 +548,8 @@ namespace eliz
                     }
                 }
 
-                if (it->second->getUses() == 0)
-                    ELLVM->warnLog("'" + it->first + "' has never been used in this scope", it->second->getPos());
+                if (it->second->getUses() == 0 && it->first.front() != '_')
+                    ELLVM->warnLog("'" + it->first + "' has never been used in this scope", it->second->getPos(), "Prefix it with an underscore if it is on purpose: '_"+it->first+"'");
             }
 
             this->mVars.clear();
@@ -616,6 +611,113 @@ namespace eliz
             return this->mChildren.back();
         }
     };
+
+    typedef enum GenericKeyType
+    {
+        FUNCTION_KEY,
+        STRUCT_KEY
+    } GenericKeyType;
+
+    typedef struct GenericKey
+    {
+    private:
+        std::string mStr;
+        GenericKeyType mType;
+
+    public:
+        GenericKey(
+            std::string str,
+            GenericKeyType type = GenericKeyType::STRUCT_KEY) : mStr(str), mType(type) {}
+
+        auto getStr() -> std::string
+        {
+            return mStr;
+        }
+
+        auto getType() -> GenericKeyType
+        {
+            return mType;
+        }
+
+        const bool operator==(const GenericKey &RHS) const {
+            return this->mStr == RHS.mStr && this->mType == RHS.mType;
+        }
+
+        const bool operator<(const GenericKey &RHS) const {
+            return mStr < RHS.mStr;
+        }
+    };
+
+    class GenericObject {
+    private:
+        std::vector<std::string> mArgs;
+        stmt *mNode;
+
+    public:
+        GenericObject(std::vector<std::string> args = {}, stmt *node = nullptr)
+        : mArgs(args), mNode(node) {}
+
+        auto getGenericArgs() -> std::vector<std::string> {
+            return mArgs;
+        }
+
+        auto getGenericNode() -> stmt* {
+            return mNode;
+        }
+
+        const bool operator==(const GenericObject &RHS) const {
+            return mArgs == RHS.mArgs && mNode == RHS.mNode;
+        }
+    };
+
+    std::map<GenericKey, GenericObject> generic_table;
+
+    class GenericGenerator
+    {
+    public:
+        GenericGenerator() {}
+
+        // Add a generic to the generic table.
+        // Returns `true` if an element with
+        // the same Key exists, otherwise
+        // it returns `false`.
+        bool addGeneric(GenericKey key, std::vector<std::string> args, stmt *generic)
+        {
+            eliz::debug("[BEGIN] bool GenericGenerator::addGeneric");
+            if (generic_table.find(key) != generic_table.end())
+                return true;
+
+            eliz::debug("[SECTION 1] bool GenericGenerator::addGeneric");
+            
+            generic_table[key] = GenericObject {args, generic};
+
+            eliz::debug("[END] bool GenericGenerator::addGeneric");
+            
+            return false;
+        }
+
+        auto getGeneric(GenericKey key, node_pos pos = node_pos())
+        {
+            eliz::debug("[BEGIN] auto GenericGenerator::getGeneric");
+
+            auto it = generic_table.find(key);
+
+            // if (it == generic_table.end())
+            // {
+            //     ELLVM->errLog("No generic found: '" + key.getStr() + "'", pos);
+            //     exit(EXIT_FAILURE);
+            // }
+            eliz::debug("[END] auto GenericGenerator::getGeneric");
+
+            return it;
+        }
+
+        bool isInvalidGeneric(std::map<eliz::GenericKey, eliz::GenericObject>::iterator it) {
+            return it == generic_table.end();
+        }
+    };
+
+    GenericGenerator *GG = new GenericGenerator();
 }
 
 #endif
