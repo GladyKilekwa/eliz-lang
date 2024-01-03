@@ -1,6 +1,0 @@
-{	"name": "MyPkg",
-	"type": "bin"
-	"version": "1.0.0",
-	"buildMode": "debug",
-	"outputName": "MyPkg",
-}

@@ -25,7 +25,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 #define STR (std::string)
 
 std::stringstream __canceled_output;
@@ -245,123 +245,10 @@ namespace eliz
     // A cross-platform way to run an executable
     // by Glady Kilekwa using the Windows API
     // and standard C++
-    int cpRun()
-    {
+    int cpRun(){
 #ifdef __ELIZ_WINDOWS__
-        // ...
+    // ...
 #endif
-    }
-
-    int compile(std::string file)
-    {
-        eliz::debug("------- COMPILE METHOD --------");
-        std::string code;
-
-        std::optional<std::string> codeOpt = bsc::readF(file);
-        if (!codeOpt.has_value())
-        {
-            eliz::Exception(UNHANDLED_EXCEPTION, 0, ("File '" + file + "' was not found or unreadable"), file, 0, 0).log();
-            return (EXIT_FAILURE);
-        }
-
-        code = codeOpt.value();
-        OPENED_FILES[FS::path(file)] = code;
-
-        if (code.empty() || (code.size() <= 1 && code.front() == (char) 0))
-        {
-            eliz::Exception(UNHANDLED_EXCEPTION, 1, ("File '" + file + "' is empty"), file, 0, 0).log();
-            return (EXIT_SUCCESS);
-        }
-
-        eliz::debug("--------- LEXING... ---------");
-        Lexer lexer(code, file);
-        lexer.scan(lex_out);
-
-        eliz::debug("--------- PARSING... ---------");
-        Parser parser(lex_out, file);
-        eliz::debug("--------- PRODUCING AST -------");
-        ast = parser.produce_ast();
-        eliz::debug("--------- AFTER PRODUCING AST -------");
-
-        eliz::debug("---------- LOGGING TOKENS -----------");
-        DEBUG << "PROGRAM TOKENS: " << std::endl;
-        for (token_list::iterator x{lex_out.begin()}; x != lex_out.end(); x++)
-        {
-            DEBUG << "TYPE: " << x->type_ << "\t\tCONTENT: " << x->value << "\t\t(" << TOKEN_TYPE_TO_STRING[x->type_] << ")";
-            // out_file << "TYPE: " << x->type_ << "\t\tCONTENT: " << x->value << "\t\t(" << TOKEN_TYPE_TO_STRING[x->type_] << ")";
-            if (x->name != "NULL")
-            {
-                DEBUG << "\t\tNAME: " << x->name << "\n";
-                // out_file << "\t\tNAME: " << x->name << "\n";
-            }
-            else
-            {
-                DEBUG << "\n";
-                // out_file << "\n";
-            }
-        }
-        // out_file.close();
-        DEBUG << "\n\nLEXING TERMINATED. Total tokens found: " << lex_out.size() << std::endl;
-        DEBUG << "PROGRAM AST:\n"
-              << std::endl;
-
-        DEBUG << "\n\nPARSING TERMINATED. Total nodes found: " << ast->body.size() << std::endl;
-        DEBUG << "COMPILATION TERMINATED." << std::endl;
-        return 0;
-    }
-
-    void repl()
-    {
-        const std::string repl_ver = "0.0.1";
-        const std::string repl_title = "<repl>";
-        std::cout << "Eliz REPL v" << repl_ver << "\n";
-
-#ifdef __ELIZ_WINDOWS__
-        eliz::ELLVM = new eliz::ElizLLVM(wstr_to_str(FS::path("repl")));
-#else
-        eliz::ELLVM = new eliz::ElizLLVM(FS::path("repl"));
-#endif
-
-        while (true)
-        {
-            std::string ans;
-            std::stringstream res;
-
-            std::cout << "Eliz> ";
-            std::getline(std::cin, ans);
-
-            if (ans == "exit")
-                break;
-
-            res << ans;
-
-            if (!ans.empty())
-            {
-                if (ans.back() == '{')
-                {
-                    do
-                    {
-                        std::cout << "Eliz> " << std::setw(4) << "";
-                        std::getline(std::cin, ans);
-                        res << ans;
-                    } while (ans.back() != '}');
-                }
-            }
-
-            eliz::debug("--------- LEXING... ---------");
-            Lexer lexer(res.str(), "repl");
-            lexer.scan(lex_out);
-
-            eliz::debug("--------- PARSING... ---------");
-            Parser parser(lex_out, "repl");
-            eliz::debug("--------- PRODUCING AST -------");
-            ast = parser.produce_ast();
-            eliz::debug("--------- AFTER PRODUCING AST -------");
-
-            DEBUG << "\nGenerated LLVM-IR:\n\n";
-            eliz::ELLVM->produceOutput(eliz::ast, "repl.temp", eliz::ElizLLVM::LLVM_IR);
-            system(("lli repl.temp.ll"));
-        }
     }
 
     uint64_t node_str_offset = 0;
@@ -638,7 +525,7 @@ int handle_argv(std::vector<std::string> argv)
             }
 
             auto cstart = std::chrono::system_clock::now();
-            std::cout << "Creating the package '" << project_name << "' ...\n\n";
+            std::cout << "Creating the package '" << project_name << "'...\n\n";
 
             eliz::Package *pkg = eliz::Package::create(project_name, true);
 
@@ -724,7 +611,7 @@ int handle_argv(std::vector<std::string> argv)
         {
             std::cout
                 << "Eliz v" << eliz::VERSION << " (Compiled at " << __TIMESTAMP__ << ")\n"
-                << "Current platform: " << eliz::ElizLLVM::getSysTargetTriple()  << "\n\n"
+                << "Current platform: " << eliz::ElizLLVM::getSysTargetTriple() << "\n\n"
                 << "Written by Glady Kilekwa in C++, using LLVM as the backend.\n\n"
                 << "Run `" << compiler_path << " --help` or `" << compiler_path << " --intro` to get started!" << std::endl;
             return 0;
@@ -816,7 +703,11 @@ int handle_argv(std::vector<std::string> argv)
     if (execution_type != NONE)
     {
         std::chrono::time_point<std::chrono::system_clock> compile_start = std::chrono::system_clock::now();
-        eliz::compile(input_file);
+        // eliz::compile(input_file);
+
+        FS::path fspath{input_file};
+        eliz::Module *mod = new eliz::Module(fspath.stem().string(), fspath);
+        mod->compile();
 
         if (DUMP_AST)
             eliz::dump_ast();
@@ -828,14 +719,14 @@ int handle_argv(std::vector<std::string> argv)
 #endif
 
         DEBUG << "\nGenerated LLVM-IR:\n\n";
-        eliz::ELLVM->produceOutput(eliz::ast, output_file, output_file_type, links);
+        eliz::ELLVM->produceOutput(mod->getAST(), output_file, output_file_type, links);
         DEBUG << "That's it!\n";
 
         std::chrono::time_point<std::chrono::system_clock> compile_end = std::chrono::system_clock::now();
         std::chrono::duration<double> compile_time = compile_end - compile_start;
 
         _PRINTCOLORED("Build finished ", _GREEN);
-        _PRINTCOLORED(("(" + std::to_string(compile_time.count()).substr(0, 3) + "s)\n").c_str(), _GRAY);
+        _PRINTCOLORED(("(" + std::to_string(compile_time.count()) + "s)\n").c_str(), _GRAY);
 
         if (execution_type == RUN)
         {
@@ -869,15 +760,15 @@ int main(int argc, char *argv[])
     global_argc = argc;
     global_argv = argv;
 
-/* For windows console encoding */
+    /* For windows console encoding */
 #ifdef __ELIZ_WINDOWS__
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
-    // ----------------------
+    /* ---------------------------- */
     if (argc <= 1)
     {
-        eliz::repl();
+        std::cout << get_usage();
         return 0;
     }
 

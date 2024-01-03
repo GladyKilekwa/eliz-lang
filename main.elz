@@ -1,10 +1,10 @@
 
 
 import "ESL/IO";
-import Player;
-import 
+import "ESL/Memory";
+import "ESL/String";
 
-funct main() {
+funct @i32 main() {
     var s = String::get("Hello, my friend!");
     Println("{s}", s.data());
 }
