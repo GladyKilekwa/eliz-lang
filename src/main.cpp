@@ -25,7 +25,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-#define DEBUG_MODE
+// #define DEBUG_MODE
 #define STR (std::string)
 
 std::stringstream __canceled_output;

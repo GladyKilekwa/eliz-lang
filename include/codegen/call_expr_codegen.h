@@ -61,8 +61,12 @@ namespace eliz
         if (args.size() != func->arg_size() && !func->isVarArg() && caller->tag != stmt::MEMBER_EXPR)
         {
             debug("[SECTION 2] call_expr::codegen()");
-            ELLVM->errLog("The function '" + stmtToStr(caller) + "' parameters does not match with the call arguments", position);
-            exit(1);
+
+            ELLVM->errLog("Expected "+ std::to_string(func->arg_size()) +" arguments for the function call '" + stmtToStr(caller) + "', but " + std::to_string(args.size()) + " " + (args.size() > 1 ? "were" : "was") + " given", position, (
+                args.size() == func->arg_size()+1 ? std::optional<std::string>("Remove argument #"+std::to_string(args.size())+": "+stmtToStr(args.back())) : std::nullopt
+            ));
+
+            exit(EXIT_FAILURE);
         }
 
         debug("[START] Args: call");

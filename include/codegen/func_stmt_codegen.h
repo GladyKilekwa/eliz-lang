@@ -37,7 +37,22 @@ namespace eliz
         llvm::Type *ty = nullptr;
         for (auto p : parameters)
         {
-            ty = getTyFromEType(p.second);
+            if (p.second == nullptr)
+            {
+                if (param_tys.size() <= 0 && (p.first->symbol == "self" || p.first->symbol == "_self") && symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
+                {
+                    ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(symbol)->lhs->symbol);
+                }
+                else
+                {
+                    ELLVM->warnLog("No type specified for the parameter '"+ p.first->symbol +"'; defaulting to i32", p.first->position);
+                    ty = ELLVM->builder->getInt32Ty();
+                }
+            }
+            else
+            {
+                ty = getTyFromEType(p.second);
+            }
 
             if (ty->isVoidTy())
             {
@@ -124,17 +139,27 @@ namespace eliz
         llvm::Type *ty = nullptr;
         for (auto p : proto->parameters)
         {
-            ty = getTyFromEType(p.second);
+            if (p.second == nullptr)
+            {
+                if (param_tys.size() <= 0 && (p.first->symbol == "self" || p.first->symbol == "_self") && proto->symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
+                {
+                    ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol);
+                }
+                else
+                {
+                    ELLVM->warnLog("No type specified for the parameter '"+ p.first->symbol +"'; defaulting to i32", p.first->position);
+                    ty = ELLVM->builder->getInt32Ty();
+                }
+            }
+            else
+            {
+                ty = getTyFromEType(p.second);
+            }
+
             if (ty->isVoidTy())
             {
                 ELLVM->errLog("Invalid type (void) for the parameter", p.second->position);
                 exit(EXIT_FAILURE);
-            }
-
-            if (param_tys.size() <= 0 && (p.first->symbol == "self" || p.first->symbol == "_self") && proto->symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
-            {
-                if (p.second == nullptr)
-                    ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol);
             }
 
             // Check if it is a reference

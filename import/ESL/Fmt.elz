@@ -3,7 +3,7 @@
 
 // A method of the boolean type that returns its string representation
 // e.g: true.toString();
-funct@String bool::toString(self @bool)
+funct@String i1::toString(self @bool)
 {
     if self return String::get("true");
     return String::get("false");

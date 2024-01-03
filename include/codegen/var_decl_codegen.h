@@ -47,7 +47,7 @@ namespace eliz
             varTy = v->getType();
         else
         {
-            ELLVM->warnLog("No type found for the variable '" + this->identifier + "' (defaulting to i32)", this->position);
+            ELLVM->warnLog("No type found for the variable '" + this->identifier + "'; defaulting to i32", this->position);
             varTy = ELLVM->builder->getInt32Ty();
         }
 

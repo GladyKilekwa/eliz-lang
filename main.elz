@@ -1,10 +1,7 @@
-
-
 import "ESL/IO";
 import "ESL/Memory";
 import "ESL/String";
+import "ESL/Fmt";
 
 funct @i32 main() {
-    var s = String::get("Hello, my friend!");
-    Println("{s}", s.data());
-}
+    printf("%%s\n", '\\n')

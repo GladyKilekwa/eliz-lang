@@ -6,9 +6,16 @@ namespace eliz
     {
         logInexistingMemoryAddress(cfg, this);
 
+        llvm::Value *val = nullptr;
+
         if (!is_fp)
-            return llvm::ConstantInt::get(ELLVM->builder->getInt32Ty(), (uint64_t)(value));
+            val = llvm::ConstantInt::get(ELLVM->builder->getInt32Ty(), (uint64_t)(value));
         else
-            return llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), value);
+            val = llvm::ConstantFP::get(ELLVM->builder->getDoubleTy(), value);
+
+        if (cfg.ty != nullptr)
+            val = castTo(val, cfg.ty, position);
+
+        return val;
     }
 } // namespace eliz

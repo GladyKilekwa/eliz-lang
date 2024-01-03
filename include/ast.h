@@ -1053,7 +1053,7 @@ namespace eliz
         }
 
         case stmt::STRING_LITERAL_EXPR:
-            return bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value;
+            return "\""+ bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value +"\"";
 
         case stmt::NUMERIC_LITERAL_EXPR:
             return bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->is_fp ? std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value) : std::to_string((uint64_t)std::round(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value));
@@ -1066,6 +1066,13 @@ namespace eliz
 
         case stmt::CHAR_EXPR:
             return "'" + std::string(1, bsc::getDerivedFromBase<stmt, char_expr>(s)->value) + "'";
+
+        case stmt::CALL_EXPR:
+            return stmtToStr(bsc::getDerivedFromBase<stmt, call_expr>(s)->caller) + (
+                !bsc::getDerivedFromBase<stmt, call_expr>(s)->generic_params.empty()
+                ? "!<" + bsc::join<std::string>(bsc::transformTo<EType*, std::string>(bsc::getDerivedFromBase<stmt, call_expr>(s)->generic_params, typeToStr), ", ") + ">"
+                : ""
+            ) + "(" + bsc::join<std::string>(bsc::transformTo<expr*, std::string>(bsc::getDerivedFromBase<stmt, call_expr>(s)->args, stmtToStr), ", ") + ")";
 
         default:
             return "<tag-" + std::to_string((int)s->tag) + ">";

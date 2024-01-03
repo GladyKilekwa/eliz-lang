@@ -810,7 +810,7 @@ namespace eliz
                 eat(">", "Expected a '>' after generic parameters");
             }
 
-            while (curtok.value == "(")
+            while (curtok.value == "(" && not_str(curtok))
             {
                 member = parse_call_expr(member, generics);
             }

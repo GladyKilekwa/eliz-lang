@@ -7,7 +7,7 @@ alias str *i8;
 // Returns the length of a C-Style string
 funct@i64 *i8::size(self @*i8)
 {
-    var@i64 i = 0;
+    var@i64 i = @i64(0);
     var@i8  c = self[0];
 
     while c != null
@@ -58,14 +58,14 @@ funct@String String::new() {
 funct@String String::get(str @*i8) {
     var str_size = str.c_size();
     var@i64 mem_to_alloc = str_size * 2;
-    var@*i8 alloc_mem = malloc(mem_to_alloc);
+    var@*i8 alloc_mem = malloc(@i32(mem_to_alloc));
 
     if alloc_mem == null {
         Println("[ESL:String] Failed to allocate memory for the String");
         exit(1);
     }
 
-    memcpy(alloc_mem, str, str.size());
+    memcpy(alloc_mem, str, @i32(str.size()));
 
     var s = @String {
         _size: str.size(),
@@ -77,8 +77,8 @@ funct@String String::get(str @*i8) {
 }
 
 funct@*i8 String::data(self@String) {
-    var@*i8 s = malloc(self._size+1);
-    memcpy(s, self._ptr, self._size);
+    var@*i8 s = malloc(@i32(self._size+1));
+    memcpy(s, self._ptr, @i32(self._size));
     s[self._size+1] = null;
     return s;
 }
@@ -91,7 +91,7 @@ funct@void String::assign(&self@String, str @*i8) {
     if (*self)._alloc <= str.c_size() {
         (*self)._alloc = str.c_size() * 2;
         free((*self)._ptr);
-        (*self)._ptr = malloc((*self)._alloc);
+        (*self)._ptr = malloc(@i32((*self)._alloc));
 
         if (*self)._ptr == null {
             Println("[ESL:String] Failed to reallocate memory for the String");
@@ -99,7 +99,7 @@ funct@void String::assign(&self@String, str @*i8) {
         }
     }
 
-    memcpy((*self)._ptr, str, str.size());
+    memcpy((*self)._ptr, str, @i32(str.size()));
     (*self)._size = str.size();
 }
 
@@ -151,7 +151,7 @@ funct@String String::reverse(&self @String) {
 }
 
 funct@bool String::__eq__(lhs @String, rhs @String) {
-    var@i64 ctr = 0;
+    var@i64 ctr = @i64(0);
     
     if lhs.size() != rhs.size() return false;
 
