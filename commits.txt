@@ -1,5 +1,0 @@
-- Added the ability to use a structure inside of itself
-- Implemented opaque structures
-- Implemented the '==' and '!=' operators for ESL/String's
-- Implemented character literals
-- Tried to improve the filesystem [failed]

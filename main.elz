@@ -1,11 +1,10 @@
+
+
 import "ESL/IO";
-// import "ESL/Memory";
-// import "ESL/String";
+import Player;
+import 
 
-struct Vector {
-
-}
-
-funct @i32 main() {
-
+funct main() {
+    var s = String::get("Hello, my friend!");
+    Println("{s}", s.data());
 }

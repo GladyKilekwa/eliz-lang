@@ -25,13 +25,13 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-#define DEBUG_MODE
-#define PASS
+// #define DEBUG_MODE
+#define STR (std::string)
 
 std::stringstream __canceled_output;
 
 #ifdef DEBUG_MODE
-#define DEBUG std::cout
+#define DEBUG std::clog
 #else
 #define DEBUG __canceled_output
 #endif
@@ -49,7 +49,7 @@ namespace FS = std::experimental::filesystem;
 std::map<FS::path, std::string> OPENED_FILES;
 
 #ifndef WEXITSTATUS
-#define WEXITSTATUS(e) (((e)&0xC0000000) == 0)
+#define WEXITSTATUS(e) (((e) & 0xC0000000) == 0)
 #endif
 
 #include "../include/basic.hpp" // By HYCO-CORP
@@ -81,11 +81,15 @@ std::map<FS::path, std::string> OPENED_FILES;
 #include <llvm/Transforms/InstCombine/InstCombine.h>
 #include <llvm/Transforms/Scalar/GVN.h>
 
+/* The different files depends of
+    the one above them
+*/
 #include "../include/fmt.h"
 #include "../include/exception.h"
 #include "../include/lexer.h"
 #include "../include/ast.h"
 #include "../include/parser.h"
+#include "../include/module.h"
 #include "../include/ElizLLVM.h"
 #include "../include/codegen.h"
 
@@ -103,7 +107,7 @@ char **global_argv;
 
 namespace eliz
 {
-    const std::string VERSION = "0.0.5";
+    const std::string VERSION = "0.0.7";
 
     uint64_t repr_width = 0;
 
@@ -116,7 +120,7 @@ namespace eliz
 
         std::stringstream res;
         if (!s)
-            return "NULLPTR";
+            return "<null>";
 
         res << "[" << s->position.file << " | line " << s->position.line << " | col " << s->position.start << "]\n";
 
@@ -184,6 +188,22 @@ namespace eliz
             res << GETW << "}";
             break;
 
+        case stmt::RETURN_STMT:
+            res << GETW << "RETURN STMT {\n";
+            repr_width++;
+            res << GETW << "RETURN VALUE: " << repr_(bsc::getDerivedFromBase<stmt, return_stmt>(s)->value) << "\n";
+            repr_width--;
+            res << GETW << "}";
+            break;
+
+        case stmt::IMPORT_STMT:
+            res << GETW << "IMPORT STMT {\n";
+            repr_width++;
+            res << GETW << "PATH: " << bsc::getDerivedFromBase<stmt, import_stmt>(s)->path << "\n";
+            repr_width--;
+            res << GETW << "}";
+            break;
+
         default:
             res << GETW << "<no-ast-representation> (" << (int)s->tag << ")";
             break;
@@ -225,10 +245,11 @@ namespace eliz
     // A cross-platform way to run an executable
     // by Glady Kilekwa using the Windows API
     // and standard C++
-    int cpRun() {
-    #ifdef __ELIZ_WINDOWS__
+    int cpRun()
+    {
+#ifdef __ELIZ_WINDOWS__
         // ...
-    #endif
+#endif
     }
 
     int compile(std::string file)
@@ -246,7 +267,7 @@ namespace eliz
         code = codeOpt.value();
         OPENED_FILES[FS::path(file)] = code;
 
-        if (code.empty() || (code.size() <= 1 && code[0] == '\0'))
+        if (code.empty() || (code.size() <= 1 && code.front() == (char) 0))
         {
             eliz::Exception(UNHANDLED_EXCEPTION, 1, ("File '" + file + "' is empty"), file, 0, 0).log();
             return (EXIT_SUCCESS);
@@ -284,15 +305,6 @@ namespace eliz
         DEBUG << "PROGRAM AST:\n"
               << std::endl;
 
-        bsc::writeF("eliz.AST", "", bsc::OVERRIDE);
-        for (stmt *s : ast->body)
-        {
-            if (s == nullptr)
-                continue;
-            DEBUG << repr_(s) << "\n"
-                  << std::endl;
-            bsc::writeF("eliz.AST", repr_(s) + "\n\n", bsc::WriteFileMode::APPEND);
-        }
         DEBUG << "\n\nPARSING TERMINATED. Total nodes found: " << ast->body.size() << std::endl;
         DEBUG << "COMPILATION TERMINATED." << std::endl;
         return 0;
@@ -428,13 +440,20 @@ namespace eliz
         content = format_code(content);
         std::ofstream(path) << content;
     }
-}
 
-char *PATH_TYPE[]{"File", "Folder"};
+    void dump_ast(program *tree = ast, std::string output = "")
+    {
+        std::string path = (output.empty() ? tree->position.file : output) + ".AST";
+        bsc::writeF(path, "", bsc::OVERRIDE);
 
-void log_path_created(std::string path, int type)
-{
-    std::cout << PATH_TYPE[type] << " " << path << " created.\n";
+        for (stmt *s : tree->body)
+        {
+            if (s == nullptr)
+                continue;
+
+            bsc::writeF(path, repr_(s) + "\n\n", bsc::APPEND);
+        }
+    }
 }
 
 std::string wstr_to_str(std::basic_string<wchar_t> ws)
@@ -447,20 +466,21 @@ std::map<std::pair<std::string, std::string>, std::string> CL_OPTIONS{
     {{"--help", "-h"}, "Display help informations"},
     {{"--output <file>", "-o <file>"}, "Compile the output into <file>"},
     {{"--all-ext", "-aext"}, "Ignore the warning when the file extension does not end with '.elz', '.melz' or '.eliz'"},
+    {{"--dump-ast", ""}, "Print the AST of a program in JSON-like format"},
     {{"-ASM", ""}, "Compile the program to Assembly"},
     {{"-OBJ", ""}, "Compile the program to object code"},
     {{"-LLVM", ""}, "Compile the program to LLVM IR"}};
 
 std::map<std::string, std::string> CL_CMD{
-    {"build", "Build a file or a project (usage: eliz build <project-directory>)"},
-    {"run", "Run a file or a project (usage: eliz run <project-directory>)"},
-    {"new", "Create a new eliz project (usage: eliz new <project-name>)"},
+    {"build", "Build a module/file or a package (usage: eliz build <package-directory>)"},
+    {"run", "Run a module/file or a package (usage: eliz run <package-directory>)"},
+    {"new", "Create a new eliz package (usage: eliz new <package-name>)"},
     {"fmt", "Format a file (usage: eliz fmt <file>)"},
     {"dump", "Dump the content of a file with Eliz syntax highlighting (usage: eliz dump <file> [line] [line-end])"}};
 
 std::string get_usage()
 {
-    std::string usage_ = "Tip: To run an eliz program, type 'eliz run <input>'\n\n"
+    std::string usage_ = "Tip: To run an eliz program, type: eliz run <input>\n\n"
                          "<...>     : required parameter\n"
                          "[...]     : optional parameter\n"
                          "[a] | [b] : [a] or [b]\n\n"
@@ -503,7 +523,7 @@ std::vector<std::string> argv_to_vec(int argc, char *argv[])
 void show_intro()
 {
     std::cout << "Welcome to Eliz!" << std::endl;
-    std::cout << "Imagine a programming language made by a 14 years old congolse boy in DRC" << std::endl;
+    std::cout << "// TODO" << std::endl;
 }
 
 /**
@@ -526,11 +546,12 @@ int handle_argv(std::vector<std::string> argv)
         NONE
     } execution_type = NONE;
     bool ALLOW_ALL_EXT = false;
+    bool DUMP_AST = false;
 
-    auto logBuild = [&](std::string header, std::string file)
+    auto logBuild = [&](std::string header, std::string file, bool ellipsis = true)
     {
         _PRINTCOLORED(header.c_str(), _GREEN);
-        std::cout << " " << file << "...\n";
+        std::cout << " " << file << (ellipsis ? "..." : "") << "\n";
     };
 
     for (std::vector<std::string>::iterator it = argv.begin(); it != argv.end(); it++)
@@ -549,7 +570,7 @@ int handle_argv(std::vector<std::string> argv)
             std::string command = *++it;
             if (CL_CMD.find(command) == CL_CMD.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Cannnot provide help about inexisting command: '" + command + "'").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Cannot provide help about inexisting command: '" + command + "'").log();
                 return 1;
             }
             std::cout << command << ": " << CL_CMD[command] << "\n";
@@ -586,7 +607,7 @@ int handle_argv(std::vector<std::string> argv)
             std::string project_name;
             if (it + 1 == argv.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Project name not specified").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Package name not specified").log();
                 return 1;
             }
             project_name = *++it;
@@ -595,54 +616,39 @@ int handle_argv(std::vector<std::string> argv)
                 char user_ans;
                 do
                 {
-                    std::cout << "The directory '" << project_name << "' already exists.\nDo you want to create the project anyway? [y/n]: ";
+                    std::cout << "The directory '" << project_name << "' already exists.\nDo you want to create the package anyway? [y/n]: ";
                     std::cin >> user_ans;
 
                     if (tolower(user_ans) == 'n')
                     {
                         std::cout << "Operation canceled." << std::endl;
-                        exit(EXIT_SUCCESS);
+                        return (EXIT_SUCCESS);
                     }
+
+                    std::cout << std::endl;
+                    std::cin.clear();
                 } while (!std::cin.fail() && tolower(user_ans) != 'y' && tolower(user_ans) != 'n');
             }
 
-            logBuild("Creating the project", "");
-            FS::create_directory(project_name);
+            if (std::find_if(project_name.begin(), project_name.end(), [](auto c)
+                             { return !std::isalnum(c); }) != project_name.end())
+            {
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Invalid project name: '" + project_name + "' (only letters and numbers are allowed)").log();
+                return EXIT_FAILURE;
+            }
 
-            FS::create_directory(project_name + "/import");
-            logBuild("Created", project_name + "/import");
-            FS::create_directory(project_name + "/src");
-            logBuild("Created", project_name + "/src");
-            FS::create_directory(project_name + "/build");
-            logBuild("Created", project_name + "/build");
-            FS::create_directory(project_name + "/build/debug");
-            logBuild("Created", project_name + "/build/debug");
-            FS::create_directory(project_name + "/build/release");
-            logBuild("Created", project_name + "/build/release");
-            std::string proj_path_name;
-#if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
-            proj_path_name = wstr_to_str(FS::path(std::string(*it)).filename());
-#else
-            proj_path_name = FS::path(std::string(*it)).filename();
-#endif
-            std::ofstream(project_name + "/config.cfg")
-                << "PROJECT_NAME=" << proj_path_name << "\n"
-                << "PROJECT_VERSION=1.0.0\n"
-                << "PROJECT_BUILD_DIRECTORY=build/debug\n"
-                << "PROJECT_OUTPUT_FILE=" << proj_path_name << "\n";
-            logBuild("Created", project_name + "/config.cfg");
-            std::ofstream(project_name + "/README.md")
-                << "# " << proj_path_name;
-            logBuild("Created", project_name + "/README.md");
-            std::ofstream(project_name + "/src/main.elz")
-                << "// " << proj_path_name << '\n'
-                << "import \"ESL/IO\";\n"
-                << "funct main {\n"
-                << "\tPrintln(\"Hello, world!\");\n"
-                << "}\n";
-            logBuild("Created", project_name + "/src/main.elz");
-            std::cout << "\nProject '" << proj_path_name << "' has been created successfully!\n";
-            return (EXIT_SUCCESS);
+            auto cstart = std::chrono::system_clock::now();
+            std::cout << "Creating the package '" << project_name << "' ...\n\n";
+
+            eliz::Package *pkg = eliz::Package::create(project_name, true);
+
+            auto cend = std::chrono::system_clock::now();
+
+            std::cout << "\nThe package '" << pkg->getName() << "' has been created successfully! ";
+            _PRINTCOLORED(("(" + std::to_string(std::chrono::duration<double>(cend - cstart).count()) + "s)").c_str(), _GRAY);
+            std::cout << std::endl;
+
+            return EXIT_SUCCESS;
         }
         else if (arg == "fmt")
         {
@@ -668,18 +674,21 @@ int handle_argv(std::vector<std::string> argv)
             std::string filename = *++it;
             uint64_t line = 0;
 
-            if (NEXT_EXISTS()) {
+            if (NEXT_EXISTS())
+            {
                 line = std::atoi((*++it).c_str());
             }
 
-            if (!FS::is_regular_file(FS::path(filename))) {
-                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "File '"+filename+"' not found or unreadable").log();
+            if (!FS::is_regular_file(FS::path(filename)))
+            {
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "File '" + filename + "' not found or unreadable").log();
                 return (EXIT_FAILURE);
             }
 
             std::fstream f(filename);
 
-            if (line > 0) {
+            if (line > 0)
+            {
                 std::string s;
                 bsc::gotoLine(f, line);
 
@@ -687,13 +696,13 @@ int handle_argv(std::vector<std::string> argv)
                 std::cout << "\n";
                 eliz::printHL(s);
                 std::cout << "\n";
-
-            } else eliz::printHL(
-                std::string(
-                    std::istreambuf_iterator<char>(f),
-                    std::istreambuf_iterator<char>()
-                )
-            );
+            }
+            else
+                eliz::printHL(
+                    std::string(
+                        // The two next lines reads the file named <filename>
+                        std::istreambuf_iterator<char>(f),
+                        std::istreambuf_iterator<char>()));
 
             std::cout << std::endl;
 
@@ -715,7 +724,7 @@ int handle_argv(std::vector<std::string> argv)
         {
             std::cout
                 << "Eliz v" << eliz::VERSION << " (Compiled at " << __TIMESTAMP__ << ")\n"
-                << "Current platform: " << llvm::sys::getDefaultTargetTriple() << "\n\n"
+                << "Current platform: " << eliz::ElizLLVM::getSysTargetTriple()  << "\n\n"
                 << "Written by Glady Kilekwa in C++, using LLVM as the backend.\n\n"
                 << "Run `" << compiler_path << " --help` or `" << compiler_path << " --intro` to get started!" << std::endl;
             return 0;
@@ -751,8 +760,13 @@ int handle_argv(std::vector<std::string> argv)
             show_intro();
             return 0;
         }
-        else if (arg == "--all-ext" || arg == "-aext") {
+        else if (arg == "--all-ext" || arg == "-aext")
+        {
             ALLOW_ALL_EXT = true;
+        }
+        else if (arg == "--dump-ast")
+        {
+            DUMP_AST = true;
         }
         else
         {
@@ -785,7 +799,7 @@ int handle_argv(std::vector<std::string> argv)
         std::cout << "The file '" << input_file << "' extension (" << FS::path(input_file).extension() << ") is not a valid Eliz program extension\n";
         do
         {
-            std::cout << "Do you want to execute it anyway? (y/n): ";
+            std::cout << "Do you want to execute it anyway? [y/n]: ";
 
             std::getline(std::cin, ch);
             ch = bsc::toLower(ch);
@@ -801,7 +815,11 @@ int handle_argv(std::vector<std::string> argv)
 
     if (execution_type != NONE)
     {
+        std::chrono::time_point<std::chrono::system_clock> compile_start = std::chrono::system_clock::now();
         eliz::compile(input_file);
+
+        if (DUMP_AST)
+            eliz::dump_ast();
 
 #ifdef __ELIZ_WINDOWS__
         eliz::ELLVM = new eliz::ElizLLVM(wstr_to_str(FS::path(input_file)));
@@ -812,6 +830,12 @@ int handle_argv(std::vector<std::string> argv)
         DEBUG << "\nGenerated LLVM-IR:\n\n";
         eliz::ELLVM->produceOutput(eliz::ast, output_file, output_file_type, links);
         DEBUG << "That's it!\n";
+
+        std::chrono::time_point<std::chrono::system_clock> compile_end = std::chrono::system_clock::now();
+        std::chrono::duration<double> compile_time = compile_end - compile_start;
+
+        _PRINTCOLORED("Build finished ", _GREEN);
+        _PRINTCOLORED(("(" + std::to_string(compile_time.count()).substr(0, 3) + "s)\n").c_str(), _GRAY);
 
         if (execution_type == RUN)
         {

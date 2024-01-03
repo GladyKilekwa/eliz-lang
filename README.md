@@ -63,9 +63,9 @@ myStruct.b = false;
 Here are some examples of using structures:
 ```c++
 struct Person {
-  name @string,
+  name @*i8,
   age @i32,
-  gender @string
+  gender @*i8
 }
 
 funct main {

@@ -115,14 +115,14 @@ namespace eliz
     class THLLexer
     {
     public:
-        std::array<std::string, 10> KEYWORDS_1 = {
+        std::array<std::string, 12> KEYWORDS_1 = {
             "funct", "var", "const",
             "variadic", "sizeof", "import",
             "alias", "struct", "null",
-            "self"};
+            "self", "true", "false"};
 
-        std::array<std::string, 5> KEYWORDS_2 = {
-            "if", "return", "while",
+        std::array<std::string, 6> KEYWORDS_2 = {
+            "if", "else", "return", "while",
             "continue", "break"};
 
         std::map<std::string, THLTokenType> KEYWORDS_MAP = {
@@ -136,9 +136,12 @@ namespace eliz
             {"null", THLTokenType::THL_KEYWORD_1},
             {"import", THLTokenType::THL_KEYWORD_1},
             {"namespace", THLTokenType::THL_KEYWORD_1},
+            {"true", THLTokenType::THL_KEYWORD_1},
+            {"false", THLTokenType::THL_KEYWORD_1},
 
             {"return", THLTokenType::THL_KEYWORD_2},
             {"if", THLTokenType::THL_KEYWORD_2},
+            {"else", THLTokenType::THL_KEYWORD_2},
             {"while", THLTokenType::THL_KEYWORD_2},
             {"continue", THLTokenType::THL_KEYWORD_2},
             {"break", THLTokenType::THL_KEYWORD_2}};

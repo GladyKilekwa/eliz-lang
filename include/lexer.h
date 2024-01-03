@@ -192,7 +192,7 @@ namespace eliz
             if (i.second == s_)
                 return i.first;
         }
-        return "TOKEN_UNDEFINED";
+        return "<undefined>";
     }
 
     eliz::token_types get_token_type(std::string s)
@@ -364,7 +364,7 @@ namespace eliz
 
                     if (_end)
                     {
-                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, start, end).log();
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, 0, "Unterminated string", file_name, line, start, end).log();
                         exit(1);
                     }
 
@@ -482,6 +482,11 @@ namespace eliz
 
                                 do
                                 {
+                                    if (!isdigit(dit)) {
+                                        Exception(ExceptionType::LEXICAL_EXCEPTION, false, "Invalid syntax for decimal number", pos.file, pos.line, pos.start, col).log();
+                                        exit(EXIT_FAILURE);
+                                    }
+
                                     num.push_back(dit);
                                     incit;
 
@@ -491,6 +496,10 @@ namespace eliz
                                 num = "0d" + num;
                                 DEBUG << "\nDecimal value: (" << num << ")\n";
                                 DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::split(num, 'd')[1], nullptr, 10)) << ")\n";
+                            }
+                            else {
+                                if (isalpha(dit1))
+                                    Exception(ExceptionType::LEXICAL_EXCEPTION, true, "Unknown base with prefix: 0"+std::string(1, dit1), pos.file, pos.line, pos.start, col+1).log();
                             }
 
                             if (!num.empty())
@@ -519,7 +528,7 @@ namespace eliz
                             
                             if (is_fp)
                             {
-                                eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "More than one dot is not allowed in a floating point value", file_name, line, col).log();
+                                Exception(ExceptionType::LEXICAL_EXCEPTION, 0, "More than one dot is not allowed in a floating point value", file_name, line, col).log();
                                 exit(EXIT_FAILURE);
                             }
                             is_fp = true;
@@ -596,7 +605,7 @@ namespace eliz
                     else
                     {
                         // Unexpected character found
-                        eliz::Exception(eliz::ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '" + ctos(dit) + "'", file_name, line, col - 1).log();
+                        Exception(ExceptionType::LEXICAL_EXCEPTION, 0, "Unexpected character: '" + ctos(dit) + "'", file_name, line, col - 1).log();
                         exit(1);
                     }
                 }

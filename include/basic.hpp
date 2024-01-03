@@ -16,7 +16,10 @@
 #include <initializer_list>
 #include <cassert>
 #include <cmath>
+#include <ctime>
 #include <typeinfo>
+#include <chrono>
+
 
 #define FILE_NOT_FOUND_MSG "Cannot open file. Inexisting path."
 #define _BASIC_EXCEPTIONS_ENABLED
@@ -393,6 +396,8 @@ namespace bsc
         return str;
     }
 
+    // *Deprecated*
+    // Parse the content of a .cfg file
     std::map<std::string, std::string> parseConfig(std::string str)
     {
         std::vector<std::string> lines = bsc::split(str, '\n');
@@ -415,7 +420,7 @@ namespace bsc
         return file;
     }
 
-    auto read_config(std::string path) -> std::map<std::string, std::string>
+    auto readConfig(std::string path) -> std::map<std::string, std::string>
     {
 #define READ_CONFIG_IGNORE_WS()          \
     while (std::isspace(issline.peek())) \
@@ -476,9 +481,7 @@ namespace bsc
     std::string join(std::basic_string<T> list, std::string delim = " ")
     {
         if (list.size() <= 0)
-        {
-            return std::string();
-        }
+            return "";
 
         std::stringstream ss;
         for (auto it = list.begin(); it != list.end(); it++)
@@ -553,5 +556,48 @@ namespace bsc
                 levenshteinDist(a, b, asize - 1, bsize - 1)
             )
         );
+    }
+
+    bool isVowel(char c) {
+        switch(tolower(c)) {
+            case 'a':
+            case 'e':
+            case 'i':
+            case 'o':
+            case 'u':
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool startsWithVowel(std::string s) {
+        return (!s.empty() ? isVowel(s.front()) : false);
+    }
+
+    std::string getCurrentTimeAsStr(bool withSecs = true) {
+        time_t now = time(NULL);
+        tm *local_time = localtime(&now);
+        std::stringstream ss;
+
+        int hour = local_time->tm_hour;
+        int min = local_time->tm_min;
+        int sec = local_time->tm_sec;
+
+        ss << hour << ":" << min << (withSecs ? ":" + std::to_string(sec) : "");
+        return ss.str();
+    }
+
+    std::string getCurrentDateAsStr() {
+        time_t now = time(NULL);
+        tm *local_time = localtime(&now);
+        std::stringstream ss;
+
+        int day = local_time->tm_mday;
+        int month = local_time->tm_mon + 1;
+        int year = local_time->tm_year + 1900;
+
+        ss << day << "/" << month << "/" << year;
+        return ss.str();
     }
 }

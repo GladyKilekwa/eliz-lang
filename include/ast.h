@@ -174,7 +174,7 @@ namespace eliz
     {
     private:
         std::map<std::string, bool> mBoolAttrs;
-        std::map<std::string, EType*> mTypeAttrs;
+        std::map<std::string, EType *> mTypeAttrs;
         // Other attributes will be added later
     public:
         node_attr() {}
@@ -308,14 +308,16 @@ namespace eliz
     {
     public:
         std::vector<stmt *> body;
-        program()
+        program(node_pos pos = node_pos())
         {
             tag = PROGRAM;
+            position = pos;
         }
-        program(std::vector<stmt *> body)
+        program(std::vector<stmt *> body, node_pos pos = node_pos())
             : body(body)
         {
             tag = PROGRAM;
+            position = pos;
         }
         llvm::Value *codegen(CodegenConfig);
     };
@@ -567,12 +569,12 @@ namespace eliz
     class func_proto_stmt : public stmt
     {
     public:
-        std::vector<bsc::triplet<std::string, EType *, bool>> parameters;
+        std::vector<bsc::triplet<identifier_expr *, EType *, bool>> parameters;
         FunctionSymbol *symbol;
         EType *ret_type;
         bool variadic;
         std::vector<std::string> generic_params;
-        func_proto_stmt(std::vector<bsc::triplet<std::string, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {}, node_pos pos = node_pos(), node_attr att = node_attr())
+        func_proto_stmt(std::vector<bsc::triplet<identifier_expr *, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {}, node_pos pos = node_pos(), node_attr att = node_attr())
             : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic), generic_params(generic_params)
         {
             tag = FUNC_PROTO_STMT;

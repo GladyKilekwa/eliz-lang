@@ -1,0 +1,333 @@
+#pragma once
+
+namespace eliz
+{
+    llvm::Value *func_proto_stmt::codegen(CodegenConfig cfg)
+    {
+        if (!this->generic_params.empty() && !cfg.isGeneratingGen())
+        {
+            debug("func_proto_stmt::codegen(): Name<generic>: " + this->symbol->toString());
+            GG->addGeneric(GenericKey{
+                               this->symbol->toString(), GenericKeyType::FUNCTION_KEY},
+                           this->generic_params, this);
+            return nullptr;
+        }
+
+        std::string function_name;
+
+        if (attr.getBoolAttr("entry") == true)
+            function_name = "main";
+        else
+            function_name = symbol->toString() + (this->generic_params.empty() ? "" : "<" + (bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ")) + ">");
+
+        if (!this->generic_params.empty())
+        {
+            if (ELLVM->module->getFunction(function_name) != nullptr)
+                return nullptr;
+        }
+
+        if (!this->generic_params.empty())
+        {
+            for (uint64_t i = 0; i < cfg.genericParams.size(); i++)
+            {
+                typeMap[this->generic_params.at(i)] = cfg.genericParams.at(i);
+            }
+        }
+        std::vector<llvm::Type *> param_tys;
+        llvm::Type *ty = nullptr;
+        for (auto p : parameters)
+        {
+            ty = getTyFromEType(p.second);
+
+            if (ty->isVoidTy())
+            {
+                ELLVM->errLog("Invalid type (void) for the parameter", p.first->position);
+                exit(EXIT_FAILURE);
+            }
+
+            if (param_tys.size() <= 0 && (p.first->symbol == "self" || p.first->symbol == "_self") && symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
+            {
+                if (p.second == nullptr)
+                    ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(symbol)->lhs->symbol);
+            }
+
+            if (p.third)
+                param_tys.push_back(ty->getPointerTo());
+            else
+                param_tys.push_back(ty);
+        }
+
+        if (this->symbol->type == FunctionSymbolType::UNDEFINED_FUNC)
+        {
+            ELLVM->errLog("Invalid function symbol", this->symbol->position);
+            return nullptr;
+        }
+
+        unsigned Idx = 0;
+        llvm::Function *func = ELLVM->createFnProto(
+            function_name,
+            llvm::FunctionType::get(ret_type != nullptr ? getTyFromEType(ret_type) : defaultReturnType, param_tys, variadic));
+
+        if (symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
+        {
+            ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(symbol)->lhs->symbol);
+            ELLVM->createMethod(ty, func, bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(symbol)->rhs);
+        }
+
+        return nullptr;
+    }
+
+    llvm::Value *func_def_stmt::codegen(CodegenConfig cfg)
+    {
+        if (!this->proto->generic_params.empty() && !cfg.isGeneratingGen())
+        {
+            debug("func_def_stmt::codegen(): Name<generic>: " + this->proto->symbol->toString());
+            GG->addGeneric(GenericKey{
+                               this->proto->symbol->toString(), GenericKeyType::FUNCTION_KEY},
+                           this->proto->generic_params, this);
+            return nullptr;
+        }
+
+        std::string function_name;
+
+        if (attr.getBoolAttr("entry") == true)
+            function_name = "main";
+        else
+            function_name = proto->symbol->toString() + (this->proto->generic_params.empty() ? "" : "<" + (bsc::join(bsc::transformTo<llvm::Type *, std::string>(cfg.genericParams, tyToStr), ", ")) + ">");
+
+        debug("func_def_stmt::codegen(): Function symbol: " + function_name);
+
+        if (!this->proto->generic_params.empty())
+        {
+            if (ELLVM->module->getFunction(function_name) != nullptr)
+                return nullptr;
+        }
+
+        debug("[SECTION 1] func_def_stmt::codegen()");
+
+        std::map<std::string, llvm::Type *> overridedTypes;
+        if (!this->proto->generic_params.empty())
+        {
+            for (uint64_t i = 0; i < cfg.genericParams.size(); i++)
+            {
+                if (typeMap.count(this->proto->generic_params.at(i)) == 1)
+                {
+                    overridedTypes[this->proto->generic_params.at(i)] = typeMap[this->proto->generic_params.at(i)];
+                }
+                typeMap[this->proto->generic_params.at(i)] = cfg.genericParams.at(i);
+            }
+        }
+
+        debug("[SECTION 2] func_def_stmt::codegen()");
+
+        std::vector<llvm::Type *> param_tys;
+        llvm::Type *ty = nullptr;
+        for (auto p : proto->parameters)
+        {
+            ty = getTyFromEType(p.second);
+            if (ty->isVoidTy())
+            {
+                ELLVM->errLog("Invalid type (void) for the parameter", p.second->position);
+                exit(EXIT_FAILURE);
+            }
+
+            if (param_tys.size() <= 0 && (p.first->symbol == "self" || p.first->symbol == "_self") && proto->symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
+            {
+                if (p.second == nullptr)
+                    ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol);
+            }
+
+            // Check if it is a reference
+            if (p.third)
+                param_tys.push_back(ty->getPointerTo());
+            else
+                param_tys.push_back(ty);
+        }
+
+        debug("[SECTION 3] func_def_stmt::codegen()");
+
+        if (this->proto->symbol->type == FunctionSymbolType::UNDEFINED_FUNC)
+        {
+            ELLVM->errLog("Invalid function symbol", this->proto->symbol->position);
+            return nullptr;
+        }
+
+        debug("[SECTION 4] func_def_stmt::codegen()");
+
+        unsigned Idx = 0;
+        llvm::Function::arg_iterator AI, AE;
+        bool return_stmt_encountered = false;
+        bool deducted_ret_type = false;
+
+        llvm::Function *func = ELLVM->createFn(
+            function_name,
+            llvm::FunctionType::get(proto->ret_type != nullptr ? getTyFromEType(proto->ret_type) : defaultReturnType, param_tys, proto->variadic),
+            proto->position);
+
+        if (proto->symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
+        {
+            ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol);
+            ELLVM->createMethod(ty, func, bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs);
+        }
+
+        debug("[SECTION 5] func_def_stmt::codegen()");
+
+        ELLVM->currFn = func;
+        Scope *sc = new Scope();
+        ELLVM->currScope = sc;
+        fnScopes[func] = sc;
+
+        for (AI = func->arg_begin(), AE = func->arg_end(); AI != AE; ++AI, ++Idx)
+        {
+            AI->setName(proto->parameters[Idx].first->symbol);
+
+            llvm::Value *alloca = ELLVM->createEntryBBAlloca(func, proto->parameters[Idx].first->symbol, param_tys[Idx]);
+            ELLVM->builder->CreateStore(AI, alloca);
+            if (proto->parameters[Idx].third)
+            {
+                AI->addAttr(llvm::Attribute::AttrKind::ByRef);
+            }
+
+            Variable *argAsVar = new Variable(alloca, std::string(AI->getName()));
+            argAsVar->setPos(proto->parameters[Idx].first->position);
+            fnScopes[func]->addVar(argAsVar);
+        }
+
+        for (stmt *s : body)
+        {
+            if (!s)
+                continue;
+
+            if (s->tag == RETURN_STMT)
+                return_stmt_encountered = true;
+
+            if (s->tag == stmt::FUNC_DEF_STMT)
+            {
+                ELLVM->errLog("Nested functions are not a feature in Eliz", s->position);
+                exit(EXIT_FAILURE);
+            }
+
+            s->codegen(CodegenConfig());
+        }
+
+        ELLVM->currScope->freeVars();
+
+        debug("[SECTION 6] func_def_stmt::codegen()");
+
+        if (!return_stmt_encountered)
+        {
+            if (func->getReturnType() == ELLVM->builder->getVoidTy())
+            {
+                ELLVM->builder->CreateRet(nullptr);
+                return nullptr;
+            }
+
+            node_pos last_stmt_pos = this->proto->position;
+            if (!this->body.empty())
+            {
+                last_stmt_pos = this->body.back()->position;
+                last_stmt_pos.start = last_stmt_pos.end;
+                last_stmt_pos.end += 1;
+            }
+            ELLVM->warnLog("Expected at least one return statement for a non-void function", last_stmt_pos);
+            ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
+        }
+        ELLVM->currFn = nullptr;
+        ELLVM->currScope = nullptr;
+
+        if (!this->proto->generic_params.empty())
+        {
+            for (auto &[key, val] : overridedTypes)
+            {
+                typeMap[key] = val;
+            }
+        }
+
+        debug("func_def_stmt::codegen(): END!");
+
+        return nullptr;
+    }
+
+    llvm::Function *getFn(expr *caller, std::vector<EType *> generics = {})
+    {
+        std::map<std::string, std::string> includeFn{
+            {"Println", "ESL/IO"},
+            {"Printf", "ESL/IO"},
+            {"Prints", "ESL/IO"},
+            {"memcpy", "ESL/Memory"}};
+        std::string sym;
+        std::string suffix;
+        std::vector<llvm::Type *> gtypes;
+        llvm::Value *memberObj = nullptr;
+        if (caller->tag == stmt::MEMBER_EXPR)
+        {
+            memberObj = bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(CodegenConfig());
+            DEBUG << "[$] " << typeToStr(getETypeFromTy(memberObj->getType())) << " (" << (int)getETypeFromTy(memberObj->getType())->tag << ")\n";
+            DEBUG << "[$] " << tyToStr(memberObj->getType()) << " (" << (int)getETypeFromTy(memberObj->getType())->tag << ")\n";
+        }
+
+        gtypes = bsc::transformTo<EType *, llvm::Type *>(generics, getTyFromEType);
+        suffix = (gtypes.empty() ? "" : "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(gtypes, tyToStr), ", ") + ">");
+
+#define ELIZ_CODEGEN_TRY_FIND_GENERIC()                                                                                                                                                                                                                                 \
+    {                                                                                                                                                                                                                                                                   \
+        auto fn = GG->getGeneric(GenericKey{sym, GenericKeyType::FUNCTION_KEY}, caller->position);                                                                                                                                                                      \
+        llvm::BasicBlock *old = ELLVM->builder->GetInsertBlock();                                                                                                                                                                                                       \
+        Scope *oldS = ELLVM->currScope;                                                                                                                                                                                                                                 \
+        if (!GG->isInvalidGeneric(fn))                                                                                                                                                                                                                                  \
+        {                                                                                                                                                                                                                                                               \
+            if (generics.size() < fn->second.getGenericArgs().size())                                                                                                                                                                                                   \
+            {                                                                                                                                                                                                                                                           \
+                ELLVM->errLog("Expected " + std::to_string(fn->second.getGenericArgs().size()) + " type parameters for the generic function, but only " + std::to_string(generics.size()) + " " + (generics.size() > 1 ? "were" : "was") + " given", caller->position); \
+                exit(EXIT_FAILURE);                                                                                                                                                                                                                                     \
+            }                                                                                                                                                                                                                                                           \
+            else if (generics.size() > fn->second.getGenericArgs().size())                                                                                                                                                                                              \
+            {                                                                                                                                                                                                                                                           \
+                ELLVM->warnLog("Expected " + std::to_string(fn->second.getGenericArgs().size()) + " type parameters for the generic function, but " + std::to_string(generics.size()) + " were given (ignoring the rest)", caller->position);                           \
+            }                                                                                                                                                                                                                                                           \
+            fn->second.getGenericNode()->codegen(CodegenConfig().setGeneric(gtypes, true));                                                                                                                                                                             \
+            ELLVM->currFn = old->getParent();                                                                                                                                                                                                                           \
+            ELLVM->builder->SetInsertPoint(old);                                                                                                                                                                                                                        \
+            ELLVM->currScope = oldS;                                                                                                                                                                                                                                    \
+        }                                                                                                                                                                                                                                                               \
+    }
+
+        llvm::Function *fn = nullptr;
+        switch (caller->tag)
+        {
+        case stmt::IDENTIFIER_EXPR:
+            sym = bsc::getDerivedFromBase<expr, identifier_expr>(caller)->symbol;
+            ELIZ_CODEGEN_TRY_FIND_GENERIC();
+            fn = ELLVM->module->getFunction(sym + suffix);
+            break;
+        case stmt::SCOPE_RES_EXPR:
+            sym = stmtToStr(bsc::getDerivedFromBase<expr, scope_resolution>(caller));
+            ELIZ_CODEGEN_TRY_FIND_GENERIC();
+            fn = ELLVM->module->getFunction(sym + suffix);
+            // fn = structsMethods[getTyFromName(stmtToStr(bsc::getDerivedFromBase<expr, scope_resolution>(caller)->lhs), bsc::getDerivedFromBase<expr, scope_resolution>(caller)->lhs->position)][stmtToStr(bsc::getDerivedFromBase<expr, scope_resolution>(caller)->rhs)];
+            break;
+        case stmt::MEMBER_EXPR:
+            debug("[1] MEMBER EXPR GETFN");
+            sym = tyToStr(memberObj->getType()) + "::" + stmtToStr(bsc::getDerivedFromBase<expr, member_expr>(caller)->prop);
+            ELIZ_CODEGEN_TRY_FIND_GENERIC();
+            fn = ELLVM->module->getFunction(sym + suffix);
+            debug("[2] MEMBER EXPR GETFN");
+            break;
+        default:
+            debug("OTHER EXPR GETFN");
+            sym = stmtToStr(caller);
+            ELIZ_CODEGEN_TRY_FIND_GENERIC();
+            fn = ELLVM->module->getFunction(sym + suffix);
+            break;
+        }
+
+        if (!fn)
+        {
+            debug("UNDEFINED FN SYMBOL");
+            ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position, (includeFn.count(sym + suffix) > 0 ? std::optional<std::string>("Did you forget to import '" + includeFn.at(sym + suffix) + "' ?") : std::nullopt));
+
+            exit(1);
+        }
+        return fn;
+    }
+} // namespace eliz

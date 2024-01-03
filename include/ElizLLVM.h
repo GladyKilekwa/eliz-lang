@@ -39,6 +39,7 @@ namespace eliz
     static std::map<llvm::Type *, EType *> reverseTypeMap;
     std::map<llvm::Type *, std::map<std::string, uint64_t>> structsFields;
     std::map<llvm::Type *, std::map<std::string, llvm::Function *>> structsMethods;
+    llvm::Type *defaultReturnType = nullptr;
 
     class ElizLLVM
     {
@@ -173,7 +174,7 @@ namespace eliz
 
             if (!module->getFunction("main"))
             {
-                eliz::Exception(eliz::COMPILATION_ERROR, 1, "The main function of the program was not found", fileName).log();
+                Exception(eliz::COMPILATION_ERROR, 1, "The main function of the program was not found", fileName).log();
                 return 0;
             }
 
@@ -347,12 +348,17 @@ namespace eliz
                                       {this->builder->getInt32(1)});
         }
 
+        static std::string getSysTargetTriple() {
+            return llvm::sys::getDefaultTargetTriple();
+        }
+
     private:
         void saveModuleToFile(const std::string &fileName)
         {
             std::error_code errorCode;
             llvm::raw_fd_ostream outLL(fileName, errorCode);
-            outLL << ("; This was an Eliz program (powered by LLVM)\n");
+            outLL << "; This was an Eliz program (powered by LLVM)\n"
+                  << "; Generated on " << bsc::getCurrentDateAsStr() << " at " << bsc::getCurrentTimeAsStr() << "\n";
             module->print(outLL, nullptr);
         }
         void moduleInit()
@@ -383,7 +389,9 @@ namespace eliz
             llvm::InitializeAllAsmParsers();
             llvm::InitializeAllAsmPrinters();
 
+            // cpu-vendor-kernel-os
             targetTriple = llvm::sys::getDefaultTargetTriple();
+
             module->setTargetTriple(targetTriple);
             std::string Error;
             auto Target = llvm::TargetRegistry::lookupTarget(targetTriple, Error);
@@ -432,7 +440,7 @@ namespace eliz
         Variable(llvm::Value *Pointer, std::string Name, bool IsGlobal = false, llvm::Value *DefaultValue = nullptr, bool IsConst = false, node_pos Position = node_pos())
             : pointer(Pointer), name(Name), is_const(IsConst), is_global(IsGlobal), pos(Position)
         {
-            eliz::debug("START: eliz::Variable CTOR");
+            debug("START: eliz::Variable CTOR");
             if (DefaultValue != nullptr && Pointer != nullptr)
             {
                 if (is_global)
@@ -443,7 +451,7 @@ namespace eliz
                 else
                     ELLVM->builder->CreateStore(DefaultValue, pointer);
             }
-            eliz::debug("END: eliz::Variable CTOR");
+            debug("END: eliz::Variable CTOR");
         }
 
         Variable() = default;
@@ -549,7 +557,7 @@ namespace eliz
                 }
 
                 if (it->second->getUses() == 0 && it->first.front() != '_')
-                    ELLVM->warnLog("'" + it->first + "' has never been used in this scope", it->second->getPos(), "Prefix it with an underscore if it is on purpose: '_"+it->first+"'");
+                    ELLVM->warnLog("'" + it->first + "' has never been used in this scope", it->second->getPos(), "Prefix it with an underscore if it is on purpose: '_" + it->first + "'");
             }
 
             this->mVars.clear();
@@ -639,33 +647,39 @@ namespace eliz
             return mType;
         }
 
-        const bool operator==(const GenericKey &RHS) const {
+        const bool operator==(const GenericKey &RHS) const
+        {
             return this->mStr == RHS.mStr && this->mType == RHS.mType;
         }
 
-        const bool operator<(const GenericKey &RHS) const {
+        const bool operator<(const GenericKey &RHS) const
+        {
             return mStr < RHS.mStr;
         }
     };
 
-    class GenericObject {
+    class GenericObject
+    {
     private:
         std::vector<std::string> mArgs;
         stmt *mNode;
 
     public:
         GenericObject(std::vector<std::string> args = {}, stmt *node = nullptr)
-        : mArgs(args), mNode(node) {}
+            : mArgs(args), mNode(node) {}
 
-        auto getGenericArgs() -> std::vector<std::string> {
+        auto getGenericArgs() -> std::vector<std::string>
+        {
             return mArgs;
         }
 
-        auto getGenericNode() -> stmt* {
+        auto getGenericNode() -> stmt *
+        {
             return mNode;
         }
 
-        const bool operator==(const GenericObject &RHS) const {
+        const bool operator==(const GenericObject &RHS) const
+        {
             return mArgs == RHS.mArgs && mNode == RHS.mNode;
         }
     };
@@ -683,22 +697,22 @@ namespace eliz
         // it returns `false`.
         bool addGeneric(GenericKey key, std::vector<std::string> args, stmt *generic)
         {
-            eliz::debug("[BEGIN] bool GenericGenerator::addGeneric");
+            debug("[BEGIN] bool GenericGenerator::addGeneric");
             if (generic_table.find(key) != generic_table.end())
                 return true;
 
-            eliz::debug("[SECTION 1] bool GenericGenerator::addGeneric");
-            
-            generic_table[key] = GenericObject {args, generic};
+            debug("[SECTION 1] bool GenericGenerator::addGeneric");
 
-            eliz::debug("[END] bool GenericGenerator::addGeneric");
-            
+            generic_table[key] = GenericObject{args, generic};
+
+            debug("[END] bool GenericGenerator::addGeneric");
+
             return false;
         }
 
         auto getGeneric(GenericKey key, node_pos pos = node_pos())
         {
-            eliz::debug("[BEGIN] auto GenericGenerator::getGeneric");
+            debug("[BEGIN] auto GenericGenerator::getGeneric");
 
             auto it = generic_table.find(key);
 
@@ -707,17 +721,318 @@ namespace eliz
             //     ELLVM->errLog("No generic found: '" + key.getStr() + "'", pos);
             //     exit(EXIT_FAILURE);
             // }
-            eliz::debug("[END] auto GenericGenerator::getGeneric");
+            debug("[END] auto GenericGenerator::getGeneric");
 
             return it;
         }
 
-        bool isInvalidGeneric(std::map<eliz::GenericKey, eliz::GenericObject>::iterator it) {
+        bool isInvalidGeneric(std::map<eliz::GenericKey, eliz::GenericObject>::iterator it)
+        {
             return it == generic_table.end();
         }
     };
 
     GenericGenerator *GG = new GenericGenerator();
+
+    uint64_t getTySizeInBytes(llvm::Type *ty)
+    {
+        llvm::DataLayout *dl = new llvm::DataLayout(ELLVM->module);
+        uint64_t ret = 0;
+        ret = dl->getTypeAllocSize(ty);
+        delete dl;
+        return ret;
+    }
+
+    uint64_t getTySizeInBits(llvm::Type *ty)
+    {
+        return getTySizeInBytes(ty) * 8;
+    }
+
+    std::string tyToStr(llvm::Type *);
+
+    llvm::Value *castTo(llvm::Value *v, llvm::Type *ty, node_pos pos = node_pos(), std::optional<std::string> help = std::nullopt)
+    {
+        llvm::Type *vTy = v->getType();
+        llvm::Value *res = nullptr;
+        debug("======== START: castTo() ========");
+
+        if (vTy->isIntegerTy() && ty->isIntegerTy())
+        {
+            debug("======== int && int: castTo() ========");
+            DEBUG << "[debug] Integer sizes: " << vTy->getIntegerBitWidth() << " | " << ty->getIntegerBitWidth() << "\n";
+            res = ELLVM->builder->CreateIntCast(v, ty, true, "cast.int");
+
+            if (vTy->getIntegerBitWidth() < ty->getIntegerBitWidth())
+            {
+                debug("======== SExt cast: castTo() ========");
+
+                // ELLVM->builder->CreateSExt(v, ty);
+            }
+            else if (vTy->getIntegerBitWidth() > ty->getIntegerBitWidth())
+            {
+                debug("======== Trunc cast: castTo() ========");
+
+                // ELLVM->builder->CreateTrunc(v, ty);
+            }
+        }
+        else if (vTy->isFloatingPointTy() && ty->isFloatingPointTy())
+        {
+            debug("======== fp && fp: castTo() ========");
+            res = ELLVM->builder->CreateFPCast(v, ty, "cast.fp");
+
+            if (vTy->isFloatTy() && ty->isDoubleTy())
+            {
+                debug("======== FPExt cast: castTo() ========");
+
+                // ELLVM->builder->CreateFPExt(v, ty);
+            }
+            else if (vTy->isDoubleTy() && ty->isFloatTy())
+            {
+                debug("======== FPTrunc cast: castTo() ========");
+
+                // ELLVM->builder->CreateFPTrunc(v, ty);
+            }
+        }
+        else if (vTy->isPointerTy() && ty->isPointerTy())
+        {
+            debug("======== ptr && ptr: castTo() ========");
+
+            res = ELLVM->builder->CreateBitCast(v, ty, "cast.bitcast");
+        }
+        else if (vTy->isIntegerTy() && ty->isFloatingPointTy())
+        {
+            debug("======== int && fp: castTo() ========");
+
+            res = ELLVM->builder->CreateSIToFP(v, ty, "cast.sitofp");
+        }
+        else if (vTy->isFloatingPointTy() && ty->isIntegerTy())
+        {
+            debug("======== fp && int: castTo() ========");
+
+            res = ELLVM->builder->CreateFPToSI(v, ty, "cast.fptosi");
+        }
+        else if (vTy->isPointerTy() && ty->isIntegerTy())
+        {
+            debug("======== ptr && int: castTo() ========");
+
+            res = ELLVM->builder->CreatePtrToInt(v, ty, "cast.ptrtoint");
+        }
+        else if (vTy->isIntegerTy() && ty->isPointerTy())
+        {
+            debug("======== int && ptr: castTo() ========");
+
+            res = ELLVM->builder->CreateIntToPtr(v, ty, "cast.inttoptr");
+        }
+        else if (vTy->isStructTy() && ty->isStructTy())
+        {
+            debug("======== struct && struct: castTo() ========");
+
+            res = v;
+        }
+
+        if (vTy == ty)
+        {
+            debug("======== ty == ty: castTo() ========");
+            res = v;
+        }
+
+        if (!res)
+        {
+            ELLVM->errLog("No viable conversion from '" + tyToStr(vTy) + "' to '" + tyToStr(ty) + "'", pos, help);
+            exit(1);
+        }
+
+        debug("======== END: castTo() ========");
+
+        return res;
+    }
+
+    std::string tyToStr(llvm::Type *Ty)
+    {
+        debug("======= START: tyToStr() =======");
+
+        if (!Ty)
+        {
+            debug("======= END(2): tyToStr() =======");
+            return "<unknown-type>";
+        }
+
+        std::string begin;
+
+        while (Ty->isPointerTy() || Ty->isArrayTy())
+        {
+            if (Ty->isPointerTy())
+            {
+                Ty = Ty->getNonOpaquePointerElementType();
+                begin += "*";
+            }
+            else if (Ty->isArrayTy())
+            {
+                auto arr = bsc::getDerivedFromBase<llvm::Type, llvm::ArrayType>(Ty);
+                Ty = arr->getArrayElementType();
+                begin += "[" + std::to_string(arr->getArrayNumElements()) + "]";
+            }
+        }
+
+        if (reverseTypeMap.count(Ty) != 0)
+        {
+            debug("======= END(3): tyToStr() =======");
+            return begin + typeToStr(reverseTypeMap.at(Ty));
+        }
+
+        std::string type_str;
+
+        debug("======= SECTION 1: tyToStr() =======");
+        llvm::raw_string_ostream rso(type_str);
+        Ty->print(rso, false, true);
+        type_str = rso.str();
+
+        debug("======= END(1): tyToStr() =======");
+
+        return begin + type_str;
+    }
+
+    llvm::Type *getTyFromName(std::string Name, node_pos ExceptionPos = node_pos())
+    {
+        if (Name.empty())
+            return ELLVM->builder->getVoidTy();
+
+        llvm::Type *ret = typeMap[Name];
+
+        if (!ret)
+        {
+            // Did you mean ??
+            std::string closest;
+            auto it = typeMap.lower_bound(Name);
+
+            // Try to find the type
+            // in lowercase
+            for (const auto &[key, val] : typeMap)
+            {
+                if (bsc::toLower(key) == bsc::toLower(Name))
+                {
+                    closest = key;
+                    break;
+                }
+            }
+
+            if (closest.empty() && (it != typeMap.end()))
+                closest = it->first;
+
+            ELLVM->errLog("Undeclared type usage: '" + Name + "'", ExceptionPos, (closest.empty() || closest == Name ? std::nullopt : std::optional<std::string>("Did you mean: '" + closest + "' ?")));
+            exit(EXIT_FAILURE);
+        }
+
+        return ret;
+    }
+
+    llvm::Type *getTyFromEType(EType *ty)
+    {
+        if (!ty)
+        {
+            ELLVM->errLog("Invalid type", ty->position);
+            exit(EXIT_FAILURE);
+        }
+
+        switch (ty->tag)
+        {
+        case EType::ETypeTag::BASE_TYPE:
+            return getTyFromName(bsc::getDerivedFromBase<EType, BaseType>(ty)->id, ty->position);
+        case EType::ETypeTag::POINTER_TO:
+            return getTyFromEType(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed)->getPointerTo();
+        case EType::ETypeTag::ARRAY_OF:
+            if (bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size >= 1)
+                return llvm::ArrayType::get(
+                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType), bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size);
+            else
+            {
+                return (
+                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType)->getPointerTo());
+            }
+        case EType::ETypeTag::TUPLE_TYPE:
+        {
+            std::vector<llvm::Type *> tys;
+            for (EType *t : bsc::getDerivedFromBase<EType, TupleTy>(ty)->elements)
+            {
+                tys.push_back(getTyFromEType(t));
+            }
+            return llvm::StructType::create(tys, "tuple(" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(tys, tyToStr), ", ") + ")");
+        }
+        case EType::ETypeTag::GENERIC_TYPE:
+        {
+            auto t = bsc::getDerivedFromBase<EType, GenericTy>(ty);
+            auto _tmp = GG->getGeneric(GenericKey(t->base->id, GenericKeyType::STRUCT_KEY), t->position);
+
+            if (GG->isInvalidGeneric(_tmp))
+            {
+                ELLVM->errLog("No generic type named: '" + t->base->id + "'", t->position);
+                exit(EXIT_FAILURE);
+            }
+
+            struct_decl_stmt *str = bsc::getDerivedFromBase<stmt, struct_decl_stmt>(_tmp->second.getGenericNode());
+
+            if (t->parameters.size() < str->generic_params.size())
+            {
+                ELLVM->errLog("Expected " + std::to_string(str->generic_params.size()) + " type parameters for generic type, but only " + std::to_string(t->parameters.size()) + " " + (t->parameters.size() > 1 ? "were" : "was") + " given", t->position);
+                exit(EXIT_FAILURE);
+            }
+            else if (t->parameters.size() > str->generic_params.size())
+            {
+                ELLVM->warnLog("Expected " + std::to_string(str->generic_params.size()) + " type parameters for generic type, but " + std::to_string(t->parameters.size()) + " were given (ignoring the rest)", t->position);
+            }
+
+            std::vector<llvm::Type *> tys = bsc::transformTo<EType *, llvm::Type *>(t->parameters, getTyFromEType);
+            str->codegen(CodegenConfig().setGeneric(tys));
+            std::string generic_text = t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(tys, tyToStr), ", ") + ">";
+
+            if (typeMap.find(generic_text) == typeMap.end())
+            {
+                ELLVM->errLog("Failed to generate concrete type from generic type", t->position);
+                exit(EXIT_FAILURE);
+            }
+
+            return typeMap[generic_text];
+        }
+        case EType::ETypeTag::UNKNOWN_TYPE:
+        default:
+            ELLVM->errLog("Invalid type", ty->position);
+            exit(EXIT_FAILURE);
+        }
+    }
+
+    EType *getETypeFromTy(llvm::Type *ty)
+    {
+        auto it = std::find_if(typeMap.begin(), typeMap.end(), [&](auto v)
+                               { return v.second == ty; });
+
+        if (it == typeMap.end())
+        {
+            if (reverseTypeMap.count(ty) != 0)
+            {
+                debug("[getETypeFromTy] Found in reverseTypeMap.count(ty) != 0");
+                return reverseTypeMap.at(ty);
+            }
+
+            debug("[getETypeFromTy] Getting from LLVM");
+
+            std::string _out;
+            llvm::raw_string_ostream fd(_out);
+            ty->print(fd, false, true);
+            return new BaseType(fd.str());
+        }
+
+        debug("[getETypeFromTy] Returning from typeMap");
+        return new BaseType(it->first);
+    }
+
+    std::string typeToStr_ETypeWithoutGeneric(EType *g)
+    {
+        if (g->tag == EType::GENERIC_TYPE)
+        {
+            return bsc::getDerivedFromBase<EType, GenericTy>(g)->base->id;
+        }
+        return typeToStr(g);
+    }
 }
 
 #endif
