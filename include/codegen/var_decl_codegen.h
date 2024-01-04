@@ -29,12 +29,6 @@ namespace eliz
 
         if (value != nullptr)
         {
-            std::vector<stmt::node_kind> CONSTANT_EXPRESSIONS{
-                expr::NUMERIC_LITERAL_EXPR,
-                expr::BOOL_LITERAL_EXPR,
-                expr::NULL_EXPR,
-                expr::SIZEOF_EXPR};
-
             debug("[SECTION 0x0004] var_decl_stmt::codegen()");
             v = value->codegen(CodegenConfig());
         }

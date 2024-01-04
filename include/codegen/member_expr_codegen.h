@@ -15,7 +15,11 @@ namespace eliz
 
         if (structsFields.find(obj->getType()->getNonOpaquePointerElementType()) == structsFields.end())
         {
-            ELLVM->errLog("The '" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "' type has no members because it is neither a structure nor a class", this->object->position);
+            ELLVM->errLog("The '" + tyToStr(obj->getType()->getNonOpaquePointerElementType()) + "' type has no members because it is neither a structure nor a class", this->object->position, (
+                obj->getType()->getNonOpaquePointerElementType()->isPointerTy()
+                ? std::optional<std::string>("Try to dereference it by changing '"+stmtToStr(this->object)+"' -> '(*"+stmtToStr(this->object)+")'")
+                : std::nullopt
+            ));
             exit(EXIT_FAILURE);
         }
 

@@ -25,7 +25,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 #define STR (std::string)
 
 std::stringstream __canceled_output;
@@ -725,6 +725,12 @@ int handle_argv(std::vector<std::string> argv)
         std::chrono::time_point<std::chrono::system_clock> compile_end = std::chrono::system_clock::now();
         std::chrono::duration<double> compile_time = compile_end - compile_start;
 
+        if (eliz::ELLVM->outputFile.empty())
+        {
+            eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Could not create the output").log();
+            return EXIT_FAILURE;
+        }
+
         _PRINTCOLORED("Build finished ", _GREEN);
         _PRINTCOLORED(("(" + std::to_string(compile_time.count()) + "s)\n").c_str(), _GRAY);
 
@@ -735,14 +741,8 @@ int handle_argv(std::vector<std::string> argv)
                 eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "The generated output file is not an executable, therefore cannot be run").log();
                 return 0;
             }
+
             logBuild("Running", eliz::ELLVM->outputFile);
-
-            if (eliz::ELLVM->outputFile.empty())
-            {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Could not create the output").log();
-                return EXIT_FAILURE;
-            }
-
             const int errcode = system(("./" + eliz::ELLVM->outputFile).c_str());
 
             _PRINTCOLORED(("\nProcess finished with exit code: " + std::to_string(WEXITSTATUS(errcode)) + "\n").c_str(), (

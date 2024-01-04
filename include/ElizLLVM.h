@@ -43,6 +43,8 @@ namespace eliz
 
     class ElizLLVM
     {
+    private:
+        llvm::Function *_initGlobalsFn = nullptr;
     public:
         llvm::LLVMContext *ctx;
         llvm::Module *module;
@@ -301,11 +303,22 @@ namespace eliz
                                                       bytePtrTy,
                                                       builder->getInt32Ty(),
                                                       false));
+
+            // Eliz function used to initialize global variables
+            _initGlobalsFn = createFnProto("eliz.init.globals", llvm::FunctionType::get(
+                builder->getVoidTy(),
+                {},
+                false
+            ));
+        }
+
+        llvm::Function *getInitGlobalsFn() {
+            return _initGlobalsFn;
         }
 
         llvm::Function *createMethod(llvm::Type *ty, llvm::Function *fn, std::string name)
         {
-            eliz::structsMethods[ty][name] = fn;
+            structsMethods[ty][name] = fn;
             return fn;
         }
 

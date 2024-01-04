@@ -45,7 +45,7 @@ namespace eliz
                 }
                 else
                 {
-                    ELLVM->warnLog("No type specified for the parameter '"+ p.first->symbol +"'; defaulting to i32", p.first->position);
+                    ELLVM->warnLog("No type specified for the parameter '" + p.first->symbol + "'; defaulting to i32", p.first->position);
                     ty = ELLVM->builder->getInt32Ty();
                 }
             }
@@ -147,7 +147,7 @@ namespace eliz
                 }
                 else
                 {
-                    ELLVM->warnLog("No type specified for the parameter '"+ p.first->symbol +"'; defaulting to i32", p.first->position);
+                    ELLVM->warnLog("No type specified for the parameter '" + p.first->symbol + "'; defaulting to i32", p.first->position);
                     ty = ELLVM->builder->getInt32Ty();
                 }
             }
@@ -191,8 +191,16 @@ namespace eliz
 
         if (proto->symbol->type == FunctionSymbolType::METHOD_IMPL_FUNC)
         {
+            debug("[func_def_stmt::codegen()] It is a method! Let's add it!");
             ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol);
-            ELLVM->createMethod(ty, func, bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs);
+            debug("[func_def_stmt::codegen()] The type of the object method is: "+typeToStr(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol));
+            debug("[func_def_stmt::codegen()] Was the type found? "+(ty != nullptr ? STR"true" : STR"false"));
+            auto _tmp1 = ELLVM->createMethod(ty, func, bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs);
+            debug("[func_def_stmt::codegen()] The method is: "+bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs);
+            auto _tmp2 = structsMethods[getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol)][bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs];
+            std::stringstream ss;
+            ss << (void*) _tmp1 << " == " << (void*) _tmp2;
+            debug("[func_def_stmt::codegen()] "+ss.str());
         }
 
         debug("[SECTION 5] func_def_stmt::codegen()");
@@ -247,14 +255,7 @@ namespace eliz
                 return nullptr;
             }
 
-            node_pos last_stmt_pos = this->proto->position;
-            if (!this->body.empty())
-            {
-                last_stmt_pos = this->body.back()->position;
-                last_stmt_pos.start = last_stmt_pos.end;
-                last_stmt_pos.end += 1;
-            }
-            ELLVM->warnLog("Expected at least one return statement for a non-void function", last_stmt_pos);
+            ELLVM->warnLog("Expected at least one return statement for a non-void function", this->proto->position);
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
         ELLVM->currFn = nullptr;
@@ -349,7 +350,27 @@ namespace eliz
         if (!fn)
         {
             debug("UNDEFINED FN SYMBOL");
-            ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position, (includeFn.count(sym + suffix) > 0 ? std::optional<std::string>("Did you forget to import '" + includeFn.at(sym + suffix) + "' ?") : std::nullopt));
+
+            // Did you mean ??
+            std::string closest;
+
+            // Try to find the variable name
+            // in lowercase
+            for (auto fnIt = ELLVM->module->getFunctionList().begin(); fnIt != ELLVM->module->getFunctionList().end(); fnIt++)
+            {
+                if (bsc::toLower(fnIt->getName().str()) == bsc::toLower(sym))
+                {
+                    closest = fnIt->getName();
+                    break;
+                }
+            }
+
+            // _____
+            ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position, (
+                includeFn.count(sym + suffix) > 0 ? std::optional<std::string>("Did you forget to import '" + includeFn.at(sym + suffix) + "' ?") : (
+                    closest.empty() ? std::nullopt : std::optional<std::string>("Did you mean: '"+closest+"' ?")
+                )
+            ));
 
             exit(1);
         }

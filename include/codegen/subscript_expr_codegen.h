@@ -26,7 +26,14 @@ namespace eliz
             llvm::Type *objType = obj->getType()->getNonOpaquePointerElementType();
             debug("[subscript_expr::codegen] The subscript object is a struct! (" + tyToStr(objType) + ")");
             llvm::Function *meth = nullptr;
-            meth = structsMethods[objType][std::string("SUBSCRIPT")];
+            meth = structsMethods[objType].at(OVERLOADED_OP["SUBSCRIPT"]);
+
+#ifdef DEBUG_MODE
+            DEBUG << "\nList of methods for the " + tyToStr(objType) + " type:\n";
+            for (auto p: structsMethods[objType]) {
+                DEBUG << "  * " << (void*) p.second << ": " << p.first << "\n";
+            }
+#endif
 
             if (meth != nullptr)
             {
