@@ -19,10 +19,23 @@
 #include <ctime>
 #include <typeinfo>
 #include <chrono>
+#include <functional>
 
+#define __BASIC_VERSION "1.0.0"
 
-#define FILE_NOT_FOUND_MSG "Cannot open file. Inexisting path."
-#define _BASIC_EXCEPTIONS_ENABLED
+#if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
+#define __BASIC_WINDOWS
+#include <windows.h>
+
+#include <filesystem>
+namespace STDFS = std::filesystem;
+
+#else
+
+#include <experimental/filesystem>
+namespace STDFS = std::experimental::filesystem;
+
+#endif
 
 // Copyright (C) 2001-2021 Free Software Foundation, Inc.
 namespace std
@@ -65,13 +78,15 @@ namespace bsc
                 this->third == t.third);
         }
 
-        void operator=(triplet<T1, T2, T3> t) {
+        void operator=(triplet<T1, T2, T3> t)
+        {
             this->first = t.first;
             this->second = t.second;
             this->third = t.third;
         }
 
-        auto toString() -> std::string {
+        auto toString() -> std::string
+        {
             std::ostringstream ss;
             ss << "{ " << this->first << ", " << this->second << ", " << this->third << " }";
             return ss.str();
@@ -89,14 +104,15 @@ namespace bsc
     public:
         triplet_map(std::initializer_list<triplet<T1, T2, T3>> values = {})
         {
-            for (auto t: values) {
+            for (auto t : values)
+            {
                 this->push_back(t);
             }
         }
 
         // Return the triplet where the first element/key is equal to `_v`
         triplet<T1, T2, T3> &operator[](T1 _v)
-        {   
+        {
             for (auto x{this->begin()}; x != this->end(); x++)
             {
                 if (x->first == _v)
@@ -110,16 +126,16 @@ namespace bsc
         // Find a certain triplet in the map using a key
         // and returns an iterator to that triplet
         // If nothing was found, returns `end()`
-        auto find(T1 _v) {
-            return std::find_if(this->begin(), this->end(), [&_v](triplet<T1, T2, T3> _t) {
-                return _t.first == _v;
-            });
+        auto find(T1 _v)
+        {
+            return std::find_if(this->begin(), this->end(), [&_v](triplet<T1, T2, T3> _t)
+                                { return _t.first == _v; });
         }
 
-        auto count(T1 _v) {
-            return std::count_if(this->begin(), this->end(), [&_v](triplet<T1, T2, T3> _t) {
-                return _t.first == _v;
-            });
+        auto count(T1 _v)
+        {
+            return std::count_if(this->begin(), this->end(), [&_v](triplet<T1, T2, T3> _t)
+                                 { return _t.first == _v; });
         }
     };
 
@@ -140,14 +156,18 @@ namespace bsc
     // "str__" is the string to split
     std::vector<std::string> split(std::string str__, char del = ',')
     {
-        if (str__.empty()) return {};
+        if (str__.empty())
+            return {};
 
         std::vector<std::string> res;
         std::string s;
 
-        for (auto it = str__.begin(); it != str__.end(); it++) {
-            if (*it == del) {
-                if(!s.empty()) {
+        for (auto it = str__.begin(); it != str__.end(); it++)
+        {
+            if (*it == del)
+            {
+                if (!s.empty())
+                {
                     res.push_back(s);
                     s.clear();
                 }
@@ -156,7 +176,8 @@ namespace bsc
             s += *it;
         }
 
-        if (!s.empty()) {
+        if (!s.empty())
+        {
             res.push_back(s);
         }
 
@@ -382,7 +403,7 @@ namespace bsc
         return first == second;
     }
 
-    std::string replaceSubstr(std::string &str, std::string s1, std::string s2)
+    std::string &replaceSubstr(std::string &str, std::string s1, std::string s2)
     {
         for (size_t pos = 0;; pos += s2.length())
         {
@@ -396,7 +417,7 @@ namespace bsc
         return str;
     }
 
-    // *Deprecated*
+    // *Deprecated* [Replaced by `readConfig`]
     // Parse the content of a .cfg file
     std::map<std::string, std::string> parseConfig(std::string str)
     {
@@ -542,40 +563,45 @@ namespace bsc
 
     auto levenshteinDist(std::string a, std::string b, uint32_t asize, uint32_t bsize) -> uint32_t
     {
-        if (asize == 0) return bsize;
-        if (bsize == 0) return asize;
+        if (asize == 0)
+            return bsize;
+        if (bsize == 0)
+            return asize;
 
-        if(a[asize - 1] == b[bsize - 1]) {
+        if (a[asize - 1] == b[bsize - 1])
+        {
             return levenshteinDist(a, b, asize - 1, bsize - 1);
         }
 
         return 1 + std::min(
-            levenshteinDist(a, b, asize, bsize - 1), 
-            std::min(
-                levenshteinDist(a, b, asize - 1, bsize),
-                levenshteinDist(a, b, asize - 1, bsize - 1)
-            )
-        );
+                       levenshteinDist(a, b, asize, bsize - 1),
+                       std::min(
+                           levenshteinDist(a, b, asize - 1, bsize),
+                           levenshteinDist(a, b, asize - 1, bsize - 1)));
     }
 
-    bool isVowel(char c) {
-        switch(tolower(c)) {
-            case 'a':
-            case 'e':
-            case 'i':
-            case 'o':
-            case 'u':
-                return true;
-            default:
-                return false;
+    bool isVowel(char c)
+    {
+        switch (tolower(c))
+        {
+        case 'a':
+        case 'e':
+        case 'i':
+        case 'o':
+        case 'u':
+            return true;
+        default:
+            return false;
         }
     }
 
-    bool startsWithVowel(std::string s) {
+    bool startsWithVowel(std::string s)
+    {
         return (!s.empty() ? isVowel(s.front()) : false);
     }
 
-    std::string getCurrentTimeAsStr(bool withSecs = true) {
+    std::string getCurrentTimeAsStr(bool withSecs = true)
+    {
         time_t now = time(NULL);
         tm *local_time = localtime(&now);
         std::stringstream ss;
@@ -588,7 +614,8 @@ namespace bsc
         return ss.str();
     }
 
-    std::string getCurrentDateAsStr() {
+    std::string getCurrentDateAsStr()
+    {
         time_t now = time(NULL);
         tm *local_time = localtime(&now);
         std::stringstream ss;
@@ -599,5 +626,475 @@ namespace bsc
 
         ss << day << "/" << month << "/" << year;
         return ss.str();
+    }
+
+    inline bool isDoubleAnInt(double v)
+    {
+        return !((v - (int64_t)floor(v)) > 0);
+    }
+
+    /* The JSON sub-library for Basic */
+    namespace JSON
+    {
+        enum class JSONValueType
+        {
+            JSON_UNKNOWN,
+            JSON_OBJECT,
+            JSON_NUMBER,
+            JSON_STRING,
+            JSON_ARRAY
+        };
+
+        class JSONValue;
+        class Object;
+        class Number;
+        class String;
+        class Array;
+
+        class JSONValue
+        {
+        protected:
+            JSONValueType mTag = JSONValueType::JSON_UNKNOWN;
+
+        public:
+            JSONValue()
+            {
+                mTag = JSONValueType::JSON_UNKNOWN;
+            }
+
+            virtual ~JSONValue() {}
+
+            JSONValueType getType()
+            {
+                return mTag;
+            }
+
+            virtual auto toString() -> std::string
+            {
+                return "<unimpl-tostr-json>";
+            }
+
+            virtual bool operator==(JSONValue rhs)
+            {
+                return this->mTag == rhs.mTag;
+            }
+        };
+
+        class String : public JSONValue
+        {
+        protected:
+            std::string mValue;
+
+        public:
+            String(std::string Data) : mValue(Data)
+            {
+                mTag = JSONValueType::JSON_STRING;
+            }
+
+            std::string getData()
+            {
+                return mValue;
+            }
+
+            std::string toString() override
+            {
+                return "\"" + mValue + "\"";
+            }
+
+            bool operator==(const String &rhs) const
+            {
+                return this->mValue == rhs.mValue;
+            }
+        };
+
+        class Array : public JSONValue
+        {
+        private:
+            std::vector<JSONValue *> mValues;
+
+        public:
+            Array(std::vector<JSONValue *> Values = {})
+                : mValues(Values)
+            {
+                mTag = JSONValueType::JSON_ARRAY;
+            }
+
+            JSONValue *&at(uint64_t Index)
+            {
+                return mValues.at(Index);
+            }
+
+            Array &insert(JSONValue *Value)
+            {
+                mValues.push_back(Value);
+                return *this;
+            }
+
+            std::string toString() override
+            {
+                std::stringstream ss;
+                ss << "[ ";
+                for (auto it = mValues.begin(); it != mValues.end(); it++)
+                {
+                    ss << (*it)->toString() << ((std::distance(mValues.begin(), it) >= mValues.size() - 1) ? "" : ", ");
+                }
+                ss << " ]";
+                return ss.str();
+            }
+        };
+
+        class Number : public JSONValue
+        {
+        private:
+            double mValue;
+
+        public:
+            Number(double Value) : mValue(Value)
+            {
+                mTag = JSONValueType::JSON_NUMBER;
+            }
+
+            double getValue()
+            {
+                return mValue;
+            }
+
+            std::string toString() override
+            {
+                return (isDoubleAnInt(mValue) ? std::to_string((int64_t)mValue) : std::to_string(mValue));
+            }
+        };
+
+        class Object : public JSONValue
+        {
+        protected:
+            std::unordered_map<std::string, JSONValue *> mDic; // Dictionary of key-pair values
+
+        public:
+            Object(std::unordered_map<std::string, JSONValue *> Map) : mDic(Map)
+            {
+                mTag = JSONValueType::JSON_OBJECT;
+            }
+
+            Object()
+            {
+                mTag = JSONValueType::JSON_OBJECT;
+            }
+
+            std::string toString() override
+            {
+                std::stringstream ss;
+                std::stack<std::pair<std::string, JSONValue *>> st;
+
+                // Will put back in order the elements inside
+                // the std::unordered_map
+                for (auto it = mDic.begin(); it != mDic.end(); it++)
+                {
+                    st.push(*it);
+                }
+
+                ss << "{ ";
+                while (!st.empty())
+                {
+                    auto it = st.top();
+                    ss << "\"" << it.first << "\": " << it.second->toString() << ((st.size() <= 1) ? "" : ", ");
+                    st.pop();
+                }
+                ss << " }";
+                return ss.str();
+            }
+
+            Object &setKey(std::string Key, JSONValue *Value)
+            {
+                mDic[Key] = Value;
+                return *this;
+            }
+
+            JSONValue *getValueFromKey(std::string Key)
+            {
+                return mDic.at(Key);
+            }
+
+            bool hasKey(std::string Key) {
+                return mDic.find(Key) != mDic.end();
+            }
+
+            JSONValue *operator[](std::string Key) {
+                return getValueFromKey(Key);
+            }
+        };
+
+        class JSONFile
+        {
+        protected:
+            Object *mMainObj = nullptr;
+            STDFS::path mFilePath;
+
+        public:
+            JSONFile(STDFS::path FilePath, Object *MainObj = new Object())
+                : mFilePath(FilePath), mMainObj(MainObj)
+            {
+                if (!STDFS::is_regular_file(FilePath))
+                {
+                    throw STDFS::filesystem_error("bsc::JSON (JSONFile): File " + FilePath.string() + " not found. [FILE_NOT_FOUND]", FilePath, std::error_code());
+                }
+            }
+
+            JSONValue *getValueFromKey(std::string Key)
+            {
+                if (mMainObj == nullptr)
+                {
+                    throw std::domain_error("bsc::JSON (JSONFile): Failed to get value from key. [MAIN_OBJ_NULL]");
+                }
+
+                return mMainObj->getValueFromKey(Key);
+            }
+
+            JSONFile &setKey(std::string Key, JSONValue *Value)
+            {
+                if (mMainObj == nullptr)
+                {
+                    throw std::domain_error("bsc::JSON (JSONFile): Failed to insert key. [MAIN_OBJ_NULL]");
+                }
+
+                mMainObj->setKey(Key, Value);
+                return *this;
+            }
+
+            std::string toString()
+            {
+                if (mMainObj == nullptr)
+                {
+                    return std::string();
+                }
+
+                return mMainObj->toString();
+            }
+
+            void write()
+            {
+                std::string data = this->toString();
+                std::ofstream(mFilePath) << data;
+            }
+
+            bool hasKey(std::string Key) {
+                if (mMainObj == nullptr)
+                {
+                    return false;
+                }
+
+                return mMainObj->hasKey(Key);
+            }
+
+            JSONValue *operator[](std::string Key) {
+                return mMainObj->operator[](Key);
+            }
+
+            static JSONFile create(STDFS::path Path)
+            {
+                if (!STDFS::is_regular_file(Path))
+                {
+                    std::ofstream(Path.string()) << "";
+                }
+
+                return JSONFile(Path);
+            }
+        };
+
+        // Parses a JSON File and returns a `bsc::JSON::JSONFile`
+        JSONFile parseFile(STDFS::path path)
+        {
+            if (!STDFS::is_regular_file(path))
+            {
+                throw STDFS::filesystem_error("bsc::JSON (parseFile): File not found. [FILE_NOT_FOUND]", path, std::error_code());
+            }
+
+            std::string ctn = readF(path.string()).value();
+            if (ctn.empty()) return JSONFile(path);
+
+            uint64_t line = 1;
+            uint64_t col = 0;
+
+            auto it = ctn.begin();
+            auto c = [&it]()
+            {
+                return *it;
+            };
+            auto advance = [&]()
+            {
+                if (c() == '\n')
+                {
+                    line++;
+                    col = 0;
+                }
+                it++;
+                col++;
+            };
+            auto skip_spaces = [&]()
+            {
+                while (isBlankChar(c()) || c() == '\t' || c() == '\n')
+                {
+                    advance();
+                }
+            };
+            auto eat = [&](char ch)
+            {
+                if (c() != ch)
+                {
+                    throw std::invalid_argument("bsc::JSON (parseFile): Expected '" + std::string(1, ch) + "' at " + path.string() + ":" + std::to_string(line) + ":" + std::to_string(col));
+                }
+                else
+                {
+                    advance();
+                }
+            };
+            std::function<JSONValue *()> parse_json_value;
+            auto parse_json_string = [&]()
+            {
+                eat('"');
+                std::string s;
+                while (c() != '"')
+                {
+                    s.push_back(c());
+                    advance();
+                }
+                eat('"');
+                return new String(s);
+            };
+            auto parse_json_array = [&]()
+            {
+                Array *arr = new Array();
+                eat('[');
+                skip_spaces();
+                while (it != ctn.end())
+                {
+                    if (c() == ']')
+                    {
+                        advance();
+                        break;
+                    }
+
+                    JSONValue *val = parse_json_value();
+                    arr->insert(val);
+                    skip_spaces();
+
+                    if (c() == ']')
+                    {
+                        advance();
+                        break;
+                    }
+                    else
+                    {
+                        eat(',');
+                        skip_spaces();
+                    }
+                }
+                skip_spaces();
+                return arr;
+            };
+            auto parse_json_number = [&]()
+            {
+                std::string n;
+                do
+                {
+                    if (isdigit(c()) || c() == '.')
+                    {
+                        n.push_back(c());
+                        advance();
+                        continue;
+                    }
+
+                    break;
+                } while (it != ctn.end());
+
+                if (n.empty())
+                {
+                    throw std::invalid_argument("bsc::JSON (parseFile): Expected a number at " + path.string() + ":" + std::to_string(line) + ":" + std::to_string(col));
+                }
+
+                double val;
+                try
+                {
+                    val = std::stod(n);
+                }
+                catch (std::invalid_argument &e)
+                {
+                    throw std::invalid_argument("bsc::JSON (parseFile): Expected a number at " + path.string() + ":" + std::to_string(line) + ":" + std::to_string(col));
+                }
+                catch (std::out_of_range &e)
+                {
+                    throw std::invalid_argument("bsc::JSON (parseFile): Expected a number at " + path.string() + ":" + std::to_string(line) + ":" + std::to_string(col));
+                }
+
+                return new Number(val);
+            };
+            auto parse_json_object = [&]()
+            {
+                Object *obj = new Object();
+                skip_spaces();
+                eat('{');
+                skip_spaces();
+                while (it != ctn.end())
+                {
+                    if (c() == '}')
+                    {
+                        advance();
+                        break;
+                    }
+
+                    std::string key = parse_json_string()->getData();
+                    skip_spaces();
+                    eat(':');
+                    skip_spaces();
+                    JSONValue *val = parse_json_value();
+
+                    obj->setKey(key, val);
+                    skip_spaces();
+
+                    if (c() == '}')
+                    {
+                        advance();
+                        break;
+                    }
+                    else
+                    {
+                        eat(',');
+                        skip_spaces();
+                    }
+                }
+                return obj;
+            };
+
+            parse_json_value = [&]()
+            {
+                skip_spaces();
+                if (c() == '{')
+                {
+                    return static_cast<JSONValue *>(parse_json_object());
+                }
+                else if (c() == '[')
+                {
+                    return static_cast<JSONValue *>(parse_json_array());
+                }
+                else if (c() == '"')
+                {
+                    return static_cast<JSONValue *>(parse_json_string());
+                }
+                else if (isdigit(c()))
+                {
+                    return static_cast<JSONValue *>(parse_json_number());
+                }
+                else
+                {
+                    throw std::invalid_argument("bsc::JSON (parseFile): Unexpected character '" + std::string(1, c()) + "' at " + path.string() + ":" + std::to_string(line) + ":" + std::to_string(col));
+                }
+                skip_spaces();
+            };
+
+            Object *mainObj = parse_json_object();
+            JSONFile ctx{path, mainObj};
+
+            return ctx;
+        }
     }
 }

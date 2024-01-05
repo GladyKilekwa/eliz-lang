@@ -1,29 +1,6 @@
 import "ESL/IO";
 
-struct Stack {
-    _size @i64,
-    _data @*i32
-}
 
-funct @Stack Stack::new() {
-    return @Stack {
-        _size: @i64(10),
-        _data: malloc(10 * sizeof @i32)
-    };
-}
+funct main() {
 
-funct Stack::set(&self, idx @i32, val @i32) {
-    (*self)._data[idx] = val;
-}
-
-funct @i32 Stack::__ss__(&self, i @i32) {
-    return (*self)._data[i];
-} 
-
-funct @i32 main(argc) {
-    var s = Stack::new();
-    s.set(2, 411);
-
-    Println("Stack at {d}: {d}", 2, s[2]);
-    Println("Stack at {d}: {d}", 3, s[3]);
 }
