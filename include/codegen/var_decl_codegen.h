@@ -72,7 +72,9 @@ namespace eliz
             debug("SECTION 3: Global variable");
             auto elizvar = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant, this->position);
             globalValues[identifier] = elizvar;
-            futureInit[elizvar] = this->value;
+            if (this->value != nullptr) {
+                futureInit[elizvar] = this->value;
+            }
             debug("END: Global Variable");
             return gvar;
         }

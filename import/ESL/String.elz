@@ -15,9 +15,8 @@ funct@i64 *i8::size(self @*i8)
         c = self[i];
         i = i + 1;
     }
-
-    if i > 0 return i - 1;
-    else return 0;
+    
+    return if (i > 0) (i - 1) else (@i64(0));
 }
 
 funct@i64 *i8::c_size(self @*i8) {

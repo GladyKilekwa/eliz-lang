@@ -193,14 +193,14 @@ namespace eliz
         {
             debug("[func_def_stmt::codegen()] It is a method! Let's add it!");
             ty = getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol);
-            debug("[func_def_stmt::codegen()] The type of the object method is: "+typeToStr(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol));
-            debug("[func_def_stmt::codegen()] Was the type found? "+(ty != nullptr ? STR"true" : STR"false"));
+            debug("[func_def_stmt::codegen()] The type of the object method is: " + typeToStr(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol));
+            debug("[func_def_stmt::codegen()] Was the type found? " + (ty != nullptr ? STR "true" : STR "false"));
             auto _tmp1 = ELLVM->createMethod(ty, func, bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs);
-            debug("[func_def_stmt::codegen()] The method is: "+bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs);
+            debug("[func_def_stmt::codegen()] The method is: " + bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs);
             auto _tmp2 = structsMethods[getTyFromEType(bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->lhs->symbol)][bsc::getDerivedFromBase<FunctionSymbol, MethodImplFn>(proto->symbol)->rhs];
             std::stringstream ss;
-            ss << (void*) _tmp1 << " == " << (void*) _tmp2;
-            debug("[func_def_stmt::codegen()] "+ss.str());
+            ss << (void *)_tmp1 << " == " << (void *)_tmp2;
+            debug("[func_def_stmt::codegen()] " + ss.str());
         }
 
         debug("[SECTION 5] func_def_stmt::codegen()");
@@ -251,13 +251,23 @@ namespace eliz
         {
             if (func->getReturnType() == ELLVM->builder->getVoidTy())
             {
+                debug("[SECTION 6.25] func_def_stmt::codegen()");
+
                 ELLVM->builder->CreateRet(nullptr);
+
+                debug("[SECTION 6.499] func_def_stmt::codegen()");
+
                 return nullptr;
             }
+
+            debug("[SECTION 6.5] func_def_stmt::codegen()");
 
             ELLVM->warnLog("Expected at least one return statement for a non-void function", this->proto->position);
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
+
+        debug("[SECTION 7] func_def_stmt::codegen()");
+
         ELLVM->currFn = nullptr;
         ELLVM->currScope = nullptr;
 
@@ -366,11 +376,7 @@ namespace eliz
             }
 
             // _____
-            ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position, (
-                includeFn.count(sym + suffix) > 0 ? std::optional<std::string>("Did you forget to import '" + includeFn.at(sym + suffix) + "' ?") : (
-                    closest.empty() ? std::nullopt : std::optional<std::string>("Did you mean: '"+closest+"' ?")
-                )
-            ));
+            ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position, (includeFn.count(sym + suffix) > 0 ? std::optional<std::string>("Did you forget to import '" + includeFn.at(sym + suffix) + "' ?") : (closest.empty() ? std::nullopt : std::optional<std::string>("Did you mean: '" + closest + "' ?"))));
 
             exit(1);
         }

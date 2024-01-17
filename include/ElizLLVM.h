@@ -549,6 +549,9 @@ namespace eliz
     {
         ast->codegen(CodegenConfig());
 
+        if (futureInit.empty())
+            return;
+            
         llvm::Function *initg = getInitGlobalsFn();
         createFnBlock(initg);
 
@@ -574,6 +577,7 @@ namespace eliz
         }
 
         builder->CreateRetVoid();
+        currFn = nullptr;
     }
 
     class Scope

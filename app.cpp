@@ -1,7 +1,4 @@
-#include <stdio.h>
-#include <stdlib.h>
 
-/// @brief This function 
-/// @return 
 int main() {
+    auto m = new long long[10];
 }
