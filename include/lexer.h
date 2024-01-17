@@ -66,6 +66,7 @@ namespace eliz
             {"SIZEOF", "sizeof", KEYWORD},
             {"NAMESPACE", "namespace", KEYWORD},
             {"MODULE", "module", KEYWORD},
+            {"TYPE", "type", KEYWORD},
             /* Arithmetic tokens */
             {"OR", "||", OPERATOR},
             {"AND", "&&", OPERATOR},

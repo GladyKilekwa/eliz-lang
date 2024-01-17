@@ -1,6 +1,8 @@
-import "ESL/IO";
 
+global var@i32 argc = 23;
+global var@*i8 PI = argc;
 
-funct main() {
-
+funct @i32 main
+{
+    printf("%d\n", PI);
 }

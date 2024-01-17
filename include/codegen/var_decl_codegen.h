@@ -27,7 +27,7 @@ namespace eliz
         llvm::Type *varTy = nullptr;
         llvm::Value *v = nullptr;
 
-        if (value != nullptr)
+        if (value != nullptr && !this->is_global)
         {
             debug("[SECTION 0x0004] var_decl_stmt::codegen()");
             v = value->codegen(CodegenConfig());
@@ -66,18 +66,13 @@ namespace eliz
             gvar->setAlignment(llvm::MaybeAlign(4));
 
             debug("SECTION 1: Global Variable");
-            if (static_cast<llvm::Value *>(gvar) == nullptr)
-            {
-                debug("SECTION 2: Global variable");
-            }
 
-            if (!llvm::isa<llvm::Constant>(v))
-            {
-                v = llvm::Constant::getNullValue(varTy);
-            }
+            v = llvm::Constant::getNullValue(varTy);
 
             debug("SECTION 3: Global variable");
-            globalValues[identifier] = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant, this->position);
+            auto elizvar = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant, this->position);
+            globalValues[identifier] = elizvar;
+            futureInit[elizvar] = this->value;
             debug("END: Global Variable");
             return gvar;
         }

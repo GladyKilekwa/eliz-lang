@@ -41,9 +41,16 @@ std::stringstream __canceled_output;
 #include <windows.h>
 #include <filesystem>
 namespace FS = std::filesystem;
+
+// #define _RUN_EXEC(s) WinExec(s, SW_NORMAL)
 #else
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <experimental/filesystem>
 namespace FS = std::experimental::filesystem;
+
+// #define _RUN_EXEC(s) 
 #endif
 
 std::map<FS::path, std::string> OPENED_FILES;
@@ -93,7 +100,7 @@ std::map<FS::path, std::string> OPENED_FILES;
 #include "../include/ElizLLVM.h"
 #include "../include/codegen.h"
 
-#endif // !__INCLUDES_FILES__
+#endif // __INCLUDES_FILES__
 
 // HYCO-CORP
 // ELIZ-LANG
@@ -563,7 +570,12 @@ int handle_argv(std::vector<std::string> argv)
 
             if (NEXT_EXISTS())
             {
-                line = std::atoi((*++it).c_str());
+                try {
+                    line = std::stoi(*++it);
+                }
+                catch(std::invalid_argument &e) {
+                    eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Incorrect line number: "+*it).log();
+                }
             }
 
             if (!FS::is_regular_file(FS::path(filename)))
@@ -587,7 +599,7 @@ int handle_argv(std::vector<std::string> argv)
             else
                 eliz::printHL(
                     std::string(
-                        // The two next lines reads the file named <filename>
+                        // The two next lines reads the file named `filename`
                         std::istreambuf_iterator<char>(f),
                         std::istreambuf_iterator<char>()));
 
@@ -706,6 +718,7 @@ int handle_argv(std::vector<std::string> argv)
         // eliz::compile(input_file);
 
         FS::path fspath{input_file};
+
         eliz::Module *mod = new eliz::Module(fspath.stem().string(), fspath);
         mod->compile();
 
@@ -742,7 +755,9 @@ int handle_argv(std::vector<std::string> argv)
                 return 0;
             }
 
-            logBuild("Running", eliz::ELLVM->outputFile);
+            _PRINTCOLORED("Running", _GREEN);
+            std::cout << " " << eliz::ELLVM->outputFile << " (module `" << mod->getName() << "`)\n";
+
             const int errcode = system(("./" + eliz::ELLVM->outputFile).c_str());
 
             _PRINTCOLORED(("\nProcess finished with exit code: " + std::to_string(WEXITSTATUS(errcode)) + "\n").c_str(), (
@@ -754,6 +769,59 @@ int handle_argv(std::vector<std::string> argv)
 }
 
 std::chrono::time_point<std::chrono::system_clock> chstart = std::chrono::system_clock::now();
+
+int _cli_debug_mode() {
+    std::cout << "Enter package dir: ";
+        std::string dir;
+        std::getline(std::cin, dir);
+
+        eliz::Package *pk = eliz::Package::open(dir);
+        if (!pk) {
+            std::cout << "Error when opening the Package\n";
+            return 1;
+        }
+        std::cout
+        << "Name: " << pk->getName() << "\n"
+        << "Version: " << pk->getVersion() << "\n"
+        << "Build mode: " << pk->getBuildMode() << "\n"
+        << "Output file: " << pk->getOutputFile() << "\n";
+
+        dir.clear();
+        do {
+            std::cout << "$>  ";
+            std::getline(std::cin, dir);
+
+            if (dir == "modcr") {
+                std::cout << "Create a module in `" << pk->getName() << "`: ";
+                std::getline(std::cin, dir);
+                pk->createModule(dir);
+                continue;
+            } else if (dir == "modls") {
+                std::cout << "List of modules in `" << pk->getName() << "`:\n";
+                if (pk->getModulesList().empty()) {
+                    std::cout << "-- <empty> --\n";
+                } 
+
+                for (auto m: pk->getModulesList()) {
+                    std::cout << "* " << m.second->getName() << " (" << m.second->getPath() << ")\n";
+                }
+                continue;
+            }
+            else if (dir == "moddel") {
+                std::cout << "Delete a module in `" << pk->getName() << "`: ";
+                std::getline(std::cin, dir);
+
+                pk->deleteModule(dir);
+            }
+            else if (dir.empty()) break;
+            else {
+                std::cout << "Unknown debug command: `" << dir << "`\n";
+                continue;
+            }
+        }
+        while (true);
+        return 0;
+}
 
 int main(int argc, char *argv[])
 {
@@ -770,6 +838,10 @@ int main(int argc, char *argv[])
     {
         std::cout << get_usage();
         return 0;
+    }
+
+    if (strcmp(argv[1], "_enter_debug_mode") == 0) {
+        return _cli_debug_mode();
     }
 
     std::vector<std::string> argvec = argv_to_vec(argc, argv);

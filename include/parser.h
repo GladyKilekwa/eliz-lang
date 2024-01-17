@@ -176,6 +176,9 @@ namespace eliz
             else if (curtok.name == "BREAK")
                 res = parse_break_stmt();
 
+            else if (curtok.name == "MODULE")
+                res = parse_module_decl();
+
             else if (curtok.value == "{")
                 res = parse_block_stmt();
 
@@ -207,6 +210,8 @@ namespace eliz
             clear_flags();
             return res;
         }
+
+        stmt *parse_module_decl();
 
         stmt *parse_break_stmt()
         {
@@ -509,11 +514,17 @@ namespace eliz
             node_pos pos = curtok.pos;
             const bool is_constant = eat(KEYWORD).name == "CONST";
             EType *var_type = nullptr;
+
+            if (GlobalFlag && curtok.name != "TYPE_SPEC") {
+                throw_syntax_err("A global variable need to be typed");
+            }
+
             if (curtok.name == "TYPE_SPEC")
             {
                 eat(SYMBOL);
                 var_type = parse_type();
             }
+
             pos.end = curtok.pos.end;
             std::string identifier = eat(IDENTIFIER).value;
             if (curtok.name == eliz::END_OF_EXPR)
@@ -1279,7 +1290,7 @@ namespace eliz
             return res;
         }
 
-        node_pos getPositionBetween(expr *l, expr *r)
+        node_pos get_pos_between(expr *l, expr *r)
         {
             return node_pos(l->position.line, l->position.start, r->position.end, l->position.file);
         }
@@ -1332,11 +1343,14 @@ namespace eliz
             debug("END OF THE eat() function: std::string Value, std::string Message");
         }
 
+        void set_parent_module(eliz::Module*);
+
     private:
         token_list tok_list;
         std::string file;
         token_list::iterator curtok_ptr{tok_list.begin()};
         eliz::token curtok{*curtok_ptr};
+        Module *parent_module {nullptr};
 
         /* Flags */
         bool GlobalFlag{false};

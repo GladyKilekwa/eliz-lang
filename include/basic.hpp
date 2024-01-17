@@ -19,6 +19,7 @@
 #include <ctime>
 #include <typeinfo>
 #include <chrono>
+#include <stack>
 #include <functional>
 
 #define __BASIC_VERSION "1.0.0"
@@ -88,7 +89,7 @@ namespace bsc
         auto toString() -> std::string
         {
             std::ostringstream ss;
-            ss << "{ " << this->first << ", " << this->second << ", " << this->third << " }";
+            ss << std::boolalpha << "{ " << this->first << ", " << this->second << ", " << this->third << " }" << std::noboolalpha;
             return ss.str();
         }
 
@@ -152,8 +153,8 @@ namespace bsc
         return res;
     }
 
-    // Split a string and returns *std::vector<std::string>*
-    // "str__" is the string to split
+    // Split a string and returns `std::vector<std::string>`.
+    // `str__` is the string to split.
     std::vector<std::string> split(std::string str__, char del = ',')
     {
         if (str__.empty())
@@ -296,13 +297,13 @@ namespace bsc
     }
 
     // Find all substrings that match with the regex
-    // Returns a "std::vector" of "std::array"
+    // Returns a `std::vector` of `std::pair<uint64_t, uint64_t>`
     // of the each string start and last index
-    std::vector<std::array<long long, 2>> findStrPos(std::string str__, std::regex regexp)
+    std::vector<std::pair<uint64_t, uint64_t>> findStrPos(std::string str__, std::regex regexp)
     {
         std::string s{str__};
-        std::vector<std::array<long long, 2>> res;
-        std::array<long long, 2> __temp__;
+        std::vector<std::pair<uint64_t, uint64_t>> res;
+        std::pair<uint64_t, uint64_t> __temp__;
 
         for (std::sregex_iterator it{std::sregex_iterator(s.begin(), s.end(), regexp)};
              it != std::sregex_iterator(); it++)
@@ -370,7 +371,8 @@ namespace bsc
 
         return *res;
     }
-
+    
+    // Convert a string to an uppercase form
     std::string toUpper(std::string s)
     {
         std::string res;
@@ -381,6 +383,7 @@ namespace bsc
         return res;
     }
 
+    // Convert a string to a lowercase form
     std::string toLower(std::string s)
     {
         std::string res;
@@ -391,13 +394,14 @@ namespace bsc
         return res;
     }
 
-    // Verify if "c" is a white space/blank character
+    // Verify if `c` is a white space/blank character
     inline bool isBlankChar(char c)
     {
         return (isspace(c) || c == char(-1) || c == char(32) || c == char(10) || c == char(13) || c == char(0) || c == ' ');
     }
 
-    // Verify if "first" and "second" are the same
+    // Verify if `first` and `second` strings are the same.
+    // If yes, returns `true`, otherwise `false`
     inline bool strComp(std::string first, std::string second)
     {
         return first == second;
@@ -441,6 +445,9 @@ namespace bsc
         return file;
     }
 
+    // Read a .cfg file and returns a map
+    // containing key-pair values of the data
+    // in the file
     auto readConfig(std::string path) -> std::map<std::string, std::string>
     {
 #define READ_CONFIG_IGNORE_WS()          \
@@ -473,15 +480,6 @@ namespace bsc
 
         return result;
     }
-
-    class StringTrait
-    {
-    public:
-        virtual auto toString() -> std::string
-        {
-            return "<unimplemented-str>";
-        }
-    };
 
     void print(std::string Message = "", char End = '\n')
     {
@@ -580,6 +578,7 @@ namespace bsc
                            levenshteinDist(a, b, asize - 1, bsize - 1)));
     }
 
+    // Does what you think it does
     bool isVowel(char c)
     {
         switch (tolower(c))
@@ -614,6 +613,8 @@ namespace bsc
         return ss.str();
     }
 
+    // Return a string containing the current date
+    // in the DD/MM/YYY form
     std::string getCurrentDateAsStr()
     {
         time_t now = time(NULL);
@@ -628,12 +629,17 @@ namespace bsc
         return ss.str();
     }
 
+    // Check if a floating-point value is an integer
     inline bool isDoubleAnInt(double v)
     {
         return !((v - (int64_t)floor(v)) > 0);
     }
 
     /* The JSON sub-library for Basic */
+    // This sub-library makes it easy to work
+    // with JSON and JSON files.
+    // It contains a few utility classes to operate
+    // with JSON Objects.
     namespace JSON
     {
         enum class JSONValueType
@@ -650,6 +656,8 @@ namespace bsc
         class Number;
         class String;
         class Array;
+
+        std::string format(std::string);
 
         class JSONValue
         {
@@ -680,6 +688,8 @@ namespace bsc
             }
         };
 
+        // Represents a JSON String
+        // e.g. "John Doe"
         class String : public JSONValue
         {
         protected:
@@ -707,6 +717,8 @@ namespace bsc
             }
         };
 
+        // Represents a JSON Array
+        // e.g. ["file.txt", "main.elz", "src/source.cpp"]
         class Array : public JSONValue
         {
         private:
@@ -743,6 +755,8 @@ namespace bsc
             }
         };
 
+        // Represents a JSON Number
+        // e.g. 13912
         class Number : public JSONValue
         {
         private:
@@ -765,6 +779,11 @@ namespace bsc
             }
         };
 
+        // Represents a JSON object
+        // e.g. {
+        //  "country": "UK",
+        //  "currency": "pound"  
+        // }
         class Object : public JSONValue
         {
         protected:
@@ -781,6 +800,7 @@ namespace bsc
                 mTag = JSONValueType::JSON_OBJECT;
             }
 
+            // Convert the JSON Object a string
             std::string toString() override
             {
                 std::stringstream ss;
@@ -804,6 +824,9 @@ namespace bsc
                 return ss.str();
             }
 
+            // Object keys are unique in JSON.
+            // The `setKey` function sets the value
+            // of a specific key
             Object &setKey(std::string Key, JSONValue *Value)
             {
                 mDic[Key] = Value;
@@ -815,15 +838,24 @@ namespace bsc
                 return mDic.at(Key);
             }
 
-            bool hasKey(std::string Key) {
+            // Check if the JSON File contains
+            // a specific key
+            bool hasKey(std::string Key)
+            {
                 return mDic.find(Key) != mDic.end();
             }
 
-            JSONValue *operator[](std::string Key) {
+            JSONValue *operator[](std::string Key)
+            {
                 return getValueFromKey(Key);
             }
         };
 
+        // The `JSONFile` class
+        // The main class of the JSON sub-library
+        // It represents a file (or a "module?")
+        // where we can perform operations such as:
+        // retrieving values, adding keys, saving to JSON, etc.
         class JSONFile
         {
         protected:
@@ -840,6 +872,7 @@ namespace bsc
                 }
             }
 
+            // Retrieves a value from the JSON file
             JSONValue *getValueFromKey(std::string Key)
             {
                 if (mMainObj == nullptr)
@@ -850,6 +883,9 @@ namespace bsc
                 return mMainObj->getValueFromKey(Key);
             }
 
+            // Object keys are unique in JSON.
+            // The `setKey` function sets the value
+            // of a specific key
             JSONFile &setKey(std::string Key, JSONValue *Value)
             {
                 if (mMainObj == nullptr)
@@ -861,6 +897,7 @@ namespace bsc
                 return *this;
             }
 
+            // Convert the JSON Object a string
             std::string toString()
             {
                 if (mMainObj == nullptr)
@@ -871,13 +908,19 @@ namespace bsc
                 return mMainObj->toString();
             }
 
+            // Writes the JSON Object to
+            // the file
             void write()
             {
                 std::string data = this->toString();
+                data = bsc::JSON::format(data);
                 std::ofstream(mFilePath) << data;
             }
 
-            bool hasKey(std::string Key) {
+            // Check if the JSON File contains
+            // a specific key
+            bool hasKey(std::string Key)
+            {
                 if (mMainObj == nullptr)
                 {
                     return false;
@@ -886,7 +929,8 @@ namespace bsc
                 return mMainObj->hasKey(Key);
             }
 
-            JSONValue *operator[](std::string Key) {
+            JSONValue *operator[](std::string Key)
+            {
                 return mMainObj->operator[](Key);
             }
 
@@ -910,7 +954,8 @@ namespace bsc
             }
 
             std::string ctn = readF(path.string()).value();
-            if (ctn.empty()) return JSONFile(path);
+            if (ctn.empty())
+                return JSONFile(path);
 
             uint64_t line = 1;
             uint64_t col = 0;
@@ -1095,6 +1140,117 @@ namespace bsc
             JSONFile ctx{path, mainObj};
 
             return ctx;
+        }
+
+        // Format a string containing a JSON
+        // Object, to a more readable form
+        std::string format(std::string str)
+        {
+            std::stringstream ss;
+
+            uint64_t indent = 0;
+            auto it = str.begin();
+            auto c = [&]()
+            {
+                if (it == str.end()) return char(EOF);
+                return *it;
+            };
+            auto advance = [&]()
+            {
+                it++;
+            };
+            auto skip_spaces = [&]()
+            {
+                while (isBlankChar(c()) || c() == '\t' || c() == '\n')
+                {
+                    advance();
+                }
+            };
+            auto get_indent = [&]()
+            {
+                return std::string(indent * 4, ' ');
+            };
+
+            while (it != str.end() && c() != EOF)
+            {
+                if (c() == '{') {
+                    advance();
+                    skip_spaces();
+                    indent++;
+                    ss << "{\n" << get_indent();
+                    skip_spaces();
+                    continue;
+                }
+
+                if (c() == '"') {
+                    advance();
+                    ss << '"';
+                    while (c() != '"' && c() != EOF) {
+                        ss << c();
+                        advance();
+                    }
+                    advance();
+                    ss << '"';
+                    skip_spaces();
+                    continue;
+                }
+
+                if (c() == ':') {
+                    advance();
+                    skip_spaces();
+                    ss << ": ";
+                    continue;
+                }
+
+                if (c() == ',') {
+                    ss << ",\n" << get_indent();
+                    advance();
+                    skip_spaces();
+                    continue;
+                }
+
+                if (c() == '}') {
+                    advance();
+                    ss << "\n";
+                    indent--;
+                    ss << get_indent() << "}";
+                    continue;
+                }
+
+                if (c() == '[') {
+                    advance();
+                    indent++;
+                    ss << "[\n" << get_indent();
+                    skip_spaces();
+                    continue;
+                }
+
+                if (c() == ']') {
+                    advance();
+                    ss << "\n";
+                    indent--;
+                    ss << get_indent() << "]";
+                    continue;
+                }
+
+                ss << c();
+                advance();
+            }
+
+            return ss.str();
+        }
+
+        // Read a file, format it and then save it
+        int formatFile(STDFS::path path)
+        {
+            if (!STDFS::is_regular_file(path)) {
+                return -1;
+            }
+
+            bsc::writeF(path.string(), format(
+                readF(path.string()).value()
+            ), bsc::OVERRIDE);
+            return 0;
         }
     }
 }

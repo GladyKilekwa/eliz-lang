@@ -1,18 +1,30 @@
 #include <iostream>
-#include <string>
-#include "include/basic.hpp"
+#include <vector>
+#include <iterator>
+#include <numbers>
+#include <algorithm>
+#include <stdio.h>
+#include <stdlib.h>
+#include <llvm/IR/Type.h>
+#include <llvm/IR/Module.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Instructions.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/GlobalVariable.h>
+#include <llvm/IR/PassManager.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/IR/Function.h>
 
+int main(int argc, char **argv)
+{
+    llvm::LLVMContext ctx;
+    llvm::Module module("sample.module", ctx);
+    llvm::IRBuilder<> builder(ctx);
 
+    module.print(llvm::outs(), nullptr);
 
-int main(int argc, char** argv) {
-    namespace json = bsc::JSON;
-    auto f = json::JSONFile(argv[1] == NULL ? "myCfg.json" : argv[1]);
-    f.setKey("name", new json::String("MyProject"))
-    .setKey("version", new json::String("1.0.0"))
-    .setKey("buildMode", new json::String("debug"))
-    .setKey("outputFile", f["name"]);
-
-    f.write();
-    f = json::parseFile(argv[1] == NULL ? "myCfg.json" : argv[1]);
-    std::cout << f.toString() << std::endl;
+    return 0;
 }

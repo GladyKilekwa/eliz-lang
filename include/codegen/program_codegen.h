@@ -12,7 +12,8 @@ namespace eliz
             stmt::VAR_DECL_STMT,
             stmt::STRUCT_DECL_STMT,
             stmt::PROGRAM,
-            stmt::NAMESPACE_DECL};
+            stmt::NAMESPACE_DECL,
+            stmt::MODULE_DECL};
 
         defaultReturnType =
             global_attr.hasTypeAttr("default_ret_type")

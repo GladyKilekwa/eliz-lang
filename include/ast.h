@@ -286,7 +286,8 @@ namespace eliz
             BLOCK_STMT,
             CONTINUE_STMT,
             BREAK_STMT,
-            NAMESPACE_DECL
+            NAMESPACE_DECL,
+            MODULE_DECL
         } node_kind;
         node_kind tag;
         node_pos position;
@@ -1005,6 +1006,21 @@ namespace eliz
         }
 
         llvm::Value *codegen(CodegenConfig);
+    };
+
+    class module_decl: public stmt {
+    public:
+        identifier_expr *module_name;
+
+        module_decl(identifier_expr *ModuleName = nullptr, node_pos pos = node_pos())
+        : module_name(ModuleName) {
+            tag = MODULE_DECL;
+            position = pos;
+        }
+
+        llvm::Value *codegen(CodegenConfig) {
+            return nullptr;
+        }
     };
 
     std::string typeToStr(EType *ty)

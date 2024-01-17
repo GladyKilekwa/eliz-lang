@@ -115,11 +115,11 @@ namespace eliz
     class THLLexer
     {
     public:
-        std::array<std::string, 12> KEYWORDS_1 = {
+        std::array<std::string, 13> KEYWORDS_1 = {
             "funct", "var", "const",
             "variadic", "sizeof", "import",
             "alias", "struct", "null",
-            "self", "true", "false"};
+            "self", "true", "false", "module"};
 
         std::array<std::string, 6> KEYWORDS_2 = {
             "if", "else", "return", "while",
@@ -138,6 +138,7 @@ namespace eliz
             {"namespace", THLTokenType::THL_KEYWORD_1},
             {"true", THLTokenType::THL_KEYWORD_1},
             {"false", THLTokenType::THL_KEYWORD_1},
+            {"module", THLTokenType::THL_KEYWORD_1},
 
             {"return", THLTokenType::THL_KEYWORD_2},
             {"if", THLTokenType::THL_KEYWORD_2},
@@ -290,6 +291,16 @@ namespace eliz
                 }
 
                 if (it->text == "struct")
+                {
+                    it->print();
+                    it++;
+                    skipWhitespaces(it, [](std::vector<eliz::THLToken>::iterator &__it)
+                                    { __it->print(); });
+                    _PRINTCOLORED(it->text.c_str(), _GREEN);
+                    continue;
+                }
+
+                if (it->text == "module")
                 {
                     it->print();
                     it++;

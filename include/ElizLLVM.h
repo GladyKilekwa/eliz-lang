@@ -37,6 +37,7 @@ namespace eliz
     std::map<std::string, Variable *> globalValues;
     static std::map<std::string, llvm::Type *> typeMap;
     static std::map<llvm::Type *, EType *> reverseTypeMap;
+    std::map<Variable *, expr *> futureInit;
     std::map<llvm::Type *, std::map<std::string, uint64_t>> structsFields;
     std::map<llvm::Type *, std::map<std::string, llvm::Function *>> structsMethods;
     llvm::Type *defaultReturnType = nullptr;
@@ -45,6 +46,7 @@ namespace eliz
     {
     private:
         llvm::Function *_initGlobalsFn = nullptr;
+
     public:
         llvm::LLVMContext *ctx;
         llvm::Module *module;
@@ -233,8 +235,7 @@ namespace eliz
             else
                 fn = createFnProto(fnName, fnType);
 
-            if (!fn)
-
+            if (fn)
                 if (fnName == "main")
                 {
                     fn->setDSOLocal(true);
@@ -266,6 +267,9 @@ namespace eliz
         {
             llvm::BasicBlock *entry = createBB("entry", fn);
             builder->SetInsertPoint(entry);
+            if (fn->getName() == "main")
+                // Call to `eliz.init.globals`
+                builder->CreateCall(this->getInitGlobalsFn());
         }
 
         llvm::BasicBlock *createBB(std::string name, llvm::Function *fn = nullptr)
@@ -306,13 +310,13 @@ namespace eliz
 
             // Eliz function used to initialize global variables
             _initGlobalsFn = createFnProto("eliz.init.globals", llvm::FunctionType::get(
-                builder->getVoidTy(),
-                {},
-                false
-            ));
+                                                                    builder->getVoidTy(),
+                                                                    {},
+                                                                    false));
         }
 
-        llvm::Function *getInitGlobalsFn() {
+        llvm::Function *getInitGlobalsFn()
+        {
             return _initGlobalsFn;
         }
 
@@ -322,15 +326,7 @@ namespace eliz
             return fn;
         }
 
-        /**
-         * @brief Produce the IR of each node inside the program AST
-         *
-         * @param ast
-         */
-        void compile(program *ast)
-        {
-            ast->codegen(CodegenConfig());
-        }
+        void compile(program *ast);
 
         void errLog(std::string message, node_pos pos, std::optional<std::string> help = std::nullopt)
         {
@@ -361,7 +357,8 @@ namespace eliz
                                       {this->builder->getInt32(1)});
         }
 
-        static std::string getSysTargetTriple() {
+        static std::string getSysTargetTriple()
+        {
             return llvm::sys::getDefaultTargetTriple();
         }
 
@@ -437,7 +434,9 @@ namespace eliz
         }
     };
 
+    llvm::Value *castTo(llvm::Value *, llvm::Type *, node_pos = node_pos(), std::optional<std::string> = std::nullopt);
     ElizLLVM *ELLVM = nullptr;
+
     class Variable
     {
     protected:
@@ -514,7 +513,15 @@ namespace eliz
                 ELLVM->errLog("Cannot change the value of an immutable variable", this->getPos());
                 return;
             }
-            ELLVM->builder->CreateStore(newValue, this->pointer);
+
+            if (newValue != nullptr)
+            {
+                if (newValue->getType() != this->getType())
+                {
+                    newValue = castTo(newValue, this->getType(), this->getPos());
+                }
+                ELLVM->builder->CreateStore(newValue, this->pointer);
+            }
         }
 
         void setPointer(llvm::Value *newPointer)
@@ -532,6 +539,42 @@ namespace eliz
             this->pos = position;
         }
     };
+
+    /**
+     * @brief Produce the IR of each node inside the program AST
+     *
+     * @param ast
+     */
+    void ElizLLVM::compile(program *ast)
+    {
+        ast->codegen(CodegenConfig());
+
+        llvm::Function *initg = getInitGlobalsFn();
+        createFnBlock(initg);
+
+        currFn = initg;
+
+        for (auto it : futureInit)
+        {
+            expr *raw = it.second;
+            if (!raw)
+            {
+                errLog("Invalid value", raw->position);
+                continue;
+            }
+
+            llvm::Value *data = raw->codegen(CodegenConfig());
+            if (!data)
+            {
+                errLog("Invalid value", raw->position);
+                continue;
+            }
+
+            it.first->setValue(data);
+        }
+
+        builder->CreateRetVoid();
+    }
 
     class Scope
     {
@@ -763,7 +806,7 @@ namespace eliz
 
     std::string tyToStr(llvm::Type *);
 
-    llvm::Value *castTo(llvm::Value *v, llvm::Type *ty, node_pos pos = node_pos(), std::optional<std::string> help = std::nullopt)
+    llvm::Value *castTo(llvm::Value *v, llvm::Type *ty, node_pos pos, std::optional<std::string> help)
     {
         llvm::Type *vTy = v->getType();
         llvm::Value *res = nullptr;
