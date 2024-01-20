@@ -55,7 +55,7 @@ namespace eliz
             if (!codeOpt.has_value())
             {
                 eliz::Exception(UNHANDLED_EXCEPTION, 0, ("File '" + file + "' was not found or unreadable"), file, 0, 0).log();
-                return EXIT_FAILURE;
+                exit(EXIT_FAILURE);
             }
 
             code = codeOpt.value();
@@ -64,6 +64,8 @@ namespace eliz
             if (code.empty())
             {
                 eliz::Exception(UNHANDLED_EXCEPTION, 1, ("File '" + file + "' is empty"), file, 0, 0).log();
+                mAST = new program(node_pos(1, 0, this->getPath().string()));
+                ast = mAST;
                 return EXIT_SUCCESS;
             }
 

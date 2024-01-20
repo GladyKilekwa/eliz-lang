@@ -46,6 +46,7 @@ namespace eliz
     {
     private:
         llvm::Function *_initGlobalsFn = nullptr;
+        llvm::Function *_panicFn = nullptr;
 
     public:
         llvm::LLVMContext *ctx;
@@ -97,7 +98,15 @@ namespace eliz
         int produceOutput(program *prog, std::string outputFilename, OutputFileType outputFileType = OutputFileType::OBJECT_CODE, std::vector<std::string> links = {})
         {
             DEBUG << "Start: ELLVM::produceOutput()\n";
-            compile(prog);
+            this->compile(prog);
+
+            // // Closes the eliz.init.globals function
+            // builder->SetInsertPoint(&getInitGlobalsFn()->getEntryBlock());
+            // builder->CreateRetVoid();
+            // builder->ClearInsertionPoint();
+            // // -----
+            this->initGlobalValues();
+
             llvm::verifyModule(*module);
 
             std::string stroutll;
@@ -215,12 +224,28 @@ namespace eliz
             return 0;
         }
 
+        /**
+         * @brief Create a Entry BB Alloca object
+         *
+         * @param fn
+         * @param varName
+         * @param ty
+         * @return llvm::AllocaInst*
+         */
         llvm::AllocaInst *createEntryBBAlloca(llvm::Function *fn, const std::string &varName, llvm::Type *ty)
         {
             llvm::IRBuilder<> TmpB(&fn->getEntryBlock(), fn->getEntryBlock().begin());
             return TmpB.CreateAlloca(ty, nullptr, varName);
         }
 
+        /**
+         * @brief Create a LLVM function
+         *
+         * @param fnName
+         * @param fnType
+         * @param position
+         * @return llvm::Function*
+         */
         llvm::Function *createFn(
             std::string fnName,
             llvm::FunctionType *fnType,
@@ -249,6 +274,13 @@ namespace eliz
             return fn;
         }
 
+        /**
+         * @brief Create a LLVM function prototype
+         *
+         * @param fnName
+         * @param fnType
+         * @return llvm::Function*
+         */
         llvm::Function *createFnProto(
             std::string fnName,
             llvm::FunctionType *fnType)
@@ -263,6 +295,11 @@ namespace eliz
             return fn;
         }
 
+        /**
+         * @brief Create the entry point of a LLVM function
+         *
+         * @param fn
+         */
         void createFnBlock(llvm::Function *fn)
         {
             llvm::BasicBlock *entry = createBB("entry", fn);
@@ -280,6 +317,7 @@ namespace eliz
         /**
          * Setup external functions
          * like printf, exit, etc. (libc)
+         * and eliz utility functions
          */
         void setupExternFns()
         {
@@ -313,11 +351,42 @@ namespace eliz
                                                                     builder->getVoidTy(),
                                                                     {},
                                                                     false));
+
+            // Eliz function used to panic
+            _panicFn = createFnProto("eliz.panic", llvm::FunctionType::get(
+                                                       builder->getVoidTy(),
+                                                       {builder->getInt32Ty(),
+                                                        bytePtrTy,
+                                                        bytePtrTy},
+                                                       false));
+
+            this->createFnBlock(_panicFn);
+            if (this->builder->GetInsertBlock() == nullptr)
+            {
+                DEBUG << "Builder insert block NULL\n";
+            }
+            llvm::IRBuilder<> tmpB(&_panicFn->getEntryBlock());
+            tmpB.CreateCall(
+                this->module->getFunction("printf"),
+                {this->builder->CreateGlobalStringPtr("[ELIZ] PANIC! The program panicked at %s:\n  %s\n-- Exiting with code: %d\n", "__panic.base.text"),
+                 _panicFn->arg_begin() + 2,
+                 _panicFn->arg_begin() + 1,
+                 _panicFn->arg_begin()});
+            tmpB.CreateCall(
+                this->module->getFunction("exit"),
+                {_panicFn->arg_begin()});
+            tmpB.CreateRetVoid();
+            // -----------------------------------------
         }
 
         llvm::Function *getInitGlobalsFn()
         {
             return _initGlobalsFn;
+        }
+
+        llvm::Function *getPanicFn()
+        {
+            return _panicFn;
         }
 
         llvm::Function *createMethod(llvm::Type *ty, llvm::Function *fn, std::string name)
@@ -327,6 +396,8 @@ namespace eliz
         }
 
         void compile(program *ast);
+
+        void initGlobalValues();
 
         void errLog(std::string message, node_pos pos, std::optional<std::string> help = std::nullopt)
         {
@@ -343,18 +414,13 @@ namespace eliz
             warnLog(feature + " has not been implemented yet", node_pos({0, 0, this->fileName}));
         }
 
-        void panicAbort(std::string Message, node_pos Position)
+        void panicAbort(std::string Message, node_pos Position, int32_t ExitCode = 160)
         {
-            this->builder->CreateCall(this->module->getOrInsertFunction("printf", llvm::FunctionType::get(
-                                                                                      this->builder->getInt32Ty(),
-                                                                                      this->builder->getInt8Ty()->getPointerTo(),
-                                                                                      true)),
-                                      {this->builder->CreateGlobalStringPtr("[ELIZ] PANIC! The program panicked at " + (Position.file + ":" + std::to_string(Position.line) + ":" + std::to_string(Position.start)) + "\n  " + Message + "\n", "__panic.error.msg")});
-            this->builder->CreateCall(this->module->getOrInsertFunction("exit", llvm::FunctionType::get(
-                                                                                    this->builder->getVoidTy(),
-                                                                                    this->builder->getInt32Ty(),
-                                                                                    false)),
-                                      {this->builder->getInt32(1)});
+            this->builder->CreateCall(
+                this->getPanicFn(),
+                {this->builder->getInt32(ExitCode),
+                 this->builder->CreateGlobalStringPtr(Message, "__panic.msg" + bsc::intToHex<void *>(&Message, "$")),
+                 this->builder->CreateGlobalStringPtr(Position.file + ":" + std::to_string(Position.line) + ":" + std::to_string(Position.start), "__panic.pos" + bsc::intToHex<void *>(&Message, "$"))});
         }
 
         static std::string getSysTargetTriple()
@@ -548,17 +614,27 @@ namespace eliz
     void ElizLLVM::compile(program *ast)
     {
         ast->codegen(CodegenConfig());
+    }
 
-        if (futureInit.empty())
-            return;
-            
+    /**
+     * @brief Initialize global variables
+     *
+     */
+    void ElizLLVM::initGlobalValues()
+    {
         llvm::Function *initg = getInitGlobalsFn();
-        createFnBlock(initg);
+
+        if (initg->empty())
+            createFnBlock(initg);
+
+        DEBUG << "||->  " << initg->begin()->getName().str() << "\n";
 
         currFn = initg;
+        builder->SetInsertPoint(&initg->getEntryBlock());
 
-        for (auto it : futureInit)
+        for (auto &it : futureInit)
         {
+            DEBUG << "||->  Iteration[1]: " << (void *)&it << "\n";
             expr *raw = it.second;
             if (!raw)
             {
@@ -574,9 +650,20 @@ namespace eliz
             }
 
             it.first->setValue(data);
+
+            DEBUG << "||->  Iteration[1]: " << (void *)&it << "\n";
+
+            // Remove the value to assign from the list
+            // futureInit.erase(it.first);
+
+            DEBUG << "||->  Iteration[End]: " << (void *)&it << "\n";
         }
 
+        DEBUG << "||->  FutureInit Function [END]"
+              << "\n";
+
         builder->CreateRetVoid();
+        builder->ClearInsertionPoint();
         currFn = nullptr;
     }
 

@@ -1,0 +1,7 @@
+{
+	"name": "SDL2",
+	"type": "bin",
+	"version": "1.0.0",
+	"buildMode": "debug",
+	"outputFile": "SDL2"
+}

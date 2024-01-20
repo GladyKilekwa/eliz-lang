@@ -7,7 +7,7 @@ namespace eliz
         debug("[START] var_decl_stmt::codegen()");
         if (!ELLVM->currFn && !this->is_global)
         {
-            ELLVM->errLog("Variable declaration without scope. Try using the 'global' keyword before the declaration", position);
+            ELLVM->errLog("Variable declaration without scope.", position, "Try using the 'global' keyword before the declaration");
             exit(EXIT_FAILURE);
         }
         debug("[SECTION 0x0001] var_decl_stmt::codegen()");
@@ -59,6 +59,12 @@ namespace eliz
         {
             debug("START: Global Variable");
 
+            if (globalValues.count(identifier) == true)
+            {
+                ELLVM->errLog("Variable name '" + identifier + "' already defined", position, "Try to change the name '" + identifier + "' to '" + identifier + "1'");
+                exit(EXIT_FAILURE);
+            }
+
             llvm::GlobalVariable *gvar = new llvm::GlobalVariable(
                 *ELLVM->module, varTy, is_constant, llvm::GlobalValue::ExternalLinkage,
                 llvm::Constant::getNullValue(varTy), identifier);
@@ -71,6 +77,7 @@ namespace eliz
 
             debug("SECTION 3: Global variable");
             auto elizvar = new eliz::Variable(static_cast<llvm::Value *>(gvar), identifier, true, v, is_constant, this->position);
+
             globalValues[identifier] = elizvar;
             if (this->value != nullptr) {
                 futureInit[elizvar] = this->value;

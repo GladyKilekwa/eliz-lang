@@ -106,12 +106,12 @@ namespace eliz
         }
         debug("[END] Args: call");
         std::string call_name;
-        if (func->getReturnType() != ELLVM->builder->getVoidTy())
+        if (!func->getReturnType()->isVoidTy())
             call_name = "call.expr";
 
         llvm::Value *call_value = ELLVM->builder->CreateCall(func, args_, call_name.c_str());
 
-        if (!cfg.load && call_value->getType() != ELLVM->builder->getVoidTy())
+        if (!cfg.load && !call_value->getType()->isVoidTy())
         {
             llvm::Value *temp_var = ELLVM->createEntryBBAlloca(ELLVM->currFn, "call.expr.tmp", call_value->getType());
             ELLVM->builder->CreateStore(call_value, temp_var);

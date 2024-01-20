@@ -8,7 +8,7 @@ namespace eliz
         llvm::Value *ret_value;
 
         debug("======= SECTION 1: return_stmt::codegen(CodegenConfig cfg) =======");
-        if (ELLVM->currFn->getReturnType() == ELLVM->builder->getVoidTy())
+        if (ELLVM->currFn->getReturnType()->isVoidTy())
         {
             debug("===== FN RET TYPE VOID : RETURN VOID ======");
             if (value != nullptr)

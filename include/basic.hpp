@@ -635,6 +635,13 @@ namespace bsc
         return !((v - (int64_t)floor(v)) > 0);
     }
 
+    template<typename T>
+    inline std::string intToHex(T val, std::string prefix = "0x") {
+        std::stringstream ss;
+        ss << prefix << std::hex << val;
+        return ss.str();
+    }
+
     /* The JSON sub-library for Basic */
     // This sub-library makes it easy to work
     // with JSON and JSON files.

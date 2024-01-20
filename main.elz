@@ -1,14 +1,9 @@
+module Main;
 import "ESL/IO";
-global var@i32 global_argc = Println("\n");
-global var@**i8 global_argv;
+// import "ESL/Math";
 
-funct @void foo();
+global var @double MY_FP = 45.212;
 
-funct main(argc @i32, argv @**i8) {
-    global_argc = argc;
-    global_argv = argv;
-    foo();
+funct @i32 main() {
+    // Println("{f}", MY_FP);
 }
-
-funct @void foo():
-    printf("[%d]: %s\n", global_argc, global_argv[0]);

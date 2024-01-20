@@ -249,11 +249,11 @@ namespace eliz
 
         if (!return_stmt_encountered)
         {
-            if (func->getReturnType() == ELLVM->builder->getVoidTy())
+            if (func->getReturnType()->isVoidTy())
             {
                 debug("[SECTION 6.25] func_def_stmt::codegen()");
 
-                ELLVM->builder->CreateRet(nullptr);
+                ELLVM->builder->CreateRetVoid();
 
                 debug("[SECTION 6.499] func_def_stmt::codegen()");
 

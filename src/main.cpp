@@ -25,7 +25,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-#define DEBUG_MODE
+#define DEBUG_MODE //! DISABLE OR ENABLE LOGS
 #define STR (std::string)
 
 std::stringstream __canceled_output;
@@ -50,7 +50,7 @@ namespace FS = std::filesystem;
 #include <experimental/filesystem>
 namespace FS = std::experimental::filesystem;
 
-// #define _RUN_EXEC(s) 
+// #define _RUN_EXEC(s)
 #endif
 
 std::map<FS::path, std::string> OPENED_FILES;
@@ -114,7 +114,7 @@ char **global_argv;
 
 namespace eliz
 {
-    const std::string VERSION = "0.0.7";
+    const std::string VERSION = "0.0.8";
 
     uint64_t repr_width = 0;
 
@@ -570,11 +570,13 @@ int handle_argv(std::vector<std::string> argv)
 
             if (NEXT_EXISTS())
             {
-                try {
+                try
+                {
                     line = std::stoi(*++it);
                 }
-                catch(std::invalid_argument &e) {
-                    eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Incorrect line number: "+*it).log();
+                catch (std::invalid_argument &e)
+                {
+                    eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Incorrect line number: " + *it).log();
                 }
             }
 
@@ -762,6 +764,14 @@ int handle_argv(std::vector<std::string> argv)
 
             _PRINTCOLORED(("\nProcess finished with exit code: " + std::to_string(WEXITSTATUS(errcode)) + "\n").c_str(), (
                                                                                                                              WEXITSTATUS(errcode) != 0 ? _RED : _GREEN));
+
+            if (WEXITSTATUS(errcode) == 160)
+            {
+                _PRINTCOLORED("[!] Looks like the program panicked!\n    Try to fix the code in the indicated file.\n    If it does not help, consider finding some help online!\n\n", _YELLOW);
+            }
+            else if (WEXITSTATUS(errcode) == 139) {
+                _PRINTCOLORED("[!] A segmentation fault occured!\n    A SIGSEGV (a.k.a Segmentation fault) is a system error that occur\n    when trying to access an invalid block of memory.\n    Try to see where that happened. It often happens when dereferencing invalid pointers.\n\n", _YELLOW);
+            }
         }
     }
 
@@ -770,57 +780,68 @@ int handle_argv(std::vector<std::string> argv)
 
 std::chrono::time_point<std::chrono::system_clock> chstart = std::chrono::system_clock::now();
 
-int _cli_debug_mode() {
+int _cli_debug_mode()
+{
     std::cout << "Enter package dir: ";
-        std::string dir;
-        std::getline(std::cin, dir);
 
-        eliz::Package *pk = eliz::Package::open(dir);
-        if (!pk) {
-            std::cout << "Error when opening the Package\n";
-            return 1;
-        }
-        std::cout
+    std::string dir;
+    std::getline(std::cin, dir);
+
+    eliz::Package *pk = eliz::Package::open(dir);
+    if (!pk)
+    {
+        std::cout << "Error when opening the Package\n";
+        return 1;
+    }
+    std::cout
         << "Name: " << pk->getName() << "\n"
         << "Version: " << pk->getVersion() << "\n"
         << "Build mode: " << pk->getBuildMode() << "\n"
         << "Output file: " << pk->getOutputFile() << "\n";
 
-        dir.clear();
-        do {
-            std::cout << "$>  ";
+    dir.clear();
+    do
+    {
+        std::cout << "$>  ";
+        std::getline(std::cin, dir);
+
+        if (dir == "modcr")
+        {
+            std::cout << "Create a module in `" << pk->getName() << "`: ";
+            std::getline(std::cin, dir);
+            pk->createModule(dir);
+            continue;
+        }
+        else if (dir == "modls")
+        {
+            std::cout << "List of modules in `" << pk->getName() << "`:\n";
+            if (pk->getModulesList().empty())
+            {
+                std::cout << "-- <empty> --\n";
+            }
+
+            for (auto m : pk->getModulesList())
+            {
+                std::cout << "* " << m.second->getName() << " (" << m.second->getPath() << ")\n";
+            }
+            continue;
+        }
+        else if (dir == "moddel")
+        {
+            std::cout << "Delete a module in `" << pk->getName() << "`: ";
             std::getline(std::cin, dir);
 
-            if (dir == "modcr") {
-                std::cout << "Create a module in `" << pk->getName() << "`: ";
-                std::getline(std::cin, dir);
-                pk->createModule(dir);
-                continue;
-            } else if (dir == "modls") {
-                std::cout << "List of modules in `" << pk->getName() << "`:\n";
-                if (pk->getModulesList().empty()) {
-                    std::cout << "-- <empty> --\n";
-                } 
-
-                for (auto m: pk->getModulesList()) {
-                    std::cout << "* " << m.second->getName() << " (" << m.second->getPath() << ")\n";
-                }
-                continue;
-            }
-            else if (dir == "moddel") {
-                std::cout << "Delete a module in `" << pk->getName() << "`: ";
-                std::getline(std::cin, dir);
-
-                pk->deleteModule(dir);
-            }
-            else if (dir.empty()) break;
-            else {
-                std::cout << "Unknown debug command: `" << dir << "`\n";
-                continue;
-            }
+            pk->deleteModule(dir);
         }
-        while (true);
-        return 0;
+        else if (dir.empty())
+            break;
+        else
+        {
+            std::cout << "Unknown debug command: `" << dir << "`\n";
+            continue;
+        }
+    } while (true);
+    return 0;
 }
 
 int main(int argc, char *argv[])
@@ -840,7 +861,8 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    if (strcmp(argv[1], "_enter_debug_mode") == 0) {
+    if (strcmp(argv[1], "_enter_debug_mode") == 0)
+    {
         return _cli_debug_mode();
     }
 
