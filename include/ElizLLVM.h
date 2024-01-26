@@ -673,6 +673,7 @@ namespace eliz
         Scope *mParent = nullptr;
         std::vector<Scope *> mChildren;
         std::map<std::string, Variable *> mVars;
+        std::vector<stmt*> mDefers;
 
     public:
         Scope(Scope *ParentScope = nullptr) : mParent(ParentScope) {}
@@ -691,6 +692,13 @@ namespace eliz
 
         void freeVars()
         {
+            // Defer statements
+            for (auto s: mDefers) {
+                if (s == nullptr) continue;
+
+                s->codegen(CodegenConfig());
+            }
+
             for (auto it = this->mVars.begin(); it != this->mVars.end(); it++)
             {
                 if (it->second->getType()->isStructTy() && (structsMethods.find(it->second->getType()) != structsMethods.end()))
@@ -764,6 +772,10 @@ namespace eliz
         Scope *getLastChildScope()
         {
             return this->mChildren.back();
+        }
+
+        void addDefer(stmt *s) {
+            mDefers.push_back(s);
         }
     };
 

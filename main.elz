@@ -1,9 +1,36 @@
-module Main;
+module main;
 import "ESL/IO";
-// import "ESL/Math";
+import "ESL/Memory";
+// import "ESL/String";
 
-global var @double MY_FP = 45.212;
+
+struct Window {
+    title @*i8
+}
+
+funct @*Window Window::create(title @*i8) {
+    var  @*Window ptr = malloc(sizeof @Window);
+    (*ptr).title = title;
+    Println("[debug] Window '{s}' created!", title);
+    
+    return ptr;
+}
+
+funct Window::destroy(w @*Window) {
+    var t = (*w).title;
+    Println("[debug] Window '{s}' destroyed.", t);
+    free(w);
+}
 
 funct @i32 main() {
-    // Println("{f}", MY_FP);
+    var win = Window::create("My window");
+    defer {
+        Window::destroy(win);
+        defer {
+            Println("Blabla...");
+        }
+        Println("Bloblo...");
+    }
+
+    Println("Doing things...");
 }

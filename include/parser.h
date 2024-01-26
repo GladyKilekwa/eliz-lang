@@ -179,6 +179,9 @@ namespace eliz
             else if (curtok.name == "MODULE")
                 res = parse_module_decl();
 
+            else if (curtok.name == "DEFER")
+                res = parse_defer_stmt();
+
             else if (curtok.value == "{")
                 res = parse_block_stmt();
 
@@ -191,7 +194,9 @@ namespace eliz
                 stmt::BLOCK_STMT,
                 stmt::NAMESPACE_DECL,
                 stmt::WHILE_STMT,
-                stmt::STRUCT_DECL_STMT};
+                stmt::STRUCT_DECL_STMT,
+                stmt::DEFER_STMT
+            };
 
             if (std::find(doesNotExpectSemi.begin(), doesNotExpectSemi.end(), res->tag) == doesNotExpectSemi.end())
             {
@@ -209,6 +214,13 @@ namespace eliz
             res->attr = attr;
             clear_flags();
             return res;
+        }
+
+        stmt *parse_defer_stmt() {
+            node_pos pos = eat(KEYWORD).pos;
+            stmt* body = parse_stmt();
+            pos.end = body->position.end;
+            return new defer_stmt(body, pos);
         }
 
         stmt *parse_module_decl();

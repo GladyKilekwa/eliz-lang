@@ -53,3 +53,4 @@ namespace eliz
 #include "codegen/unary_expr_codegen.h"
 #include "codegen/var_decl_codegen.h"
 #include "codegen/while_stmt_codegen.h"
+#include "codegen/defer_stmt_codegen.h"

@@ -287,7 +287,8 @@ namespace eliz
             CONTINUE_STMT,
             BREAK_STMT,
             NAMESPACE_DECL,
-            MODULE_DECL
+            MODULE_DECL,
+            DEFER_STMT
         } node_kind;
         node_kind tag;
         node_pos position;
@@ -1008,19 +1009,43 @@ namespace eliz
         llvm::Value *codegen(CodegenConfig);
     };
 
-    class module_decl: public stmt {
+    class module_decl : public stmt
+    {
     public:
         identifier_expr *module_name;
 
         module_decl(identifier_expr *ModuleName = nullptr, node_pos pos = node_pos())
-        : module_name(ModuleName) {
+            : module_name(ModuleName)
+        {
             tag = MODULE_DECL;
             position = pos;
         }
 
-        llvm::Value *codegen(CodegenConfig) {
+        llvm::Value *codegen(CodegenConfig)
+        {
             return nullptr;
         }
+    };
+
+    class defer_stmt : public stmt
+    {
+    public:
+        stmt *body;
+
+        defer_stmt(stmt *Body, node_pos pos = node_pos())
+            : body(Body)
+        {
+            tag = DEFER_STMT;
+            position = pos;
+        }
+
+        defer_stmt(node_pos pos = node_pos())
+        {
+            tag = DEFER_STMT;
+            position = pos;
+        }
+
+        llvm::Value *codegen(CodegenConfig);
     };
 
     std::string typeToStr(EType *ty)
@@ -1069,7 +1094,7 @@ namespace eliz
         }
 
         case stmt::STRING_LITERAL_EXPR:
-            return "\""+ bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value +"\"";
+            return "\"" + bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value + "\"";
 
         case stmt::NUMERIC_LITERAL_EXPR:
             return bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->is_fp ? std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value) : std::to_string((uint64_t)std::round(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value));
@@ -1084,11 +1109,10 @@ namespace eliz
             return "'" + std::string(1, bsc::getDerivedFromBase<stmt, char_expr>(s)->value) + "'";
 
         case stmt::CALL_EXPR:
-            return stmtToStr(bsc::getDerivedFromBase<stmt, call_expr>(s)->caller) + (
-                !bsc::getDerivedFromBase<stmt, call_expr>(s)->generic_params.empty()
-                ? "!<" + bsc::join<std::string>(bsc::transformTo<EType*, std::string>(bsc::getDerivedFromBase<stmt, call_expr>(s)->generic_params, typeToStr), ", ") + ">"
-                : ""
-            ) + "(" + bsc::join<std::string>(bsc::transformTo<expr*, std::string>(bsc::getDerivedFromBase<stmt, call_expr>(s)->args, stmtToStr), ", ") + ")";
+            return stmtToStr(bsc::getDerivedFromBase<stmt, call_expr>(s)->caller) + (!bsc::getDerivedFromBase<stmt, call_expr>(s)->generic_params.empty() ? "!<" + bsc::join<std::string>(bsc::transformTo<EType *, std::string>(bsc::getDerivedFromBase<stmt, call_expr>(s)->generic_params, typeToStr), ", ") + ">" : "") + "(" + bsc::join<std::string>(bsc::transformTo<expr *, std::string>(bsc::getDerivedFromBase<stmt, call_expr>(s)->args, stmtToStr), ", ") + ")";
+
+        case stmt::UNARY_EXPR:
+            return bsc::getDerivedFromBase<stmt, unary_expr>(s)->op.value + stmtToStr(bsc::getDerivedFromBase<stmt, unary_expr>(s)->rhs);
 
         default:
             return "<tag-" + std::to_string((int)s->tag) + ">";

@@ -1,6 +1,0 @@
-// bufferdraw
-module bufferdraw;
-
-funct<T> @T add(a @T, b @T) {
-    return a + b;
-}

@@ -25,7 +25,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-#define DEBUG_MODE //! DISABLE OR ENABLE LOGS
+// #define DEBUG_MODE //! DISABLE OR ENABLE LOGS
 #define STR (std::string)
 
 std::stringstream __canceled_output;
@@ -332,7 +332,7 @@ namespace eliz
         }
         auto content = f.value();
         content = format_code(content);
-        std::ofstream(path) << content;
+        std::ofstream(path.string()) << content;
     }
 
     void dump_ast(program *tree = ast, std::string output = "")

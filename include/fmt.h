@@ -121,9 +121,9 @@ namespace eliz
             "alias", "struct", "null",
             "self", "true", "false", "module", "global"};
 
-        std::array<std::string, 6> KEYWORDS_2 = {
+        std::array<std::string, 7> KEYWORDS_2 = {
             "if", "else", "return", "while",
-            "continue", "break"};
+            "continue", "break", "defer"};
 
         std::map<std::string, THLTokenType> KEYWORDS_MAP = {
             {"funct", THLTokenType::THL_KEYWORD_1},
@@ -146,7 +146,8 @@ namespace eliz
             {"else", THLTokenType::THL_KEYWORD_2},
             {"while", THLTokenType::THL_KEYWORD_2},
             {"continue", THLTokenType::THL_KEYWORD_2},
-            {"break", THLTokenType::THL_KEYWORD_2}};
+            {"break", THLTokenType::THL_KEYWORD_2},
+            {"defer", THLTokenType::THL_KEYWORD_2}};
 
         THLLexer() {}
 

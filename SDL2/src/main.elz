@@ -1,6 +1,0 @@
-// main
-module main;
-
-funct<T> @T add(a @T, b @T) {
-    return a + b;
-}
