@@ -1,4 +1,5 @@
 #pragma once
+
 namespace eliz
 {
     program *ast = new program;
@@ -12,7 +13,7 @@ namespace eliz
             : tok_list(TokenList), file(Filename)
         {
             curtok_ptr = tok_list.begin();
-            curtok = *curtok_ptr;
+            curtok = tok_list.front();
         }
 
         eliz::token advance()
@@ -49,7 +50,7 @@ namespace eliz
             return prog;
         }
 
-        void clear_flags()
+        void reset_flags()
         {
             GlobalFlag = false;
             VariadicFnFlag = false;
@@ -167,8 +168,8 @@ namespace eliz
             else if (curtok.name == "IMPORT")
                 res = parse_import_stmt();
 
-            else if (curtok.name == "NAMESPACE")
-                res = parse_namespace();
+            // else if (curtok.name == "NAMESPACE")
+            //     res = parse_namespace();
 
             else if (curtok.name == "CONTINUE")
                 res = parse_continue_stmt();
@@ -182,7 +183,7 @@ namespace eliz
             else if (curtok.name == "DEFER")
                 res = parse_defer_stmt();
 
-            else if (curtok.value == "{")
+            else if (curtok.name == "L_CBRA")
                 res = parse_block_stmt();
 
             else
@@ -192,7 +193,6 @@ namespace eliz
                 stmt::FUNC_DEF_STMT,
                 stmt::IF_STMT,
                 stmt::BLOCK_STMT,
-                stmt::NAMESPACE_DECL,
                 stmt::WHILE_STMT,
                 stmt::STRUCT_DECL_STMT,
                 stmt::DEFER_STMT
@@ -203,16 +203,17 @@ namespace eliz
                 if (curtok.value == TOKENS[eliz::END_OF_EXPR].second /* The semi-colon (;) */ && curtok.type_ != EOFILE)
                     advance();
 
-                else
-                {
-                    Exception(SYNTAX_EXCEPTION, false, "Expected a ';' before '" + (curtok_ptr)->value + "', right after '" + previous().value + "'", previous().pos.file, previous().pos.line, previous().pos.end, previous().pos.end + 1, ";").log();
-                    exit(EXIT_FAILURE);
-                }
+                //! Now optional semi-colon
+                // else
+                // {
+                //     Exception(SYNTAX_EXCEPTION, false, "Expected a ';' before '" + curtok_ptr->value + "', right after '" + previous().value + "'", previous().pos.file, previous().pos.line, previous().pos.end, previous().pos.end + 1, ";").log();
+                //     exit(EXIT_FAILURE);
+                // }
             }
 
             debug("END OF parse_stmt()");
             res->attr = attr;
-            clear_flags();
+            reset_flags();
             return res;
         }
 
@@ -233,22 +234,6 @@ namespace eliz
         stmt *parse_continue_stmt()
         {
             return new continue_stmt(eat(KEYWORD).pos);
-        }
-
-        stmt *parse_namespace()
-        {
-            node_pos pos = eat(KEYWORD).pos;
-            token id = eat(IDENTIFIER);
-            identifier_expr *name = parse_identifier_expr();
-            name->position = id.pos;
-            pos.end = id.pos.end;
-
-            std::vector<stmt *> body = parse_block();
-
-            namespace_decl *res = new namespace_decl(name, body);
-            res->position = pos;
-
-            return res;
         }
 
         std::vector<stmt *> parse_block()
@@ -396,9 +381,9 @@ namespace eliz
             EType *ret_type = nullptr;
             std::vector<std::string> generic_params;
             bool variadic = VariadicFnFlag;
-            clear_flags();
+            reset_flags();
 
-            if (curtok.value == "<")
+            if (curtok.name == "LOW")
             {
                 eat(OPERATOR);
                 do
@@ -430,7 +415,7 @@ namespace eliz
                     do
                     {
                         bool is_ref = false;
-                        if (curtok.value == "&")
+                        if (curtok.name == "BW_AND")
                         {
                             is_ref = true;
                             advance();
@@ -452,9 +437,7 @@ namespace eliz
             }
 
             if (curtok.value == "->")
-            {
-                throw_syntax_err("Functions return type are mentionned after the 'funct' keyword; e.g: \"funct@...\"");
-            }
+                throw_syntax_err("Functions return type are annotated after the `funct` keyword with the `@` symbol");
 
             DEBUG << "FUNC ARGS SIZE: " << args.size() << std::endl;
 
@@ -506,9 +489,7 @@ namespace eliz
                     new return_stmt(e, e->position));
 
                 if (curtok.name != END_OF_EXPR)
-                {
                     throw_syntax_err("Expected a ';' after the direct function", ";");
-                }
 
                 advance();
             }
@@ -517,6 +498,7 @@ namespace eliz
 
             func_def_stmt *fn = new func_def_stmt(proto, body);
             fn->position = proto->position;
+            fn->end_pos = previous().pos;
 
             return fn;
         }
@@ -528,7 +510,7 @@ namespace eliz
             EType *var_type = nullptr;
 
             if (GlobalFlag && curtok.name != "TYPE_SPEC") {
-                throw_syntax_err("A global variable need to be typed");
+                throw_syntax_err("Global variables need to be typed");
             }
 
             if (curtok.name == "TYPE_SPEC")
@@ -596,7 +578,7 @@ namespace eliz
         {
             expr *left = parse_equality_expr();
 
-            while (curtok.value == "&&")
+            while (curtok.name == "AND")
             {
                 token op = advance();
                 expr *right = parse_equality_expr();
@@ -611,7 +593,7 @@ namespace eliz
         {
             expr *left = parse_comparison_expr();
 
-            while (curtok.value == "==" || curtok.value == "!=")
+            while (curtok.name == "EQ_EQ" || curtok.name == "NOT_EQ")
             {
                 token op = advance();
                 expr *right = parse_comparison_expr();

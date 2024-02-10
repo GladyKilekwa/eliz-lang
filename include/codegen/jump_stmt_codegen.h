@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *continue_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *continue_stmt::codegen(CodegenContext cfg)
     {
         if (!cfg.continueBB)
         {
@@ -13,7 +13,7 @@ namespace eliz
         return nullptr;
     }
 
-    llvm::Value *break_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *break_stmt::codegen(CodegenContext cfg)
     {
         if (!cfg.endBB)
         {

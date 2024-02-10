@@ -2,13 +2,13 @@
 
 namespace eliz
 {
-    llvm::Value *while_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *while_stmt::codegen(CodegenContext cfg)
     {
         debug("The while statement debuug");
         llvm::BasicBlock *CondBB = ELLVM->createBB("while.cond", ELLVM->currFn);
         ELLVM->builder->CreateBr(CondBB);
         ELLVM->builder->SetInsertPoint(CondBB);
-        llvm::Value *CondV = condition->codegen(CodegenConfig());
+        llvm::Value *CondV = condition->codegen(CodegenContext());
         if (!CondV)
             return nullptr;
         CondV = castTo(CondV, ELLVM->builder->getInt1Ty(), condition->position);
@@ -20,7 +20,7 @@ namespace eliz
         ELLVM->builder->CreateCondBr(CondV, LoopBB, EndBB);
         ELLVM->builder->SetInsertPoint(LoopBB);
 
-        body->codegen(CodegenConfig().setContinueBB(LoopBB).setEndBB(EndBB));
+        body->codegen(CodegenContext().setContinueBB(LoopBB).setEndBB(EndBB));
 
         ELLVM->builder->CreateBr(CondBB);
         ELLVM->builder->SetInsertPoint(EndBB);

@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *identifier_expr::codegen(CodegenConfig cfg)
+    llvm::Value *identifier_expr::codegen(CodegenContext cfg)
     {
         eliz::Variable *var = nullptr;
         if (ELLVM->currScope != nullptr)

@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *import_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *import_stmt::codegen(CodegenContext cfg)
     {
         if (FS::path(path).extension().empty())
             path += ".elz";

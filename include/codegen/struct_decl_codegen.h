@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *struct_decl_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *struct_decl_stmt::codegen(CodegenContext cfg)
     {
         if (!this->generic_params.empty() && !cfg.isGeneratingGen())
         {

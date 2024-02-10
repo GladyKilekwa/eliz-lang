@@ -2,15 +2,15 @@
 
 namespace eliz
 {
-    llvm::Value *unary_expr::codegen(CodegenConfig cfg)
+    llvm::Value *unary_expr::codegen(CodegenContext cfg)
     {
         if (op.name == "BW_AND")
         {
-            return rhs->codegen(CodegenConfig(false));
+            return rhs->codegen(CodegenContext(false));
         }
         else if (op.name == "MUL")
         {
-            llvm::Value *v = rhs->codegen(CodegenConfig());
+            llvm::Value *v = rhs->codegen(CodegenContext());
             DEBUG << "[debug] " << tyToStr(v->getType()) << "\n";
 
             if (!v->getType()->isPointerTy())
@@ -29,7 +29,7 @@ namespace eliz
         }
         else if (op.name == "BANG")
         {
-            llvm::Value *v = rhs->codegen(CodegenConfig());
+            llvm::Value *v = rhs->codegen(CodegenContext());
             v = castTo(v, ELLVM->builder->getInt1Ty(), rhs->position);
             v = ELLVM->builder->CreateICmpEQ(
                 v, ELLVM->builder->getInt1(0), "logical.not");
@@ -38,7 +38,7 @@ namespace eliz
         }
         else if (op.name == "MINUS")
         {
-            llvm::Value *v = rhs->codegen(CodegenConfig());
+            llvm::Value *v = rhs->codegen(CodegenContext());
             llvm::Value *zero = nullptr;
             if (v->getType()->isFloatingPointTy())
             {
@@ -56,7 +56,7 @@ namespace eliz
         else
         {
             ELLVM->errLog("Unsupported unary operator", op.pos);
-            return rhs->codegen(CodegenConfig());
+            return rhs->codegen(CodegenContext());
         }
     }
 } // namespace eliz

@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *numeric_literal_expr::codegen(CodegenConfig cfg)
+    llvm::Value *numeric_literal_expr::codegen(CodegenContext cfg)
     {
         logInexistingMemoryAddress(cfg, this);
 

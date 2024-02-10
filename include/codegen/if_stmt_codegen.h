@@ -2,9 +2,9 @@
 
 namespace eliz
 {
-    llvm::Value *if_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *if_stmt::codegen(CodegenContext cfg)
     {
-        llvm::Value *CondV = condition->codegen(CodegenConfig());
+        llvm::Value *CondV = condition->codegen(CodegenContext());
         if (!CondV)
             return nullptr;
 
@@ -26,13 +26,13 @@ namespace eliz
             (ElseBB != nullptr ? ElseBB : MergeBB));
 
         ELLVM->builder->SetInsertPoint(ThenBB);
-        body->codegen(CodegenConfig().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
+        body->codegen(CodegenContext().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
         ELLVM->builder->CreateBr(MergeBB);
 
         if (ElseBB != nullptr)
         {
             ELLVM->builder->SetInsertPoint(ElseBB);
-            elseBody->codegen(CodegenConfig().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
+            elseBody->codegen(CodegenContext().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
             ELLVM->builder->CreateBr(MergeBB);
         }
 

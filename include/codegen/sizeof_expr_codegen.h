@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *sizeof_expr::codegen(CodegenConfig cfg)
+    llvm::Value *sizeof_expr::codegen(CodegenContext cfg)
     {
         if (!is_expr)
         {
@@ -15,6 +15,6 @@ namespace eliz
         // Get the size of the type of the expression
         return ELLVM->builder->getInt64(
             getTySizeInBytes(
-                (std::get<expr *>(this->value))->codegen(CodegenConfig())->getType()));
+                (std::get<expr *>(this->value))->codegen(CodegenContext())->getType()));
     }
 } // namespace eliz

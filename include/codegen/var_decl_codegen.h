@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *var_decl_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *var_decl_stmt::codegen(CodegenContext cfg)
     {
         debug("[START] var_decl_stmt::codegen()");
         if (!ELLVM->currFn && !this->is_global)
@@ -30,7 +30,7 @@ namespace eliz
         if (value != nullptr && !this->is_global)
         {
             debug("[SECTION 0x0004] var_decl_stmt::codegen()");
-            v = value->codegen(CodegenConfig());
+            v = value->codegen(CodegenContext());
         }
 
         debug("[SECTION 0x0005] var_decl_stmt::codegen()");
@@ -108,7 +108,7 @@ namespace eliz
                         llvm::ConstantInt::get(*ELLVM->ctx, llvm::APInt(32, idx, true))};
 
                     llvm::Value *memberPtr = ELLVM->builder->CreateGEP(varTy, alloca, indices, "initlist.member.ptr");
-                    llvm::Value *member = e->codegen(CodegenConfig());
+                    llvm::Value *member = e->codegen(CodegenContext());
 
                     if (member->getType() != memberPtr->getType()->getNonOpaquePointerElementType())
                     {

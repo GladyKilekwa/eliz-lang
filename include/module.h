@@ -3,10 +3,23 @@
 #include <string>
 #include <vector>
 #include <stdint.h>
-#include "ast.h"
+#include "AST.h"
 
 namespace eliz
 {
+    enum class ProjectType
+    {
+        MODULE_PROJ,
+        PKG_PROJ
+    };
+
+    std::string projTypeToStr(ProjectType t)
+    {
+        return (
+            t == ProjectType::MODULE_PROJ ? "module"
+                                          : "package");
+    }
+
     class Module
     {
     private:
@@ -47,7 +60,7 @@ namespace eliz
 
         int compile()
         {
-            eliz::debug("------- COMPILE METHOD -------- File: " + mPath.string());
+            DEBUG << "------- COMPILE METHOD -------- File: " << mPath.string();
             std::string code;
             std::string file = mPath.string();
 
@@ -101,6 +114,23 @@ namespace eliz
 
             return EXIT_SUCCESS;
         }
+
+        static Module *create(std::string ModName, FS::path ModPath = FS::path())
+        {
+            if (ModPath.empty())
+                ModPath = ModName + ".elz";
+
+            std::ofstream(ModPath)
+                << "// " << ModName << "\n"
+                << "module " << ModName << ";\n"
+                << "import \"ESL/IO\";\n\n"
+                << "funct @i32 main(argc @i32, argv @**i8) {\n"
+                << "    Println(\"Hello, world!\");\n"
+                << "    return;\n"
+                << "}\n";
+
+            return new Module(ModName, ModPath);
+        }
     };
 
     typedef enum PackageType
@@ -131,14 +161,10 @@ namespace eliz
             : mName(Name), mModules(Modules), mType(Type), mVersion(Version), mPath(Path), mOutputFile(OutputFile)
         {
             if (mPath.empty())
-            {
                 mPath = mName;
-            }
 
             if (mOutputFile.empty())
-            {
                 mOutputFile = mName;
-            }
         }
 
         Package &addModule(Module *M)
@@ -265,12 +291,12 @@ namespace eliz
                 if (_Verbose)
                     std::clog << "  Created: " << PackageName << "/build/release\n";
 
-                std::ofstream(PackageName + "/eliz.json")
+                std::ofstream(PackageName + "/eliz_pkg.json")
                     << "{\n"
-                    << "\t\"name\": \"" << PackageName << "\",\n"
-                    << "\t\"type\": \"bin\",\n"
-                    << "\t\"version\": \"1.0.0\",\n"
-                    << "\t\"buildMode\": \"debug\",\n"
+                    << "\t\"name\"      : \"" << PackageName << "\",\n"
+                    << "\t\"type\"      : \"bin\",\n"
+                    << "\t\"version\"   : \"1.0.0\",\n"
+                    << "\t\"buildMode\" : \"debug\",\n"
                     << "\t\"outputFile\": \"" << PackageName << "\"\n"
                     << "}\n";
 
@@ -356,11 +382,11 @@ namespace eliz
             DEBUG << "Modules in " << pkg->getPath() << ":\n";
             for (const auto &subf : FS::recursive_directory_iterator(pkg->getPath().string() + "/src"))
             {
-                if (FS::is_regular_file(subf)) {
-                    DEBUG << "* " << subf << "\n";   
+                if (FS::is_regular_file(subf))
+                {
+                    DEBUG << "* " << subf << "\n";
                     pkg->addModule(
-                        new Module(subf.path().stem().string(), subf.path())
-                    );
+                        new Module(subf.path().stem().string(), subf.path()));
                 }
             }
 
@@ -379,6 +405,8 @@ namespace eliz
         auto module_name = parse_identifier_expr();
 
         this->parent_module->setName(module_name->symbol);
-        return new module_decl(module_name, node_pos(kw.pos.line, kw.pos.start, module_name->position.end, kw.pos.file));
+        auto pos = node_pos(kw.pos.line, kw.pos.start, module_name->position.end, kw.pos.file);
+
+        return new module_decl(module_name, pos);
     }
 } // namespace eliz

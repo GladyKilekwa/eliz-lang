@@ -2,10 +2,10 @@
 
 namespace eliz
 {
-    llvm::Value *member_expr::codegen(CodegenConfig cfg)
+    llvm::Value *member_expr::codegen(CodegenContext cfg)
     {
         llvm::Value *obj = nullptr;
-        obj = object->codegen(CodegenConfig(false));
+        obj = object->codegen(CodegenContext(false));
 
         if (!obj)
         {

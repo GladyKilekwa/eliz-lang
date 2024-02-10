@@ -2,11 +2,11 @@
 
 namespace eliz
 {
-    llvm::Value *subscript_expr::codegen(CodegenConfig cfg)
+    llvm::Value *subscript_expr::codegen(CodegenContext cfg)
     {
         debug("--------- SUBSCRIPT --------");
-        llvm::Value *obj = object->codegen(CodegenConfig(false));
-        llvm::Value *indice = index->codegen(CodegenConfig());
+        llvm::Value *obj = object->codegen(CodegenContext(false));
+        llvm::Value *indice = index->codegen(CodegenContext());
         llvm::Value *memberPtr = nullptr;
 
         if (!indice)

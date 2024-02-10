@@ -61,7 +61,7 @@ std::map<FS::path, std::string> OPENED_FILES;
 
 #include "../include/basic.hpp" // By HYCO-CORP
 
-#include "../include/eliz.h"
+// #include "../include/Eliz.h"
 
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
@@ -91,14 +91,19 @@ std::map<FS::path, std::string> OPENED_FILES;
 /* The different files depends of
     the one above them
 */
-#include "../include/fmt.h"
-#include "../include/exception.h"
-#include "../include/lexer.h"
-#include "../include/ast.h"
-#include "../include/parser.h"
-#include "../include/module.h"
+#include "../include/Fmt.h"
+#include "../include/Exception.h"
+#include "../include/Lexer.h"
+#include "../include/AST.h"
+#include "../include/Parser.h"
+#include "../include/Module.h"
 #include "../include/ElizLLVM.h"
-#include "../include/codegen.h"
+#include "../include/Codegen.h"
+
+#include "../include/transpilers/transpiler.h"
+#include "../include/transpilers/cc.h"
+#include "../include/transpilers/cpp.h"
+#include "../include/transpilers/js.h"
 
 #endif // __INCLUDES_FILES__
 
@@ -121,6 +126,7 @@ namespace eliz
     std::string repr_args(std::vector<expr *> args);
     std::string repr_cmpd(std::vector<stmt *> args);
     std::string repr_args(std::vector<std::string> args);
+
     std::string repr_(stmt *s)
     {
 #define GETW std::setw(repr_width * 3) << ""
@@ -254,7 +260,7 @@ namespace eliz
     // and standard C++
     int cpRun(){
 #ifdef __ELIZ_WINDOWS__
-    // ...
+    // TODO
 #endif
     }
 
@@ -348,6 +354,16 @@ namespace eliz
             bsc::writeF(path, repr_(s) + "\n\n", bsc::APPEND);
         }
     }
+
+    std::string trans_to(FS::path file, transpilers::TranspType lang = transpilers::TranspType::CC_TRANSP) {
+        Module mod (file.string(), file);
+        mod.compile();
+
+        transpilers::CCBuilder cb;
+        cb.build(mod.getAST());
+
+        return cb.getStr();
+    }
 }
 
 std::string wstr_to_str(std::basic_string<wchar_t> ws)
@@ -406,8 +422,7 @@ std::string get_usage()
 std::vector<std::string> argv_to_vec(int argc, char *argv[])
 {
     std::vector<std::string> res;
-    for (int i = 1; i < argc; i++)
-    {
+    for (int i = 1; i < argc; i++) {
         res.push_back(std::string(argv[i]));
     }
 
@@ -496,21 +511,79 @@ int handle_argv(std::vector<std::string> argv)
             logBuild("Building", input_file);
             continue;
         }
+        else if (arg == "transpile") {
+            // $ eliz transpile main.elz
+            if (!NEXT_EXISTS())
+            {
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Expected a file to transpile").log();
+                return EXIT_FAILURE;
+            }
+
+            input_file = *++it;
+            logBuild("Transpiling", input_file);
+
+            auto tcode = eliz::trans_to(input_file);
+            DEBUG << "-- TRANSPILED C CODE --\n" << tcode << "\n-------------------------------\n";
+            std::ofstream(FS::path(input_file).replace_extension("c").string()) << tcode << "\n";
+            continue;
+        }
         else if (arg == "new")
         {
             std::string project_name;
+            eliz::ProjectType project_type;
+
             if (it + 1 == argv.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Package name not specified").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Project type not specified").log();
+                return 1;
+            }
+            else
+            {
+                auto s = *++it;
+                if (s == "mod")
+                    project_type = eliz::ProjectType::MODULE_PROJ;
+                else if (s == "pkg")
+                    project_type = eliz::ProjectType::PKG_PROJ;
+                else if (s == "lib")
+                    project_type = eliz::ProjectType::LIB_PROJ;
+                else
+                {
+                    eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Unknown project type: '" + s + "' (only `mod`, `pkg` and `lib` are valid)").log();
+                    return 1;
+                }
+            }
+
+            if (it + 1 == argv.end())
+            {
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, eliz::projTypeToStr(project_type) + " name not specified").log();
                 return 1;
             }
             project_name = *++it;
-            if (FS::is_directory(project_name))
+            if (FS::is_directory(project_name) && project_type != eliz::ProjectType::MODULE_PROJ)
             {
                 char user_ans;
                 do
                 {
-                    std::cout << "The directory '" << project_name << "' already exists.\nDo you want to create the package anyway? [y/n]: ";
+                    std::cout << "The directory '" << project_name << "' already exists.\nDo you want to create the " + eliz::projTypeToStr(project_type) + " anyway? [y/n]: ";
+                    std::cin >> user_ans;
+
+                    if (tolower(user_ans) == 'n')
+                    {
+                        std::cout << "Operation canceled." << std::endl;
+                        return (EXIT_SUCCESS);
+                    }
+
+                    std::cout << std::endl;
+                    std::cin.clear();
+                } while (!std::cin.fail() && tolower(user_ans) != 'y' && tolower(user_ans) != 'n');
+            }
+            else if (FS::exists(project_name + ".elz") && project_type == eliz::ProjectType::MODULE_PROJ)
+            {
+
+                char user_ans;
+                do
+                {
+                    std::cout << "The file '" << project_name << "' already exists.\nDo you want to create the module anyway? [y/n]: ";
                     std::cin >> user_ans;
 
                     if (tolower(user_ans) == 'n')
@@ -527,18 +600,28 @@ int handle_argv(std::vector<std::string> argv)
             if (std::find_if(project_name.begin(), project_name.end(), [](auto c)
                              { return !std::isalnum(c); }) != project_name.end())
             {
-                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Invalid project name: '" + project_name + "' (only letters and numbers are allowed)").log();
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Invalid " + eliz::projTypeToStr(project_type) + " name: '" + project_name + "' (only letters and numbers are allowed)").log();
                 return EXIT_FAILURE;
             }
 
             auto cstart = std::chrono::system_clock::now();
-            std::cout << "Creating the package '" << project_name << "'...\n\n";
 
-            eliz::Package *pkg = eliz::Package::create(project_name, true);
+            std::cout << "Creating the " << eliz::projTypeToStr(project_type) << " '" << project_name << "'...\n\n";
+
+            switch (project_type)
+            {
+            case eliz::ProjectType::MODULE_PROJ:
+                eliz::Module::create(project_name);
+                break;
+
+            case eliz::ProjectType::PKG_PROJ:
+                eliz::Package::create(project_name, true);
+                break;
+            }
 
             auto cend = std::chrono::system_clock::now();
 
-            std::cout << "\nThe package '" << pkg->getName() << "' has been created successfully! ";
+            std::cout << "\nThe " << eliz::projTypeToStr(project_type) << " '" << project_name << "' has been created successfully! ";
             _PRINTCOLORED(("(" + std::to_string(std::chrono::duration<double>(cend - cstart).count()) + "s)").c_str(), _GRAY);
             std::cout << std::endl;
 
@@ -769,8 +852,9 @@ int handle_argv(std::vector<std::string> argv)
             {
                 _PRINTCOLORED("[!] Looks like the program panicked!\n    Try to fix the code in the indicated file.\n    If it does not help, consider finding some help online!\n\n", _YELLOW);
             }
-            else if (WEXITSTATUS(errcode) == 139) {
-                _PRINTCOLORED("[!] A segmentation fault occured!\n    A SIGSEGV (a.k.a Segmentation fault) is a system error that occur\n    when trying to access an invalid block of memory.\n    Try to see where that happened. It often happens when dereferencing invalid pointers.\n\n", _YELLOW);
+            else if (WEXITSTATUS(errcode) == 139)
+            {
+                _PRINTCOLORED("[!] A segmentation fault occured!\n    A SIGSEGV (a.k.a Segmentation fault) is a system error that occur\n    when trying to access an invalid block of memory.\n    This error usually happens when dereferencing invalid pointers.\n\n", _YELLOW);
             }
         }
     }
@@ -855,6 +939,7 @@ int main(int argc, char *argv[])
     SetConsoleCP(CP_UTF8);
 #endif
     /* ---------------------------- */
+
     if (argc <= 1)
     {
         std::cout << get_usage();

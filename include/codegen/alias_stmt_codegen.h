@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *alias_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *alias_stmt::codegen(CodegenContext cfg)
     {
         llvm::Type *ty = getTyFromEType(type);
         typeMap[identifier] = ty;

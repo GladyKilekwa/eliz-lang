@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *func_proto_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *func_proto_stmt::codegen(CodegenContext cfg)
     {
         if (!this->generic_params.empty() && !cfg.isGeneratingGen())
         {
@@ -92,7 +92,7 @@ namespace eliz
         return nullptr;
     }
 
-    llvm::Value *func_def_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *func_def_stmt::codegen(CodegenContext cfg)
     {
         if (!this->proto->generic_params.empty() && !cfg.isGeneratingGen())
         {
@@ -236,11 +236,11 @@ namespace eliz
 
             if (s->tag == stmt::FUNC_DEF_STMT)
             {
-                ELLVM->errLog("Nested functions are not a feature in Eliz", s->position);
+                ELLVM->errLog("Nested functions are not permitted in Eliz", s->position);
                 exit(EXIT_FAILURE);
             }
 
-            s->codegen(CodegenConfig());
+            s->codegen(CodegenContext());
         }
 
         ELLVM->currScope->freeVars();
@@ -262,7 +262,14 @@ namespace eliz
 
             debug("[SECTION 6.5] func_def_stmt::codegen()");
 
-            ELLVM->warnLog("Expected at least one return statement for a non-void function", this->proto->position);
+            ELLVM->warnLog("Expected at least one return statement for a non-void function",
+            (
+                this->end_pos
+            ),
+            (
+                "return ...;"
+            )
+            );
             ELLVM->builder->CreateRet(llvm::Constant::getNullValue(func->getReturnType()));
         }
 
@@ -297,7 +304,7 @@ namespace eliz
         llvm::Value *memberObj = nullptr;
         if (caller->tag == stmt::MEMBER_EXPR)
         {
-            memberObj = bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(CodegenConfig());
+            memberObj = bsc::getDerivedFromBase<expr, member_expr>(caller)->object->codegen(CodegenContext());
             DEBUG << "[$] " << typeToStr(getETypeFromTy(memberObj->getType())) << " (" << (int)getETypeFromTy(memberObj->getType())->tag << ")\n";
             DEBUG << "[$] " << tyToStr(memberObj->getType()) << " (" << (int)getETypeFromTy(memberObj->getType())->tag << ")\n";
         }
@@ -321,7 +328,7 @@ namespace eliz
             {                                                                                                                                                                                                                                                           \
                 ELLVM->warnLog("Expected " + std::to_string(fn->second.getGenericArgs().size()) + " type parameters for the generic function, but " + std::to_string(generics.size()) + " were given (ignoring the rest)", caller->position);                           \
             }                                                                                                                                                                                                                                                           \
-            fn->second.getGenericNode()->codegen(CodegenConfig().setGeneric(gtypes, true));                                                                                                                                                                             \
+            fn->second.getGenericNode()->codegen(CodegenContext().setGeneric(gtypes, true));                                                                                                                                                                             \
             ELLVM->currFn = old->getParent();                                                                                                                                                                                                                           \
             ELLVM->builder->SetInsertPoint(old);                                                                                                                                                                                                                        \
             ELLVM->currScope = oldS;                                                                                                                                                                                                                                    \
@@ -378,7 +385,7 @@ namespace eliz
             // _____
             ELLVM->errLog("Undefined function symbol: '" + sym + suffix + "'", caller->position, (includeFn.count(sym + suffix) > 0 ? std::optional<std::string>("Did you forget to import '" + includeFn.at(sym + suffix) + "' ?") : (closest.empty() ? std::nullopt : std::optional<std::string>("Did you mean: '" + closest + "' ?"))));
 
-            exit(1);
+            exit(EXIT_FAILURE);
         }
         return fn;
     }

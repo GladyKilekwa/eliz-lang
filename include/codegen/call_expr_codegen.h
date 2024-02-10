@@ -3,7 +3,7 @@
 namespace eliz
 {
     llvm::Function *getFn(expr*, std::vector<eliz::EType *>);
-    llvm::Value *call_expr::codegen(CodegenConfig cfg)
+    llvm::Value *call_expr::codegen(CodegenContext cfg)
     {
         llvm::Value *self_value = nullptr;
 
@@ -29,7 +29,7 @@ namespace eliz
                 exit(EXIT_FAILURE);
             }
             debug("[SECTION 4+1] call_expr::codegen()");
-            CodegenConfig call_cfg;
+            CodegenContext call_cfg;
 
             call_cfg.load = true;
             if (!func->isVarArg())
@@ -73,7 +73,7 @@ namespace eliz
         for (expr *arg : args)
         {
             debug("[SECTION 1] For-loop: call");
-            CodegenConfig call_cfg;
+            CodegenContext call_cfg;
             call_cfg.load = true;
             if (!func->isVarArg())
             {

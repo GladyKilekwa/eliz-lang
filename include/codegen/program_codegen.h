@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *program::codegen(CodegenConfig cfg)
+    llvm::Value *program::codegen(CodegenContext cfg)
     {
         std::vector<stmt::node_kind> UNSCOPED_NODES{
             stmt::FUNC_DEF_STMT,
@@ -12,8 +12,8 @@ namespace eliz
             stmt::VAR_DECL_STMT,
             stmt::STRUCT_DECL_STMT,
             stmt::PROGRAM,
-            stmt::NAMESPACE_DECL,
-            stmt::MODULE_DECL};
+            stmt::MODULE_DECL
+        };
 
         defaultReturnType =
             global_attr.hasTypeAttr("default_ret_type")
@@ -31,7 +31,7 @@ namespace eliz
                 exit(EXIT_FAILURE);
             }
 
-            s->codegen(CodegenConfig());
+            s->codegen(CodegenContext());
         }
         return nullptr;
     }

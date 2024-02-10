@@ -107,19 +107,14 @@ In this example, the function `f` is called with the argument `10`.
 Here are some examples of Eliz functions:
 ```c++
 funct@i32 factorial(n @i32) {
-  if (n == 0) {
-    return 1;
-  } else {
-    return n * factorial(n - 1);
+  return if (n == 0) 1
+         else n * factorial(n - 1);
   }
 }
 ```
 ```c++
 funct@i32 fibonacci(n @i32) {
-  if (n == 0 || n == 1) {
-    return n;
-  } else {
-    return fibonacci(n - 1) + fibonacci(n - 2);
-  }
+  return if (n == 0 || n == 1) n
+         else fibonacci(n - 1) + fibonacci(n - 2);
 }
 ```

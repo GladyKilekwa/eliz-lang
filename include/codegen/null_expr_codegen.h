@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *null_expr::codegen(CodegenConfig cfg)
+    llvm::Value *null_expr::codegen(CodegenContext cfg)
     {
         if (!cfg.ty)
         {

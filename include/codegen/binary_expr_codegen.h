@@ -68,11 +68,11 @@ namespace eliz
 
         return false;
     }
-    llvm::Value *binary_expr::codegen(CodegenConfig cfg)
+    llvm::Value *binary_expr::codegen(CodegenContext cfg)
     {
         logInexistingMemoryAddress(cfg, this);
-        llvm::Value *left = lhs->codegen(CodegenConfig());
-        llvm::Value *right = rhs->codegen(CodegenConfig());
+        llvm::Value *left = lhs->codegen(CodegenContext());
+        llvm::Value *right = rhs->codegen(CodegenContext());
 
         if (left->getType()->isStructTy())
         {
@@ -160,7 +160,7 @@ namespace eliz
                     right,
                     "cmp.ne");
         }
-        else if (op.name == "DOUBLE_EQ")
+        else if (op.name == "EQ_EQ")
         {
             if (left->getType()->isFloatingPointTy())
                 left = ELLVM->builder->CreateFCmpUNE(
@@ -233,7 +233,7 @@ namespace eliz
         else
         {
             ELLVM->errLog("Unsupported binary operator: '" + op.value + "'", position);
-            exit(1);
+            exit(EXIT_FAILURE);
         }
 
         return castTo(left, ELLVM->builder->getInt1Ty(), this->position);

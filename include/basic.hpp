@@ -1,3 +1,5 @@
+#pragma once
+
 #include <iostream>
 #include <string>
 #include <map>
@@ -371,7 +373,7 @@ namespace bsc
 
         return *res;
     }
-    
+
     // Convert a string to an uppercase form
     std::string toUpper(std::string s)
     {
@@ -635,8 +637,9 @@ namespace bsc
         return !((v - (int64_t)floor(v)) > 0);
     }
 
-    template<typename T>
-    inline std::string intToHex(T val, std::string prefix = "0x") {
+    template <typename T>
+    inline std::string intToHex(T val, std::string prefix = "0x")
+    {
         std::stringstream ss;
         ss << prefix << std::hex << val;
         return ss.str();
@@ -789,7 +792,7 @@ namespace bsc
         // Represents a JSON object
         // e.g. {
         //  "country": "UK",
-        //  "currency": "pound"  
+        //  "currency": "pound"
         // }
         class Object : public JSONValue
         {
@@ -1159,7 +1162,8 @@ namespace bsc
             auto it = str.begin();
             auto c = [&]()
             {
-                if (it == str.end()) return char(EOF);
+                if (it == str.end())
+                    return char(EOF);
                 return *it;
             };
             auto advance = [&]()
@@ -1180,19 +1184,23 @@ namespace bsc
 
             while (it != str.end() && c() != EOF)
             {
-                if (c() == '{') {
+                if (c() == '{')
+                {
                     advance();
                     skip_spaces();
                     indent++;
-                    ss << "{\n" << get_indent();
+                    ss << "{\n"
+                       << get_indent();
                     skip_spaces();
                     continue;
                 }
 
-                if (c() == '"') {
+                if (c() == '"')
+                {
                     advance();
                     ss << '"';
-                    while (c() != '"' && c() != EOF) {
+                    while (c() != '"' && c() != EOF)
+                    {
                         ss << c();
                         advance();
                     }
@@ -1202,21 +1210,25 @@ namespace bsc
                     continue;
                 }
 
-                if (c() == ':') {
+                if (c() == ':')
+                {
                     advance();
                     skip_spaces();
                     ss << ": ";
                     continue;
                 }
 
-                if (c() == ',') {
-                    ss << ",\n" << get_indent();
+                if (c() == ',')
+                {
+                    ss << ",\n"
+                       << get_indent();
                     advance();
                     skip_spaces();
                     continue;
                 }
 
-                if (c() == '}') {
+                if (c() == '}')
+                {
                     advance();
                     ss << "\n";
                     indent--;
@@ -1224,15 +1236,18 @@ namespace bsc
                     continue;
                 }
 
-                if (c() == '[') {
+                if (c() == '[')
+                {
                     advance();
                     indent++;
-                    ss << "[\n" << get_indent();
+                    ss << "[\n"
+                       << get_indent();
                     skip_spaces();
                     continue;
                 }
 
-                if (c() == ']') {
+                if (c() == ']')
+                {
                     advance();
                     ss << "\n";
                     indent--;
@@ -1250,13 +1265,12 @@ namespace bsc
         // Read a file, format it and then save it
         int formatFile(STDFS::path path)
         {
-            if (!STDFS::is_regular_file(path)) {
+            if (!STDFS::is_regular_file(path))
+            {
                 return -1;
             }
 
-            bsc::writeF(path.string(), format(
-                readF(path.string()).value()
-            ), bsc::OVERRIDE);
+            bsc::writeF(path.string(), format(readF(path.string()).value()), bsc::OVERRIDE);
             return 0;
         }
     }

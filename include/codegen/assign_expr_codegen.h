@@ -2,11 +2,11 @@
 
 namespace eliz
 {
-    llvm::Value *assign_expr::codegen(CodegenConfig cfg)
+    llvm::Value *assign_expr::codegen(CodegenContext cfg)
     {
-        debug("START: assign_expr::codegen(CodegenConfig cfg)");
+        debug("START: assign_expr::codegen(CodegenContext cfg)");
         llvm::Value *var = nullptr;
-        var = assigne->codegen(CodegenConfig(false, nullptr, nullptr, {}, "", nullptr, true));
+        var = assigne->codegen(CodegenContext(false, nullptr, nullptr, {}, "", nullptr, true));
 
         if (!var)
         {
@@ -14,7 +14,7 @@ namespace eliz
             exit(EXIT_FAILURE);
         }
 
-        llvm::Value *toAssign = value->codegen(CodegenConfig(var->getType()->getNonOpaquePointerElementType()));
+        llvm::Value *toAssign = value->codegen(CodegenContext(var->getType()->getNonOpaquePointerElementType()));
 
         if (toAssign->getType() != var->getType()->getNonOpaquePointerElementType())
         {
@@ -40,7 +40,7 @@ namespace eliz
         if (!cfg.load)
             return var;
 
-        debug("END: assign_expr::codegen(CodegenConfig cfg)");
+        debug("END: assign_expr::codegen(CodegenContext cfg)");
         return toAssign;
     }
 } // namespace eliz

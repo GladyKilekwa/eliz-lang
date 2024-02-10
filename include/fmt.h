@@ -51,6 +51,12 @@ HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
 
 namespace eliz
 {
+    bool debug(std::string label)
+    {
+        DEBUG << "ELIZ-CHECKPOINT: " << label << "\n";
+        return true;
+    }
+
     enum class THLTokenType
     {
         NONE = 0,
@@ -115,16 +121,6 @@ namespace eliz
     class THLLexer
     {
     public:
-        std::array<std::string, 14> KEYWORDS_1 = {
-            "funct", "var", "const",
-            "variadic", "sizeof", "import",
-            "alias", "struct", "null",
-            "self", "true", "false", "module", "global"};
-
-        std::array<std::string, 7> KEYWORDS_2 = {
-            "if", "else", "return", "while",
-            "continue", "break", "defer"};
-
         std::map<std::string, THLTokenType> KEYWORDS_MAP = {
             {"funct", THLTokenType::THL_KEYWORD_1},
             {"var", THLTokenType::THL_KEYWORD_1},
@@ -135,7 +131,6 @@ namespace eliz
             {"struct", THLTokenType::THL_KEYWORD_1},
             {"null", THLTokenType::THL_KEYWORD_1},
             {"import", THLTokenType::THL_KEYWORD_1},
-            {"namespace", THLTokenType::THL_KEYWORD_1},
             {"true", THLTokenType::THL_KEYWORD_1},
             {"false", THLTokenType::THL_KEYWORD_1},
             {"module", THLTokenType::THL_KEYWORD_1},
@@ -284,7 +279,7 @@ namespace eliz
                     continue;
                 }
 
-                if (it->text == "@" && (it + 1)->type == THLTokenType::THL_IDENTIFIER)
+                if (it->text == "@")
                 {
                     _PRINTCOLORED(it->text.c_str(), _GREEN);
                     _PRINTCOLORED((it + 1)->text.c_str(), _GREEN);

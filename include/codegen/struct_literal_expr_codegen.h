@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *struct_literal_expr::codegen(CodegenConfig cfg)
+    llvm::Value *struct_literal_expr::codegen(CodegenContext cfg)
     {
         llvm::Type *ty = getTyFromEType(this->struct_type);
         if (ty->isStructTy())
@@ -25,7 +25,7 @@ namespace eliz
                 exit(EXIT_FAILURE);
             }
 
-            return castTo(this->fields.begin()->second->codegen(CodegenConfig()), ty, this->position);
+            return castTo(this->fields.begin()->second->codegen(CodegenContext()), ty, this->position);
         }
         else
         {
@@ -48,12 +48,12 @@ namespace eliz
                     else
                     {
                         ELLVM->errLog("The type '" + tyToStr(ty) + "' does not have any fields", this->position);
-                        exit(1);
+                        exit(EXIT_FAILURE);
                     }
                 }
 
                 llvm::Value *fieldPtr = ELLVM->builder->CreateGEP(ty, var, {ELLVM->builder->getInt32(0), ELLVM->builder->getInt32(fieldIdx)}, "struct.literal.access." + std::to_string(fieldIdx));
-                llvm::Value *fieldVal = p.second->codegen(CodegenConfig(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)));
+                llvm::Value *fieldVal = p.second->codegen(CodegenContext(bsc::getDerivedFromBase<llvm::Type, llvm::StructType>(ty)->getTypeAtIndex(fieldIdx)));
                 if (!fieldVal)
                 {
                     ELLVM->errLog("Bad value for struct literal", p.second->position);

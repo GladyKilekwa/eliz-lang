@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *defer_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *defer_stmt::codegen(CodegenContext cfg)
     {
         ELLVM->currScope->addDefer(this->body);
         return nullptr;

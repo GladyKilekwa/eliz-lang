@@ -2,7 +2,7 @@
 
 namespace eliz
 {
-    llvm::Value *block_stmt::codegen(CodegenConfig cfg)
+    llvm::Value *block_stmt::codegen(CodegenContext cfg)
     {
         debug("[START] block_stmt::codegen()");
         llvm::Value *v = nullptr;
@@ -16,7 +16,7 @@ namespace eliz
             if (!s)
                 continue;
 
-            v = s->codegen(CodegenConfig().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
+            v = s->codegen(CodegenContext().setContinueBB(cfg.continueBB).setEndBB(cfg.endBB));
         }
 
         s->freeVars();

@@ -1,5 +1,5 @@
 #pragma once
-#include "ast.h"
+#include "AST.h"
 
 namespace eliz
 {
@@ -10,22 +10,21 @@ namespace eliz
             return OVERLOADED_OP[Operator.name];
 
         ELLVM->errLog("No overloaded operator possible for '" + Operator.value + "'", Operator.pos);
-        exit(1);
+        exit(EXIT_FAILURE);
         return "<no-op>";
     }
 
-    void logInexistingMemoryAddress(CodegenConfig cfg, expr *exp)
+    void logInexistingMemoryAddress(CodegenContext cfg, expr *exp)
     {
         if (!cfg.load)
         {
             ELLVM->errLog("Inexisting memory address for expression", exp->position);
-            exit(1);
+            exit(EXIT_FAILURE);
         }
     }
 }
 
 // Import the differents LLVM codegen
-// methods for eliz AST Nodes
 #include "codegen/alias_stmt_codegen.h"
 #include "codegen/assign_expr_codegen.h"
 #include "codegen/binary_expr_codegen.h"
@@ -40,7 +39,6 @@ namespace eliz
 #include "codegen/import_stmt_codegen.h"
 #include "codegen/jump_stmt_codegen.h"
 #include "codegen/member_expr_codegen.h"
-#include "codegen/namespace_decl_codegen.h"
 #include "codegen/null_expr_codegen.h"
 #include "codegen/numeric_expr_codegen.h"
 #include "codegen/program_codegen.h"

@@ -1,9 +1,6 @@
 #pragma once
-#ifndef ElizLLVM_h
-#define ElizLLVM_h
 
-#include "ast.h"
-#include <variant>
+#include "AST.h"
 
 namespace eliz
 {
@@ -16,7 +13,7 @@ namespace eliz
     {
         return ws;
     }
-    std::map<std::string, std::string> OVERLOADED_OP{
+    std::map<std::string, std::string> OVERLOADED_OP {
         {"PLUS", "__add__"},
         {"MINUS", "__sub__"},
         {"MUL", "__mul__"},
@@ -24,7 +21,7 @@ namespace eliz
         {"DIV", "__div__"},
         {"SUP", "__gt__"},
         {"NOT_EQ", "__ne__"},
-        {"DOUBLE_EQ", "__eq__"},
+        {"EQ_EQ", "__eq__"},
         {"LOW_EQ", "__le__"},
         {"SUP_EQ", "__ge__"},
         {"SUBSCRIPT", "__ss__"},
@@ -97,7 +94,7 @@ namespace eliz
          */
         int produceOutput(program *prog, std::string outputFilename, OutputFileType outputFileType = OutputFileType::OBJECT_CODE, std::vector<std::string> links = {})
         {
-            DEBUG << "Start: ELLVM::produceOutput()\n";
+            debug("Start: ELLVM::produceOutput()");
             this->compile(prog);
 
             // // Closes the eliz.init.globals function
@@ -116,6 +113,7 @@ namespace eliz
 
             llvm::CodeGenFileType FileType = llvm::CodeGenFileType::CGFT_Null;
             std::string Filename = outputFilename;
+
             if (Filename.empty())
                 Filename = wstr_to_str(FS::path(fileName).stem());
 
@@ -613,7 +611,7 @@ namespace eliz
      */
     void ElizLLVM::compile(program *ast)
     {
-        ast->codegen(CodegenConfig());
+        ast->codegen(CodegenContext());
     }
 
     /**
@@ -642,7 +640,7 @@ namespace eliz
                 continue;
             }
 
-            llvm::Value *data = raw->codegen(CodegenConfig());
+            llvm::Value *data = raw->codegen(CodegenContext());
             if (!data)
             {
                 errLog("Invalid value", raw->position);
@@ -696,7 +694,7 @@ namespace eliz
             for (auto s: mDefers) {
                 if (s == nullptr) continue;
 
-                s->codegen(CodegenConfig());
+                s->codegen(CodegenContext());
             }
 
             for (auto it = this->mVars.begin(); it != this->mVars.end(); it++)
@@ -998,7 +996,7 @@ namespace eliz
         if (!res)
         {
             ELLVM->errLog("No viable conversion from '" + tyToStr(vTy) + "' to '" + tyToStr(ty) + "'", pos, help);
-            exit(1);
+            exit(EXIT_FAILURE);
         }
 
         debug("======== END: castTo() ========");
@@ -1097,17 +1095,35 @@ namespace eliz
         {
         case EType::ETypeTag::BASE_TYPE:
             return getTyFromName(bsc::getDerivedFromBase<EType, BaseType>(ty)->id, ty->position);
-        case EType::ETypeTag::POINTER_TO:
-            return getTyFromEType(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed)->getPointerTo();
-        case EType::ETypeTag::ARRAY_OF:
-            if (bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size >= 1)
-                return llvm::ArrayType::get(
-                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType), bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size);
-            else
-            {
-                return (
-                    getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType)->getPointerTo());
+        case EType::ETypeTag::POINTER_TO: {
+            const auto t = getTyFromEType(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed);
+            if (t->isVoidTy()) {
+                ELLVM->errLog("Pointers cannot be of 'void' type", ty->position, "`*i8` should be used instead if the size of the elements is unknown");
+                exit(EXIT_FAILURE);
             }
+            return t->getPointerTo();
+        }
+        case EType::ETypeTag::ARRAY_OF: {
+            const auto t = getTyFromEType(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType);
+
+            if (t->isVoidTy()) {
+                ELLVM->errLog("Arrays cannot contain elements of 'void' type", bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType->position, "`i8` should be used instead if the size of the elements is unknown");
+                exit(EXIT_FAILURE);
+            }
+            
+            if (bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size >= 1) {
+                if (bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size == 1) {
+                    ELLVM->warnLog("Useless array of only one element", ty->position, "Using a plain `"+tyToStr(t)+"` is recommended");
+                }
+
+                return llvm::ArrayType::get(
+                    t, bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size
+                );
+            }
+            
+            else
+                return (t->getPointerTo());
+        }
         case EType::ETypeTag::TUPLE_TYPE:
         {
             std::vector<llvm::Type *> tys;
@@ -1141,7 +1157,7 @@ namespace eliz
             }
 
             std::vector<llvm::Type *> tys = bsc::transformTo<EType *, llvm::Type *>(t->parameters, getTyFromEType);
-            str->codegen(CodegenConfig().setGeneric(tys));
+            str->codegen(CodegenContext().setGeneric(tys));
             std::string generic_text = t->base->id + "<" + bsc::join(bsc::transformTo<llvm::Type *, std::string>(tys, tyToStr), ", ") + ">";
 
             if (typeMap.find(generic_text) == typeMap.end())
@@ -1193,5 +1209,3 @@ namespace eliz
         return typeToStr(g);
     }
 }
-
-#endif

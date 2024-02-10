@@ -5,8 +5,10 @@
 // e.g: true.toString();
 funct@String i1::toString(self @bool)
 {
-    if self return String::get("true");
-    return String::get("false");
+    return (
+        if (self) String::get("true")
+        else      String::get("false")
+    );
 }
 
 // A method of the i32 type that returns its string representation
