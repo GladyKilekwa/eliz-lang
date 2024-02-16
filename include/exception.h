@@ -30,35 +30,48 @@ namespace eliz
     // An exception object in Eliz
     class Exception
     {
+    public:
+        enum ExceptionKind {
+            WARNING,
+            ERR
+        } kind;
+        
     private:
         ExceptionType type;
         std::string msg;
-        std::uint64_t line;
-        std::uint64_t start = 0;
-        std::uint64_t end = 1;
-        bool is_warning{false};
+        uint64_t line = 1;
+        uint64_t start = 0;
+        uint64_t end = 1;
+        
         std::optional<std::string> filename;
         std::optional<std::string> help_text;
 
     public:
-        Exception(ExceptionType, bool, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0, std::uint64_t End = 1, std::optional<std::string> HelpMsg = std::nullopt);
+        Exception(ExceptionType, ExceptionKind, std::string, std::optional<std::string> Filename = std::nullopt, std::uint64_t Line = 0, std::uint64_t Column = 0, std::uint64_t End = 1, std::optional<std::string> HelpMsg = std::nullopt);
         Exception() = default;
+
         // Print the exception to the standard output
         void log();
 
-        // Returns true if the exception is a warning
+        const char *what();
+
         bool isWarning();
+        bool isError();
+
         std::string getLine(bool log = false);
     };
 
-    Exception::Exception(ExceptionType Type, bool isWarning, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column, std::uint64_t ColumnEnd, std::optional<std::string> HelpMsg)
-        : type(Type), is_warning(isWarning), msg(Message), filename(Filename), line(Line), start(Column), end(ColumnEnd), help_text(HelpMsg)
+    Exception::Exception(ExceptionType Type, ExceptionKind Kind, std::string Message, std::optional<std::string> Filename, std::uint64_t Line, std::uint64_t Column, std::uint64_t ColumnEnd, std::optional<std::string> HelpMsg)
+        : type(Type), kind(Kind), msg(Message), filename(Filename), line(Line), start(Column), end(ColumnEnd), help_text(HelpMsg)
     {
     }
 
-    bool Exception::isWarning()
-    {
-        return this->is_warning;
+    inline bool Exception::isWarning() {
+        return kind == ExceptionKind::WARNING;
+    }
+
+    inline bool Exception::isError() {
+        return kind == ExceptionKind::ERR;
     }
 
     std::string Exception::getLine(bool log)
@@ -75,7 +88,7 @@ namespace eliz
         std::stringstream ss;
         std::stringstream error_ptr;
         std::vector<std::string> lines;
-        auto color = (this->is_warning ? _YELLOW : _RED);
+        auto color = (kind == WARNING ? _YELLOW : _RED);
 
         f.seekg(std::ios::beg);
         if (this->line > 1)
@@ -144,9 +157,9 @@ namespace eliz
     {
         std::stringstream logs;
 
-        auto color = (is_warning ? _YELLOW : _RED);
+        auto color = (kind == WARNING ? _YELLOW : _RED);
 
-        logs << "ELIZ [" << (this->is_warning ? "WARNING" : "ERROR") << "] " << (!line ? "" : "(Line: " + std::to_string(this->line) + " | Column: " + std::to_string(this->start) + ")") << "\n";
+        logs << "ELIZ [" << (kind == WARNING ? "WARNING" : "ERROR") << "] " << (!line ? "" : "(Line: " + std::to_string(this->line) + " | Column: " + std::to_string(this->start) + ")") << "\n";
 
         _PRINTCOLORED(logs.str().c_str(), color);
         logs.clear();
@@ -158,7 +171,11 @@ namespace eliz
         {
             if (line > 0)
                 getLine(true);
-            _PRINTCOLORED(std::string("\n|> " + FS::path(filename.value()).string() + (!line ? "" : ":"+std::to_string(line)+":"+std::to_string(start)) + "\n").c_str(), _GRAY);
+            _PRINTCOLORED(std::string("\n|> " + fs::path(filename.value()).string() + (!line ? "" : ":"+std::to_string(line)+":"+std::to_string(start)) + "\n").c_str(), _GRAY);
         }
+    }
+
+    const char *Exception::what() {
+        return this->msg.c_str();
     }
 }

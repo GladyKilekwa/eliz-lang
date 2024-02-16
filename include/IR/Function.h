@@ -1,10 +1,9 @@
 #pragma once
 
-namespace eliz
-{
-    namespace IR
-    {
-        
-    } // namespace IR
-    
+namespace eliz {
+namespace IR {
+
+    class Function;
+
+} // namespace IR    
 } // namespace eliz

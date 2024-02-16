@@ -15,34 +15,33 @@ namespace eliz
 
     std::string projTypeToStr(ProjectType t)
     {
-        return (
-            t == ProjectType::MODULE_PROJ ? "module"
-                                          : "package");
+        return (t == ProjectType::MODULE_PROJ ? "module"
+                                              : "package");
     }
 
     class Module
     {
     private:
         std::string mName;
-        FS::path mPath;
-        program *mAST;
+        fs::path mPath;
+        ast::Program *mAST;
 
     public:
-        Module(std::string Name, FS::path Path, program *AST = nullptr)
+        Module(std::string Name, fs::path Path, ast::Program *AST = nullptr)
             : mName(Name), mPath(Path), mAST(AST) {}
 
-        Module &setAST(program *AST)
+        Module &setAST(ast::Program *AST)
         {
             mAST = AST;
             return *this;
         }
 
-        program *getAST()
+        ast::Program *getAST()
         {
             return mAST;
         }
 
-        FS::path getPath()
+        fs::path getPath()
         {
             return mPath;
         }
@@ -65,20 +64,21 @@ namespace eliz
             std::string file = mPath.string();
 
             std::optional<std::string> codeOpt = bsc::readF(file);
+
             if (!codeOpt.has_value())
             {
-                eliz::Exception(UNHANDLED_EXCEPTION, 0, ("File '" + file + "' was not found or unreadable"), file, 0, 0).log();
+                Exception(ExceptionType::UNHANDLED_EXCEPTION, Exception::ERR, ("File '" + file + "' was not found or unreadable"), file, 0, 0).log();
                 exit(EXIT_FAILURE);
             }
 
             code = codeOpt.value();
-            OPENED_FILES[FS::path(file)] = code;
+            OPENED_FILES[fs::path(file)] = code;
 
             if (code.empty())
             {
-                eliz::Exception(UNHANDLED_EXCEPTION, 1, ("File '" + file + "' is empty"), file, 0, 0).log();
-                mAST = new program(node_pos(1, 0, this->getPath().string()));
-                ast = mAST;
+                Exception(UNHANDLED_EXCEPTION, Exception::WARNING, ("File '" + file + "' is empty"), file, 0, 0).log();
+                mAST = new ast::Program(NodePos(1, 0, this->getPath().string()));
+                ast::ast = mAST;
                 return EXIT_SUCCESS;
             }
 
@@ -87,17 +87,17 @@ namespace eliz
             lexer.scan(lex_out);
 
             eliz::debug("--------- PARSING... --------- File: " + file);
-            Parser parser(lex_out, file);
+            ast::Parser parser(lex_out, file);
             parser.set_parent_module(this);
             eliz::debug("--------- PRODUCING AST ------- File: " + file);
-            mAST = parser.produce_ast();
-            ast = mAST;
+            mAST = parser.produceAST();
+            ast::ast = mAST;
             eliz::debug("--------- AFTER PRODUCING AST ------- File: " + file);
 
 #ifdef DEBUG_MODE
             eliz::debug("---------- LOGGING TOKENS ----------- File: " + file);
             DEBUG << "PROGRAM TOKENS: " << std::endl;
-            for (token_list::iterator x{lex_out.begin()}; x != lex_out.end(); x++)
+            for (TokenStream::iterator x{lex_out.begin()}; x != lex_out.end(); x++)
             {
                 DEBUG << "TYPE: " << x->type_ << "\t\tCONTENT: " << x->value << "\t\t(" << TOKEN_TYPE_TO_STRING[x->type_] << ")";
                 if (x->name != "NULL")
@@ -115,7 +115,7 @@ namespace eliz
             return EXIT_SUCCESS;
         }
 
-        static Module *create(std::string ModName, FS::path ModPath = FS::path())
+        static Module *create(std::string ModName, fs::path ModPath = fs::path())
         {
             if (ModPath.empty())
                 ModPath = ModName + ".elz";
@@ -149,7 +149,7 @@ namespace eliz
     {
     private:
         std::map<std::string, Module *> mModules;
-        FS::path mPath;
+        fs::path mPath;
         std::string mName;
         std::string mVersion = "1.0.0";
         PackageType mType = PackageType::BIN_PKG;
@@ -157,7 +157,7 @@ namespace eliz
         std::string mOutputFile;
 
     public:
-        Package(std::string Name, FS::path Path = "", std::map<std::string, Module *> Modules = {}, PackageType Type = PackageType::BIN_PKG, std::string Version = "1.0.0", std::string OutputFile = "")
+        Package(std::string Name, fs::path Path = "", std::map<std::string, Module *> Modules = {}, PackageType Type = PackageType::BIN_PKG, std::string Version = "1.0.0", std::string OutputFile = "")
             : mName(Name), mModules(Modules), mType(Type), mVersion(Version), mPath(Path), mOutputFile(OutputFile)
         {
             if (mPath.empty())
@@ -175,7 +175,7 @@ namespace eliz
 
         Module *createModule(std::string ModuleName, std::string SubDir = "src")
         {
-            FS::path modulePath = mPath.string() + "/" + SubDir + "/" + ModuleName + ".elz";
+            fs::path modulePath = mPath.string() + "/" + SubDir + "/" + ModuleName + ".elz";
 
             std::ofstream(modulePath)
                 << "// " << ModuleName << '\n'
@@ -197,7 +197,7 @@ namespace eliz
             if (!mod)
                 return -1;
 
-            FS::remove(mod->getPath());
+            fs::remove(mod->getPath());
             mModules.erase(ModuleName);
             return 0;
         }
@@ -268,7 +268,7 @@ namespace eliz
             return mOutputFile;
         }
 
-        FS::path getPath()
+        fs::path getPath()
         {
             return mPath;
         }
@@ -277,17 +277,17 @@ namespace eliz
         {
             try
             {
-                FS::create_directory(PackageName);
+                fs::create_directory(PackageName);
 
-                FS::create_directory(PackageName + "/build");
+                fs::create_directory(PackageName + "/build");
                 if (_Verbose)
                     std::clog << "  Created: " << PackageName << "/build\n";
 
-                FS::create_directory(PackageName + "/build/debug");
+                fs::create_directory(PackageName + "/build/debug");
                 if (_Verbose)
                     std::clog << "  Created: " << PackageName << "/build/debug\n";
 
-                FS::create_directory(PackageName + "/build/release");
+                fs::create_directory(PackageName + "/build/release");
                 if (_Verbose)
                     std::clog << "  Created: " << PackageName << "/build/release\n";
 
@@ -309,7 +309,7 @@ namespace eliz
                 if (_Verbose)
                     std::clog << "  Created: " << PackageName << "/README.md\n";
 
-                FS::create_directory(PackageName + "/src");
+                fs::create_directory(PackageName + "/src");
                 if (_Verbose)
                     std::clog << "  Created: " << PackageName << "/src\n";
 
@@ -324,28 +324,28 @@ namespace eliz
                 if (_Verbose)
                     std::clog << "  Created: " << PackageName << "/src/main.elz\n";
             }
-            catch (FS::filesystem_error &e)
+            catch (fs::filesystem_error &e)
             {
                 std::cerr << "Error when creating the package directory: " << e.what() << "\n";
                 return nullptr;
             }
 
-            Module *mainMod = new Module("Main", FS::path("src/main.elz"), nullptr);
+            Module *mainMod = new Module("Main", fs::path("src/main.elz"), nullptr);
             Package *pkg = new Package(PackageName, PackageName, std::map<std::string, Module *>{{"Main", mainMod}});
 
             return pkg;
         }
 
-        static Package *open(FS::path dir)
+        static Package *open(fs::path dir)
         {
-            if (!FS::exists(dir))
+            if (!fs::exists(dir))
             {
                 return nullptr;
             }
 
-            if (!FS::is_regular_file(dir.string() + "/eliz.json"))
+            if (!fs::is_regular_file(dir/"eliz.json"))
             {
-                Exception(ExceptionType::UNHANDLED_EXCEPTION, false, "'eliz.json' not found in the package '" + dir.string() + "'").log();
+                Exception(ExceptionType::UNHANDLED_EXCEPTION, Exception::ERR, "'eliz.json' not found in the package '" + dir.string() + "'").log();
                 return nullptr;
             }
 
@@ -353,7 +353,7 @@ namespace eliz
             bsc::JSON::JSONFile cfg = bsc::JSON::parseFile(dir.string() + "/eliz.json");
             if (!cfg.hasKey("name"))
             {
-                Exception(ExceptionType::UNHANDLED_EXCEPTION, false, "No 'name' field found in the package 'eliz.json'", dir.string() + "/eliz.json").log();
+                Exception(ExceptionType::UNHANDLED_EXCEPTION, Exception::ERR, "No 'name' field found in the package 'eliz.json'", dir.string() + "/eliz.json").log();
                 return nullptr;
             }
 
@@ -361,28 +361,28 @@ namespace eliz
 
             if (!cfg.hasKey("version"))
             {
-                Exception(ExceptionType::UNHANDLED_EXCEPTION, false, "No 'version' field found in the package 'eliz.json'", dir.string() + "/eliz.json").log();
+                Exception(ExceptionType::UNHANDLED_EXCEPTION, Exception::ERR, "No 'version' field found in the package 'eliz.json'", dir.string() + "/eliz.json").log();
                 return nullptr;
             }
 
             if (cfg.getValueFromKey("name")->getType() != bsc::JSON::JSONValueType::JSON_STRING)
             {
-                Exception(ExceptionType::UNHANDLED_EXCEPTION, false, "The 'name' field is not of the expected type 'String'", dir.string() + "/eliz.json").log();
+                Exception(ExceptionType::UNHANDLED_EXCEPTION, Exception::ERR, "The 'name' field is not of the expected type 'String'", dir.string() + "/eliz.json").log();
                 return nullptr;
             }
 
             if (cfg.getValueFromKey("version")->getType() != bsc::JSON::JSONValueType::JSON_STRING)
             {
-                Exception(ExceptionType::UNHANDLED_EXCEPTION, false, "The 'version' field is not of the expected type 'String'", dir.string() + "/eliz.json").log();
+                Exception(ExceptionType::UNHANDLED_EXCEPTION, Exception::ERR, "The 'version' field is not of the expected type 'String'", dir.string() + "/eliz.json").log();
                 return nullptr;
             }
 
             Package *pkg = new Package(bsc::getDerivedFromBase<bsc::JSON::JSONValue, bsc::JSON::String>(cfg.getValueFromKey("name"))->getData(), dir, {}, eliz::BIN_PKG, bsc::getDerivedFromBase<bsc::JSON::JSONValue, bsc::JSON::String>(cfg.getValueFromKey("version"))->getData());
 
             DEBUG << "Modules in " << pkg->getPath() << ":\n";
-            for (const auto &subf : FS::recursive_directory_iterator(pkg->getPath().string() + "/src"))
+            for (const auto &subf : fs::recursive_directory_iterator(pkg->getPath().string() + "/src"))
             {
-                if (FS::is_regular_file(subf))
+                if (fs::is_regular_file(subf))
                 {
                     DEBUG << "* " << subf << "\n";
                     pkg->addModule(
@@ -394,19 +394,22 @@ namespace eliz
         }
     };
 
-    void Parser::set_parent_module(eliz::Module *mod)
+    namespace AST
     {
-        this->parent_module = mod;
-    }
+        void Parser::set_parent_module(eliz::Module *mod)
+        {
+            this->parent_module = mod;
+        }
 
-    stmt *Parser::parse_module_decl()
-    {
-        auto kw = eat(KEYWORD);
-        auto module_name = parse_identifier_expr();
+        Stmt *Parser::parse_module_decl()
+        {
+            auto kw = eat(KEYWORD);
+            auto module_name = parse_identifier_expr();
 
-        this->parent_module->setName(module_name->symbol);
-        auto pos = node_pos(kw.pos.line, kw.pos.start, module_name->position.end, kw.pos.file);
+            this->parent_module->setName(module_name->symbol);
+            auto pos = NodePos(kw.pos.line, kw.pos.start, module_name->position.end, kw.pos.file);
 
-        return new module_decl(module_name, pos);
-    }
+            return new ModuleDeclStmt(module_name, pos);
+        }
+    } // namespace AST
 } // namespace eliz

@@ -267,9 +267,9 @@ namespace bsc
         APPEND
     };
 
-    // Write "content" to "path_"
-    // Create a new file if "path_" does not exist
-    // Returns 0 if no errors happened, otherwise returns 1
+    // Write `content` to `path_`.
+    // Create a new file if `path_` does not exist.
+    // Returns 0 if no errors occured, otherwise returns 1.
     int writeF(std::string path_, std::string content, WriteFileMode mode)
     {
         std::ofstream out_file;
@@ -279,8 +279,10 @@ namespace bsc
             {
             case OVERRIDE:
                 out_file.open(path_);
+                break;
             case APPEND:
                 out_file.open(path_, std::ios_base::app);
+                break;
             }
 
             out_file << content;
@@ -294,6 +296,7 @@ namespace bsc
         {
             return 1;
         }
+
         out_file.close();
         return 0;
     }
@@ -859,6 +862,18 @@ namespace bsc
             {
                 return getValueFromKey(Key);
             }
+
+            const std::unordered_map<std::string, JSONValue *>::const_iterator begin() {
+                return mDic.begin();
+            }
+
+            const std::unordered_map<std::string, JSONValue *>::const_iterator end() {
+                return mDic.end();
+            }
+
+            const std::unordered_map<std::string, JSONValue *> keys_values() {
+                return mDic;
+            }
         };
 
         // The `JSONFile` class
@@ -1266,9 +1281,7 @@ namespace bsc
         int formatFile(STDFS::path path)
         {
             if (!STDFS::is_regular_file(path))
-            {
                 return -1;
-            }
 
             bsc::writeF(path.string(), format(readF(path.string()).value()), bsc::OVERRIDE);
             return 0;

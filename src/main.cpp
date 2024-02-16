@@ -25,7 +25,7 @@
 #include <stdio.h>
 #include <sys/unistd.h>
 
-// #define DEBUG_MODE //! DISABLE OR ENABLE LOGS
+// #define DEBUG_MODE
 #define STR (std::string)
 
 std::stringstream __canceled_output;
@@ -36,32 +36,28 @@ std::stringstream __canceled_output;
 #define DEBUG __canceled_output
 #endif
 
-#if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
+#if defined(__ELIZ_WINDOWS__) || defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
 #define __ELIZ_WINDOWS__
 #include <windows.h>
-#include <filesystem>
-namespace FS = std::filesystem;
 
-// #define _RUN_EXEC(s) WinExec(s, SW_NORMAL)
+#include <filesystem>
+namespace fs = std::filesystem;
 #else
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <experimental/filesystem>
-namespace FS = std::experimental::filesystem;
 
-// #define _RUN_EXEC(s)
+#include <experimental/filesystem>
+namespace fs = std::experimental::filesystem;
 #endif
 
-std::map<FS::path, std::string> OPENED_FILES;
+std::map<fs::path, std::string> OPENED_FILES;
 
 #ifndef WEXITSTATUS
 #define WEXITSTATUS(e) (((e) & 0xC0000000) == 0)
 #endif
 
 #include "../include/basic.hpp" // By HYCO-CORP
-
-// #include "../include/Eliz.h"
 
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
@@ -88,22 +84,21 @@ std::map<FS::path, std::string> OPENED_FILES;
 #include <llvm/Transforms/InstCombine/InstCombine.h>
 #include <llvm/Transforms/Scalar/GVN.h>
 
-/* The different files depends of
-    the one above them
-*/
 #include "../include/Fmt.h"
 #include "../include/Exception.h"
 #include "../include/Lexer.h"
 #include "../include/AST.h"
 #include "../include/Parser.h"
 #include "../include/Module.h"
-#include "../include/ElizLLVM.h"
-#include "../include/Codegen.h"
 
-#include "../include/transpilers/transpiler.h"
-#include "../include/transpilers/cc.h"
-#include "../include/transpilers/cpp.h"
-#include "../include/transpilers/js.h"
+#include "../include/IR/IR.h"
+#include "../include/IR/Type.h"
+#include "../include/IR/Value.h"
+#include "../include/IR/Function.h"
+#include "../include/IR/IRBuilder.h"
+
+#include "../include/llvm/ElizLLVM.h"
+#include "../include/llvm/Codegen.h"
 
 #endif // __INCLUDES_FILES__
 
@@ -119,221 +114,20 @@ char **global_argv;
 
 namespace eliz
 {
-    const std::string VERSION = "0.0.8";
-
-    uint64_t repr_width = 0;
-
-    std::string repr_args(std::vector<expr *> args);
-    std::string repr_cmpd(std::vector<stmt *> args);
-    std::string repr_args(std::vector<std::string> args);
-
-    std::string repr_(stmt *s)
-    {
-#define GETW std::setw(repr_width * 3) << ""
-
-        std::stringstream res;
-        if (!s)
-            return "<null>";
-
-        res << "[" << s->position.file << " | line " << s->position.line << " | col " << s->position.start << "]\n";
-
-        switch (s->tag)
-        {
-        case stmt::NUMERIC_LITERAL_EXPR:
-            res << GETW << ("NUMERIC LITERAL: " + std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(s)->value));
-            break;
-        case stmt::IDENTIFIER_EXPR:
-            res << GETW << ("IDENTIFIER EXPR: " + bsc::getDerivedFromBase<stmt, identifier_expr>(s)->symbol);
-            break;
-        case stmt::STRING_LITERAL_EXPR:
-            res << GETW << ("STRING LITERAL: \"" + bsc::getDerivedFromBase<stmt, string_literal_expr>(s)->value + "\"");
-            break;
-        case stmt::BINARY_EXPR:
-            res << GETW << "BINARY EXPR (Operator: " + bsc::getDerivedFromBase<stmt, binary_expr>(s)->op.value + ") {\n";
-            repr_width++;
-            res << GETW << "LHS: " << repr_(bsc::getDerivedFromBase<stmt, binary_expr>(s)->lhs)
-                << GETW << "RHS: " << repr_(bsc::getDerivedFromBase<stmt, binary_expr>(s)->rhs);
-            repr_width--;
-            res << GETW << "}";
-            break;
-        case stmt::VAR_DECL_STMT:
-            res << std::boolalpha;
-            res << GETW << "VAR DECL {\n";
-            repr_width++;
-            res << GETW << "NAME: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->identifier << "\n"
-                << GETW << "VALUE: " << (bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->value != nullptr ? repr_(bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->value) + "\n" : "UNDEFINED\n")
-                << GETW << "TYPE: " << typeToStr(bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->var_type) << "\n"
-                << GETW << "CONSTANT: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->is_constant << "\n"
-                << GETW << "GLOBAL: " << bsc::getDerivedFromBase<stmt, var_decl_stmt>(s)->is_global << "\n";
-            repr_width--;
-            res << GETW << "}";
-            break;
-
-        case stmt::FUNC_DEF_STMT:
-            res << GETW << "FUNCTION DEFINITION {\n";
-            repr_width++;
-            res << GETW << "SYMBOL: " << bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->symbol->toString() << "\n"
-                << GETW << "RETURN TYPE: " << (bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type != nullptr ? (typeToStr(bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->proto->ret_type) + "\n") : "UNDEFINED\n")
-                << GETW << "BODY: {\n";
-
-            repr_width++;
-            for (stmt *&t : bsc::getDerivedFromBase<stmt, func_def_stmt>(s)->body)
-            {
-                res << repr_(t) << ",\n";
-            }
-            repr_width--;
-            res << GETW << "}\n";
-            repr_width--;
-            res << GETW << "}";
-            break;
-
-        case stmt::CALL_EXPR:
-            res << GETW << "CALL EXPRESSION {\n";
-            repr_width++;
-            res << GETW << "CALLER: " << repr_(bsc::getDerivedFromBase<stmt, call_expr>(s)->caller) << "\n"
-                << GETW << "ARGS: {\n";
-            repr_width++;
-            std::for_each(bsc::getDerivedFromBase<stmt, call_expr>(s)->args.begin(), bsc::getDerivedFromBase<stmt, call_expr>(s)->args.end(), [&](auto e)
-                          { res << repr_(e) << ",\n"; });
-            repr_width--;
-            res << GETW << "}\n";
-            repr_width--;
-            res << GETW << "}";
-            break;
-
-        case stmt::RETURN_STMT:
-            res << GETW << "RETURN STMT {\n";
-            repr_width++;
-            res << GETW << "RETURN VALUE: " << repr_(bsc::getDerivedFromBase<stmt, return_stmt>(s)->value) << "\n";
-            repr_width--;
-            res << GETW << "}";
-            break;
-
-        case stmt::IMPORT_STMT:
-            res << GETW << "IMPORT STMT {\n";
-            repr_width++;
-            res << GETW << "PATH: " << bsc::getDerivedFromBase<stmt, import_stmt>(s)->path << "\n";
-            repr_width--;
-            res << GETW << "}";
-            break;
-
-        default:
-            res << GETW << "<no-ast-representation> (" << (int)s->tag << ")";
-            break;
-        }
-
-        return res.str();
-    }
-
-    std::string repr_args(std::vector<expr *> args)
-    {
-        std::string res;
-        for (auto a = args.begin(); a != args.end(); a++)
-        {
-            res += repr_(*a) + (a != (args.end() - 1) ? "," : "");
-        }
-        return res;
-    }
-
-    std::string repr_cmpd(std::vector<stmt *> args)
-    {
-        std::string res;
-        for (auto a = args.begin(); a != args.end(); a++)
-        {
-            res += repr_(*a) + (a != (args.end() - 1) ? ",\n" : "");
-        }
-        return res;
-    }
-
-    std::string repr_args(std::vector<std::string> args)
-    {
-        std::string res;
-        for (auto a = args.begin(); a != args.end(); a++)
-        {
-            res += *a + (a != (args.end() - 1) ? "," : "");
-        }
-        return res;
-    }
-
-    // A cross-platform way to run an executable
-    // by Glady Kilekwa using the Windows API
-    // and standard C++
-    int cpRun(){
-#ifdef __ELIZ_WINDOWS__
-    // TODO
-#endif
-    }
-
-    uint64_t node_str_offset = 0;
-    std::string ast_node_to_string(stmt *node)
-    {
-        std::stringstream ss;
-
-        switch (node->tag)
-        {
-        case stmt::NUMERIC_LITERAL_EXPR:
-            ss << (bsc::getDerivedFromBase<stmt, numeric_literal_expr>(node)->is_fp
-                       ? std::to_string(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(node)->value)
-                       : std::to_string((int)std::round(bsc::getDerivedFromBase<stmt, numeric_literal_expr>(node)->value)));
-            break;
-
-        case stmt::FUNC_DEF_STMT:
-        {
-            auto fn = bsc::getDerivedFromBase<stmt, func_def_stmt>(node);
-            ss << (fn->proto->variadic ? "variadic " : "") << "funct @" << eliz::typeToStr(fn->proto->ret_type) << " " << fn->proto->symbol->toString() << "() {\n";
-            node_str_offset++;
-            for (stmt *s : fn->body)
-            {
-                if (s == nullptr)
-                    continue;
-                ss << std::setw(node_str_offset * 4) << "" << ast_node_to_string(s) << "\n";
-            }
-            node_str_offset--;
-            ss << "}\n";
-        }
-        break;
-
-        case stmt::STRING_LITERAL_EXPR:
-            ss << "\"" << bsc::getDerivedFromBase<stmt, string_literal_expr>(node)->value << "\"";
-            break;
-
-        case stmt::VAR_DECL_STMT:
-            ss << (bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->is_constant ? "const @" : "var @")
-               << typeToStr(bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->var_type) << " "
-               << bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->identifier << " = "
-               << ast_node_to_string(bsc::getDerivedFromBase<stmt, var_decl_stmt>(node)->value) << ";";
-            break;
-        default:
-            ss << "<unexpected>";
-            break;
-        }
-
-        return ss.str();
-    }
+    const std::string VERSION = "0.0.9";
 
     std::string format_code(std::string code)
     {
-        std::stringstream out;
-        token_list tokens;
-        auto lex = Lexer(code, "<FMT>");
-        lex.scan(tokens);
-        auto pars = Parser(tokens, "<FMT>");
-        auto tree = pars.produce_ast();
-
-        for (auto s : tree->body)
-        {
-            out << ast_node_to_string(s);
-        }
-
-        return out.str();
+        // TODO
+        return code;
     }
 
-    void format_file(FS::path path)
+    void format_file(fs::path path)
     {
         auto f = bsc::readF(path.string());
         if (!f.has_value())
         {
-            eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Could not format because the specified file was not found").log();
+            eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Could not format because the specified file was not found").log();
             return;
         }
         auto content = f.value();
@@ -341,45 +135,29 @@ namespace eliz
         std::ofstream(path.string()) << content;
     }
 
-    void dump_ast(program *tree = ast, std::string output = "")
+    void dump_ast(ast::Program *tree = eliz::ast::ast, std::string output = "")
     {
-        std::string path = (output.empty() ? tree->position.file : output) + ".AST";
-        bsc::writeF(path, "", bsc::OVERRIDE);
+        std::string path = (output.empty() ? tree->position.file : output) + ".json";
 
-        for (stmt *s : tree->body)
-        {
-            if (s == nullptr)
-                continue;
+        auto json_tree = tree->toJSON();
 
-            bsc::writeF(path, repr_(s) + "\n\n", bsc::APPEND);
-        }
-    }
-
-    std::string trans_to(FS::path file, transpilers::TranspType lang = transpilers::TranspType::CC_TRANSP) {
-        Module mod (file.string(), file);
-        mod.compile();
-
-        transpilers::CCBuilder cb;
-        cb.build(mod.getAST());
-
-        return cb.getStr();
+        std::ofstream(path) << bsc::JSON::format(json_tree.toString()) << "\n";
     }
 }
 
-std::string wstr_to_str(std::basic_string<wchar_t> ws)
+inline std::string wstr_to_str(std::basic_string<wchar_t> ws)
 {
-    std::string s(ws.begin(), ws.end());
-    return s;
+    return std::string(ws.begin(), ws.end());
 }
 
 std::map<std::pair<std::string, std::string>, std::string> CL_OPTIONS{
     {{"--help", "-h"}, "Display help informations"},
     {{"--output <file>", "-o <file>"}, "Compile the output into <file>"},
     {{"--all-ext", "-aext"}, "Ignore the warning when the file extension does not end with '.elz', '.melz' or '.eliz'"},
-    {{"--dump-ast", ""}, "Print the AST of a program in JSON-like format"},
-    {{"-ASM", ""}, "Compile the program to Assembly"},
-    {{"-OBJ", ""}, "Compile the program to object code"},
-    {{"-LLVM", ""}, "Compile the program to LLVM IR"}};
+    {{"--dump-ast", ""}, "Print the AST of a Program in JSON-like format"},
+    {{"-ASM", ""}, "Compile the Program to Assembly"},
+    {{"-OBJ", ""}, "Compile the Program to object code"},
+    {{"-LLVM", ""}, "Compile the Program to LLVM IR"}};
 
 std::map<std::string, std::string> CL_CMD{
     {"build", "Build a module/file or a package (usage: eliz build <package-directory>)"},
@@ -390,7 +168,7 @@ std::map<std::string, std::string> CL_CMD{
 
 std::string get_usage()
 {
-    std::string usage_ = "Tip: To run an eliz program, type: eliz run <input>\n\n"
+    std::string usage_ = "Tip: To run an eliz Program, type: eliz run <input>\n\n"
                          "<...>     : required parameter\n"
                          "[...]     : optional parameter\n"
                          "[a] | [b] : [a] or [b]\n\n"
@@ -422,7 +200,8 @@ std::string get_usage()
 std::vector<std::string> argv_to_vec(int argc, char *argv[])
 {
     std::vector<std::string> res;
-    for (int i = 1; i < argc; i++) {
+    for (int i = 1; i < argc; i++)
+    {
         res.push_back(std::string(argv[i]));
     }
 
@@ -479,7 +258,7 @@ int handle_argv(std::vector<std::string> argv)
             std::string command = *++it;
             if (CL_CMD.find(command) == CL_CMD.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Cannot provide help about inexisting command: '" + command + "'").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Cannot provide help about inexisting command: '" + command + "'").log();
                 return 1;
             }
             std::cout << command << ": " << CL_CMD[command] << "\n";
@@ -511,22 +290,6 @@ int handle_argv(std::vector<std::string> argv)
             logBuild("Building", input_file);
             continue;
         }
-        else if (arg == "transpile") {
-            // $ eliz transpile main.elz
-            if (!NEXT_EXISTS())
-            {
-                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Expected a file to transpile").log();
-                return EXIT_FAILURE;
-            }
-
-            input_file = *++it;
-            logBuild("Transpiling", input_file);
-
-            auto tcode = eliz::trans_to(input_file);
-            DEBUG << "-- TRANSPILED C CODE --\n" << tcode << "\n-------------------------------\n";
-            std::ofstream(FS::path(input_file).replace_extension("c").string()) << tcode << "\n";
-            continue;
-        }
         else if (arg == "new")
         {
             std::string project_name;
@@ -534,7 +297,7 @@ int handle_argv(std::vector<std::string> argv)
 
             if (it + 1 == argv.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Project type not specified").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Project type not specified").log();
                 return 1;
             }
             else
@@ -544,22 +307,20 @@ int handle_argv(std::vector<std::string> argv)
                     project_type = eliz::ProjectType::MODULE_PROJ;
                 else if (s == "pkg")
                     project_type = eliz::ProjectType::PKG_PROJ;
-                else if (s == "lib")
-                    project_type = eliz::ProjectType::LIB_PROJ;
                 else
                 {
-                    eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Unknown project type: '" + s + "' (only `mod`, `pkg` and `lib` are valid)").log();
+                    eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Unknown project type: '" + s + "' (only `mod`, `pkg` and `lib` are valid)").log();
                     return 1;
                 }
             }
 
             if (it + 1 == argv.end())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, eliz::projTypeToStr(project_type) + " name not specified").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, eliz::projTypeToStr(project_type) + " name not specified").log();
                 return 1;
             }
             project_name = *++it;
-            if (FS::is_directory(project_name) && project_type != eliz::ProjectType::MODULE_PROJ)
+            if (fs::is_directory(project_name) && project_type != eliz::ProjectType::MODULE_PROJ)
             {
                 char user_ans;
                 do
@@ -577,7 +338,7 @@ int handle_argv(std::vector<std::string> argv)
                     std::cin.clear();
                 } while (!std::cin.fail() && tolower(user_ans) != 'y' && tolower(user_ans) != 'n');
             }
-            else if (FS::exists(project_name + ".elz") && project_type == eliz::ProjectType::MODULE_PROJ)
+            else if (fs::exists(project_name + ".elz") && project_type == eliz::ProjectType::MODULE_PROJ)
             {
 
                 char user_ans;
@@ -600,7 +361,7 @@ int handle_argv(std::vector<std::string> argv)
             if (std::find_if(project_name.begin(), project_name.end(), [](auto c)
                              { return !std::isalnum(c); }) != project_name.end())
             {
-                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Invalid " + eliz::projTypeToStr(project_type) + " name: '" + project_name + "' (only letters and numbers are allowed)").log();
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Invalid " + eliz::projTypeToStr(project_type) + " name: '" + project_name + "' (only letters and numbers are allowed)").log();
                 return EXIT_FAILURE;
             }
 
@@ -631,11 +392,11 @@ int handle_argv(std::vector<std::string> argv)
         {
             if (!NEXT_EXISTS())
             {
-                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Missing file to format").log();
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Missing file to format").log();
                 return (EXIT_FAILURE);
             }
 
-            FS::path file = *++it;
+            fs::path file = *++it;
             eliz::format_file(file);
 
             return (EXIT_SUCCESS);
@@ -644,7 +405,7 @@ int handle_argv(std::vector<std::string> argv)
         {
             if (!NEXT_EXISTS())
             {
-                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Missing file to dump").log();
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Missing file to dump").log();
                 return (EXIT_FAILURE);
             }
 
@@ -659,13 +420,13 @@ int handle_argv(std::vector<std::string> argv)
                 }
                 catch (std::invalid_argument &e)
                 {
-                    eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "Incorrect line number: " + *it).log();
+                    eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Incorrect line number: " + *it).log();
                 }
             }
 
-            if (!FS::is_regular_file(FS::path(filename)))
+            if (!fs::is_regular_file(fs::path(filename)))
             {
-                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, false, "File '" + filename + "' not found or unreadable").log();
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "File '" + filename + "' not found or unreadable").log();
                 return (EXIT_FAILURE);
             }
 
@@ -717,14 +478,14 @@ int handle_argv(std::vector<std::string> argv)
         {
             if (!NEXT_EXISTS())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Missing arguments for '" + arg + "'").log();
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Missing arguments for '" + arg + "'").log();
                 break;
             }
             output_file = *++it;
 
-            if (FS::path(output_file).filename().empty())
+            if (fs::path(output_file).filename().empty())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "'" + output_file + "' is not a valid file path").log();
+                eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "'" + output_file + "' is not a valid file path").log();
                 return EXIT_FAILURE;
             }
             continue;
@@ -733,7 +494,7 @@ int handle_argv(std::vector<std::string> argv)
         {
             if (!NEXT_EXISTS())
             {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Missing arguments for '" + arg + "'").log();
+                eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Missing arguments for '" + arg + "'").log();
                 break;
             }
             links.push_back(*++it);
@@ -754,7 +515,7 @@ int handle_argv(std::vector<std::string> argv)
         }
         else
         {
-            eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Unknown command line argument '" + arg + "'").log();
+            eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Unknown command line argument '" + arg + "'").log();
             continue;
         }
     }
@@ -763,24 +524,24 @@ int handle_argv(std::vector<std::string> argv)
     DEBUG << "[DEBUG] Input file: " << input_file << "\n";
     DEBUG << "[DEBUG] Output file: " << output_file << "\n";
 
-    if (!FS::is_regular_file(input_file) && !input_file.empty())
+    if (!fs::is_regular_file(input_file) && !input_file.empty())
     {
-        eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "File '" + input_file + "' does not exist").log();
+        eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "File '" + input_file + "' does not exist").log();
         return EXIT_FAILURE;
     }
 
-    if (FS::path(input_file) == FS::path(output_file) && !input_file.empty() && !output_file.empty())
+    if (fs::path(input_file) == fs::path(output_file) && !input_file.empty() && !output_file.empty())
     {
-        eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "The input file (" + FS::path(input_file).string() + ") and the output file (" + FS::path(output_file).string() + ") are the same").log();
+        eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "The input file (" + fs::path(input_file).string() + ") and the output file (" + fs::path(output_file).string() + ") are the same").log();
         return EXIT_FAILURE;
     }
 
-    auto VALID_EXT = std::vector<std::string>({".elz", ".melz", ".eliz"});
+    const auto VALID_EXT = std::vector<std::string>({".elz", ".melz", ".eliz"});
 
-    if (!ALLOW_ALL_EXT && !input_file.empty() && std::find(VALID_EXT.begin(), VALID_EXT.end(), FS::path(input_file).extension()) == VALID_EXT.end())
+    if (!ALLOW_ALL_EXT && !input_file.empty() && std::find(VALID_EXT.begin(), VALID_EXT.end(), fs::path(input_file).extension()) == VALID_EXT.end())
     {
         std::string ch;
-        std::cout << "The file '" << input_file << "' extension (" << FS::path(input_file).extension() << ") is not a valid Eliz program extension\n";
+        std::cout << "The file '" << input_file << "' extension (" << fs::path(input_file).extension() << ") is not a valid Eliz Program extension\n";
         do
         {
             std::cout << "Do you want to execute it anyway? [y/n]: ";
@@ -797,66 +558,64 @@ int handle_argv(std::vector<std::string> argv)
         }
     }
 
-    if (execution_type != NONE)
-    {
-        std::chrono::time_point<std::chrono::system_clock> compile_start = std::chrono::system_clock::now();
-        // eliz::compile(input_file);
+    if (execution_type == NONE)
+        return 0;
 
-        FS::path fspath{input_file};
+    std::chrono::time_point<std::chrono::system_clock> compile_start = std::chrono::system_clock::now();
+    // eliz::compile(input_file);
 
-        eliz::Module *mod = new eliz::Module(fspath.stem().string(), fspath);
-        mod->compile();
+    fs::path fspath{input_file};
 
-        if (DUMP_AST)
-            eliz::dump_ast();
+    eliz::Module *mod = new eliz::Module(fspath.stem().string(), fspath);
+    mod->compile();
+
+    if (DUMP_AST)
+        eliz::dump_ast();
 
 #ifdef __ELIZ_WINDOWS__
-        eliz::ELLVM = new eliz::ElizLLVM(wstr_to_str(FS::path(input_file)));
+    eliz::ELLVM = new eliz::ElizLLVM(wstr_to_str(fs::path(input_file)));
 #else
-        eliz::ELLVM = new eliz::ElizLLVM(FS::path(input_file));
+    eliz::ELLVM = new eliz::ElizLLVM(fs::path(input_file));
 #endif
 
-        DEBUG << "\nGenerated LLVM-IR:\n\n";
-        eliz::ELLVM->produceOutput(mod->getAST(), output_file, output_file_type, links);
-        DEBUG << "That's it!\n";
+    DEBUG << "\nGenerated LLVM-IR:\n\n";
+    eliz::ELLVM->produceOutput(mod->getAST(), output_file, output_file_type, links);
+    DEBUG << "\nThat's it!\n";
 
-        std::chrono::time_point<std::chrono::system_clock> compile_end = std::chrono::system_clock::now();
-        std::chrono::duration<double> compile_time = compile_end - compile_start;
+    std::chrono::time_point<std::chrono::system_clock> compile_end = std::chrono::system_clock::now();
+    std::chrono::duration<double> compile_time = compile_end - compile_start;
 
-        if (eliz::ELLVM->outputFile.empty())
+    if (eliz::ELLVM->outputFile.empty())
+    {
+        eliz::Exception(eliz::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "Could not create the output").log();
+        return EXIT_FAILURE;
+    }
+
+    _PRINTCOLORED("Build finished ", _GREEN);
+    _PRINTCOLORED(("(" + std::to_string(compile_time.count()) + "s)\n").c_str(), _GRAY);
+
+    if (execution_type == RUN)
+    {
+        if (output_file_type != eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE)
         {
-            eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "Could not create the output").log();
-            return EXIT_FAILURE;
+            eliz::Exception(eliz::ExceptionType::UNHANDLED_EXCEPTION, eliz::Exception::ERR, "The generated output file is not an executable, therefore cannot be run").log();
+            return 1;
         }
 
-        _PRINTCOLORED("Build finished ", _GREEN);
-        _PRINTCOLORED(("(" + std::to_string(compile_time.count()) + "s)\n").c_str(), _GRAY);
+        _PRINTCOLORED("Running ", _GREEN);
+        std::cout << eliz::ELLVM->outputFile << " (module `" << mod->getName() << "`)\n";
 
-        if (execution_type == RUN)
-        {
-            if (output_file_type != eliz::ElizLLVM::OutputFileType::EXECUTABLE_FILE)
-            {
-                eliz::Exception(eliz::UNHANDLED_EXCEPTION, 0, "The generated output file is not an executable, therefore cannot be run").log();
-                return 0;
-            }
+        const int errcode = system(("./" + eliz::ELLVM->outputFile.string()).c_str());
 
-            _PRINTCOLORED("Running", _GREEN);
-            std::cout << " " << eliz::ELLVM->outputFile << " (module `" << mod->getName() << "`)\n";
+        _PRINTCOLORED(("\nProcess finished with exit code: " + std::to_string(WEXITSTATUS(errcode)) + "\n").c_str(), (
+                                                                                                                         WEXITSTATUS(errcode) != 0 ? _RED : _GREEN));
 
-            const int errcode = system(("./" + eliz::ELLVM->outputFile).c_str());
+        if (WEXITSTATUS(errcode) == 160)
+            _PRINTCOLORED("[!] Looks like the Program panicked!\n    Try to fix the code in the indicated file.\n    If it does not help, consider finding some help online!\n\n", _YELLOW);
 
-            _PRINTCOLORED(("\nProcess finished with exit code: " + std::to_string(WEXITSTATUS(errcode)) + "\n").c_str(), (
-                                                                                                                             WEXITSTATUS(errcode) != 0 ? _RED : _GREEN));
+        else if (WEXITSTATUS(errcode) == 139)
+            _PRINTCOLORED("[!] A segmentation fault occured!\n    A SIGSEGV (a.k.a Segmentation fault) is a system error that occur\n    when trying to access an invalid block of memory.\n    This error usually happens when dereferencing invalid pointers.\n\n", _YELLOW);
 
-            if (WEXITSTATUS(errcode) == 160)
-            {
-                _PRINTCOLORED("[!] Looks like the program panicked!\n    Try to fix the code in the indicated file.\n    If it does not help, consider finding some help online!\n\n", _YELLOW);
-            }
-            else if (WEXITSTATUS(errcode) == 139)
-            {
-                _PRINTCOLORED("[!] A segmentation fault occured!\n    A SIGSEGV (a.k.a Segmentation fault) is a system error that occur\n    when trying to access an invalid block of memory.\n    This error usually happens when dereferencing invalid pointers.\n\n", _YELLOW);
-            }
-        }
     }
 
     return 0;
@@ -954,7 +713,7 @@ int main(int argc, char *argv[])
     std::vector<std::string> argvec = argv_to_vec(argc, argv);
     int res = handle_argv(argvec);
 
-    delete eliz::ast;
+    delete eliz::ast::ast;
     delete eliz::ELLVM;
 
     std::chrono::time_point<std::chrono::system_clock> chend = std::chrono::system_clock::now();
