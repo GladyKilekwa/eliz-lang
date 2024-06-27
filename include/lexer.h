@@ -1,137 +1,135 @@
 #pragma once
 
+#include <string>
+#include <vector>
+#include <map>
+#include <optional>
+#include <iterator>
+#include <algorithm>
+#include <cstdint>
+
+
+#include "Eliz.h"
+#include "Loc.h"
+#include "Exception.h"
+
+#include "basic.hpp"
+
 namespace eliz
 {
-    const char *DEFAULT_filename = "<file>";
-
-    typedef struct NodePos
+    enum TokenType
     {
-        uint64_t line = 0;
-        uint64_t start = 0;
-        uint64_t end = 1;
-        std::string file = DEFAULT_filename;
-
-        NodePos(uint64_t Line = 0, uint64_t Start = 0, uint64_t End = 0, std::string File = DEFAULT_filename)
-            : line(Line), start(Start), end(End), file(File) {}
-
-        NodePos(uint64_t Line, uint64_t Start, std::string File)
-            : line(Line), start(Start), file(File) {}
-
-        std::string toString(bool verbose = false)
-        {
-            if (verbose)
-                return "(" + file + ", line: " + std::to_string(line) + ", start: " + std::to_string(start) + ", end: " + std::to_string(end) + ")";
-
-            return file + ":" + std::to_string(line) + ":" + std::to_string(start);
-        }
-    } NodePos;
-
-    enum token_types
-    {
-        KEYWORD,
-        OPERATOR,
-        SYMBOL,
-        CONSTANT,
-        STRING,
-        IDENTIFIER,
-        CHAR,
-        EOFILE,
-        UNDEFINED
+        UndefinedToken = 0,
+        Keyword,
+        Operator,
+        Symbol,
+        Numeric,
+        String,
+        Identifier,
+        Char,
+        EOFile
     };
 
-    std::string END_OF_EXPR{"SEMICOLON"};
+    static const std::map<TokenType, std::string>
+        TOKEN_TYPE_TO_STRING{
+            {Keyword, "KEYWORD"},
+            {Operator, "OPERATOR"},
+            {Symbol, "SYMBOL"},
+            {Numeric, "NUMERIC"},
+            {String, "STRING"},
+            {Identifier, "IDENTIFIER"},
+            {Char, "CHAR"},
+            {EOFile, "EOF"}
+        };
 
-    std::map<eliz::token_types, std::string>
-        TOKEN_TYPE_TO_STRING{{IDENTIFIER, "IDENTIFIER"}, {KEYWORD, "KEYWORD"}, {OPERATOR, "OPERATOR"}, {SYMBOL, "SYMBOL"}, {CONSTANT, "CONSTANT"}, {STRING, "STRING"}, {EOFILE, "EOF"}};
-
-    bsc::triplet_map<std::string, std::string, token_types>
-        TOKENS{
+    static const bsc::triplet_map<std::string, std::string, TokenType>
+        ElizTokens {
             /* Keywords */
-            {"FUNCT", "funct", KEYWORD},
-            {"RETURN", "return", KEYWORD},
-            {"WHILE", "while", KEYWORD},
-            {"FOR", "for", KEYWORD},
-            {"IF", "if", KEYWORD},
-            {"ELSE", "else", KEYWORD},
-            {"VAR", "var", KEYWORD},
-            {"CONST", "const", KEYWORD},
-            {"SWITCH", "switch", KEYWORD},
-            {"CASE", "case", KEYWORD},
-            {"NULL", "null", KEYWORD},
-            {"TRUE", "true", KEYWORD},
-            {"FALSE", "false", KEYWORD},
-            {"STRUCT", "struct", KEYWORD},
-            {"GLOBAL", "global", KEYWORD},
-            {"DO", "do", KEYWORD},
-            {"ALIAS", "alias", KEYWORD},
-            {"VARIADIC", "variadic", KEYWORD},
-            {"IMPORT", "import", KEYWORD},
-            {"CONTINUE", "continue", KEYWORD},
-            {"BREAK", "break", KEYWORD},
-            {"SIZEOF", "sizeof", KEYWORD},
-            {"MODULE", "module", KEYWORD},
-            {"TYPE", "type", KEYWORD},
-            {"DEFER", "defer", KEYWORD},
+            {"FUNCT", "funct", Keyword},
+            {"RETURN", "return", Keyword},
+            {"WHILE", "while", Keyword},
+            {"FOR", "for", Keyword},
+            {"IF", "if", Keyword},
+            {"ELSE", "else", Keyword},
+            {"VAR", "var", Keyword},
+            {"CONST", "const", Keyword},
+            {"SWITCH", "switch", Keyword},
+            {"CASE", "case", Keyword},
+            {"NULL", "null", Keyword},
+            {"TRUE", "true", Keyword},
+            {"FALSE", "false", Keyword},
+            {"STRUCT", "struct", Keyword},
+            {"GLOBAL", "global", Keyword},
+            {"DO", "do", Keyword},
+            {"ALIAS", "alias", Keyword},
+            {"VARIADIC", "variadic", Keyword},
+            {"IMPORT", "import", Keyword},
+            {"CONTINUE", "continue", Keyword},
+            {"BREAK", "break", Keyword},
+            {"SIZEOF", "sizeof", Keyword},
+            {"MODULE", "module", Keyword},
+            {"TYPE", "type", Keyword},
+            {"DEFER", "defer", Keyword},
+            {"PUBLIC", "public", Keyword},
+            {"PRIVATE", "private", Keyword},
             /* Arithmetic tokens */
-            {"OR", "||", OPERATOR},
-            {"AND", "&&", OPERATOR},
-            {"EQ_EQ", "==", OPERATOR},
-            {"NOT_EQ", "!=", OPERATOR},
-            {"LOW_EQ", "<=", OPERATOR},
-            {"SUP_EQ", ">=", OPERATOR},
-            {"LOW", "<", OPERATOR},
-            {"SUP", ">", OPERATOR},
-            {"PP", "++", OPERATOR},
-            {"MM", "--", OPERATOR},
-            {"PL_EQ", "+=", OPERATOR},
-            {"MI_EQ", "-=", OPERATOR},
-            {"TI_EQ", "*=", OPERATOR},
-            {"DI_EQ", "/=", OPERATOR},
-            {"PLUS", "+", OPERATOR},
-            {"MINUS", "-", OPERATOR},
-            {"MUL", "*", OPERATOR},
-            {"DIV", "/", OPERATOR},
-            {"MOD", "%", OPERATOR},
-            {"EQ", "=", OPERATOR},
-            {"ARROW", "->", OPERATOR},
-            {"SCOPE", "::", OPERATOR},
-            // {"POW", "**", OPERATOR},
-            {"BW_LSHIFT", "<<", OPERATOR}, // Bitwise left shift
-            // {"BW_RSHIFT", ">>", OPERATOR}, // Bitwise right shift
-            {"BW_NOT", "~", OPERATOR}, //  Bitwise NOT
-            {"BW_XOR", "^", OPERATOR}, // Bitwise XOR
-            {"BW_OR", "|", OPERATOR},  // Bitwise OR
-            {"BW_AND", "&", OPERATOR}, // Bitwise AND
-            {"NULLISH", "??", OPERATOR},
+            {"OR", "||", Operator},
+            {"AND", "&&", Operator},
+            {"EQ_EQ", "==", Operator},
+            {"NOT_EQ", "!=", Operator},
+            {"LOW_EQ", "<=", Operator},
+            {"GRT_EQ", ">=", Operator},
+            {"LOW", "<", Operator},
+            {"GRT", ">", Operator},
+            {"INCR", "++", Operator},
+            {"DECR", "--", Operator},
+            {"POW", "**", Operator},
+            {"PLUS_EQ", "+=", Operator},
+            {"MINUS_EQ", "-=", Operator},
+            {"MUL_EQ", "*=", Operator},
+            {"DIV_EQ", "/=", Operator},
+            {"PLUS", "+", Operator},
+            {"MINUS", "-", Operator},
+            {"MUL", "*", Operator},
+            {"DIV", "/", Operator},
+            {"MOD", "%", Operator},
+            {"EQ", "=", Operator},
+            {"ARROW", "->", Operator},
+            {"SCOPE", "::", Operator},
+            {"BW_LSHIFT", "<<", Operator},
+            {"BW_RSHIFT", ">>", Operator},
+            {"BW_NOT", "~", Operator},
+            {"BW_XOR", "^", Operator},
+            {"BW_OR", "|", Operator},
+            {"BW_AND", "&", Operator},
             /* Symbols */
-            {"TYPE_SPEC", "@", SYMBOL},
-            {"HASH", "#", SYMBOL},
-            {"L_PAR", "(", SYMBOL},  // Left parenthesis
-            {"R_PAR", ")", SYMBOL},  // Right parenthesis
-            {"L_SBRA", "[", SYMBOL}, // Left square brace
-            {"R_SBRA", "]", SYMBOL}, // Right square brace
-            {"L_CBRA", "{", SYMBOL}, // Left curly brace
-            {"R_CBRA", "}", SYMBOL}, // Right curly brace
-            {"COMMA", ",", SYMBOL},
-            {"DOT", ".", SYMBOL},
-            {"DOLLAR", "$", SYMBOL},
-            {"COLON", ":", SYMBOL},
-            {"SEMICOLON", ";", SYMBOL},
-            {"BANG", "!", SYMBOL},
-            {"QUOTE", "'", SYMBOL},
-            {"ELLIPSIS", "...", SYMBOL}};
-
-    std::vector<std::string> OP_TOKENS;
+            {"TYPE_SPEC", "@", Symbol},
+            {"HASH", "#", Symbol},
+            {"L_PAR", "(", Symbol},
+            {"R_PAR", ")", Symbol}, 
+            {"L_SBRA", "[", Symbol},
+            {"R_SBRA", "]", Symbol}, 
+            {"L_CBRA", "{", Symbol},
+            {"R_CBRA", "}", Symbol},
+            {"COMMA", ",", Symbol},
+            {"DOT", ".", Symbol},
+            {"DOLLAR", "$", Symbol},
+            {"COLON", ":", Symbol},
+            {"SEMICOLON", ";", Symbol},
+            {"BANG", "!", Symbol},
+            {"QUOTE", "'", Symbol},
+            {"ELLIPSIS", "...",Symbol}
+        };
 
     class Token
     {
     public:
-        eliz::token_types type_{OPERATOR};
+        TokenType type_ {Operator};
         std::string name;
         std::string value;
-        NodePos pos;
+        Loc pos;
 
-        Token(token_types token_type, std::string val, std::string name_, NodePos pos_)
+        Token(TokenType token_type, std::string val, std::string name_, Loc pos_)
         {
             type_ = token_type;
             value = val;
@@ -152,7 +150,7 @@ namespace eliz
 
     bool isValidToken(std::string s_)
     {
-        for (auto i : TOKENS)
+        for (auto i : ElizTokens)
         {
             if (i.second == s_)
                 return true;
@@ -163,7 +161,7 @@ namespace eliz
 
     std::string getTokenName(std::string s_)
     {
-        for (auto i : TOKENS)
+        for (auto i : ElizTokens)
         {
             if (i.second == s_)
                 return i.first;
@@ -171,127 +169,128 @@ namespace eliz
         return "<undefined>";
     }
 
-    eliz::token_types getTokenType(std::string s)
+    TokenType getTokenType(std::string s)
     {
-        for (auto i : TOKENS)
+        for (auto i : ElizTokens)
         {
             if (i.second == s)
                 return i.third;
         }
-        return eliz::token_types::UNDEFINED;
+        return TokenType::UndefinedToken;
     }
 
-    class TokenStream : public std::vector<eliz::Token>
-    {
+    class TokenStream : public std::vector<Token> {
     public:
-        TokenStream() = default;
-        TokenStream(std::vector<eliz::Token> &stream_)
-        {
+        TokenStream(std::vector<Token>& stream_) {
             this->assign(stream_.begin(), stream_.end());
         }
+        TokenStream() = default;
     };
 
-    TokenStream lex_out;
-    TokenStream NULL_TokenStream;
+    // The Tokenizer
+    class Lexer {
+    private:
+        std::string _code;
+        fs::path _filename;
+        std::string::iterator _it;
+        uint64_t _line = 1;
+        uint64_t _col = 0;
 
-    class Lexer
-    {
     public:
-        std::string code;
-        fs::path filename;
+        Lexer() {}
 
-        Lexer() = default;
-        Lexer(std::string source_code, fs::path file)
-            : code(source_code), filename(file)
-        {
+        bool isEOF(Token t) {
+            return t.type_ == EOFile;
         }
 
-        bool isEOF(Token t)
-        {
-            return t.type_ == EOFILE;
+        bool isEOF(TokenStream::iterator t) {
+            return t->type_ == EOFile;
         }
 
-        bool isEOF(TokenStream::iterator t)
-        {
-            return t->type_ == EOFILE;
-        }
-
-        size_t get_pos(std::string s, std::string::iterator it)
-        {
+        size_t getDistance(std::string s, std::string::iterator it) {
             return std::distance(s.begin(), it) + 1;
         }
 
         // Convert a character into a string
-        std::string ctos(char c)
-        {
-            std::string s;
-            s.push_back(c);
-            return s;
+        std::string ctos(char c) {
+            return std::string(1, c);
         }
 
-        TokenStream &scan(TokenStream &output = NULL_TokenStream)
+private:
+        auto curr() -> std::optional<char> {
+            if (!at_end())
+                return *_it;
+
+            return std::nullopt;
+        }
+
+        auto next() -> std::optional<char> {
+            if (!at_end(_it + 1))
+                return *(_it + 1);
+
+            return std::nullopt;
+        }
+
+        auto prev() -> std::optional<char> {
+            if (_it == _code.begin())
+                return std::nullopt;
+
+            return *(_it - 1);
+        }
+
+        auto advance() -> void {
+            if (!at_end()) {
+                ++_it;
+                ++_col;
+            }
+        }
+
+        auto advance(int i) -> void {
+            while (!at_end()) {
+                if (i <= 0) break;
+
+                ++_it;
+                ++_col;
+
+                --i;
+            }
+        }
+
+        auto at_end() -> bool {
+            return _it == _code.end();
+        }
+
+        auto at_end(std::string::iterator i) -> bool {
+            return i == _code.end();
+        }
+
+public:
+
+        std::optional<TokenStream> scan(
+            std::string code,
+            fs::path file
+        )
         {
-            // Declare a few variables to help
-            // the lexing
+            _code = code;
+            _filename = file;
+            _it = _code.begin();
+            _col = 0;
+            _line = 1;
+
             TokenStream res;
-            std::string::iterator it = code.begin();
-            unsigned long line = 1;
-            unsigned long col = 0;
-
-/* A bunch of macros to limit repetition */
-// Get the current character (Dereference the iterator)
-#define dit *it
-
-// Get the next character in the stream
-#define dit1 *(it + 1)
-
-// Get the previous character in the stream
-#define dit_1 *(it - 1)
-
-// Increment the iterator if not at the end of the stream,
-// otherwise end the loop
-#define incit                 \
-    {                         \
-        if (it != code.end()) \
-        {                     \
-            it++;             \
-            col++;            \
-        }                     \
-        else                  \
-            break;            \
-    }
-
-// Check if we are not at the end of our stream
-#define notend it != code.end()
-
-// Check if we are at the end of our stream
-#define _end it == code.end()
-
-// Get the current Token position
-#define get_curr_pos() NodePos(line, col, this->filename.string())
-
-            // Check if the current character is a line feed,
-            // if yes, then increment the line counter
-            // and set the "column" at 0
-            // #define check_and_inc_ln() \
-//     if (dit == '\n')       \
-//     {                      \
-//         line++;            \
-//         col = 0;           \
-//     }
 
             // Iterate through the code (std::string)
             // character by character with an std::string::iterator
             // to lex all the tokens
-            while (it != code.end())
+            while (!at_end())
             {
-                // Skip the line if the two first
-                // characters are "//"
-                if (dit == '/' && dit1 == '/')
-                {
-                    while (dit != '\n' && notend)
-                    {
-                        it++;
+                // Skip the line if the two first characters are `//`
+                if (curr().value_or(NULL) == '/' && next().value_or(NULL) == '/') {
+                    while (curr().has_value()) {
+                        if (curr().value() == '\n')
+                            break;
+
+                        advance();
                     }
                 }
 
@@ -299,85 +298,135 @@ namespace eliz
                 // Check if the character is a quote
                 // then save every character in a variable
                 // until it meets another quote
-                if (dit == '"')
+                if (curr().value_or(NULL) == '"')
                 {
                     std::string str;
-                    uint64_t start = col - 1;
-                    uint64_t end = 1;
+                    Loc pos (_filename, _line, _col, _line, _col);
 
-                    it++;
-                    col++;
+                    advance();
 
-                    while (dit != '"' && notend)
+                    while (curr().value_or(NULL) != '"')
                     {
                         // \"
-                        if (dit == '\\' && dit_1 != '\\' && dit1 == '"')
-                            it++;
-                        else if (dit == '\n')
+                        if (curr().value_or(NULL) == '\\' && prev().value_or(NULL) != '\\' && next().value_or(NULL) == '"')
+                            advance();
+
+                        else if (curr().value_or(NULL) == '\n')
                         {
-                            Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "This is not a multiline string", filename.string(), line, start, end).log();
-                            exit(EXIT_FAILURE);
+                            Exception(
+                                ExceptionType::LexicalException,
+                                ExceptionKind::Error,
+                                "This is not a multiline string",
+                                pos
+                            ).log();
+                            
+                            return std::nullopt;
                         }
 
-                        str += dit;
-                        incit;
+                        str += curr().value();
+                        advance();
+
+                        pos.line_end = _line;
+                        pos.col_end = _col;
                     }
 
-                    if (_end)
-                    {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Unterminated string", filename.string(), line, start, end).log();
-                        exit(EXIT_FAILURE);
+                    if (at_end()) {
+                        Exception(
+                            ExceptionType::LexicalException,
+                            ExceptionKind::Error, 
+                            "Unterminated string", 
+                            pos
+                        ).log();
+                        
+                        return std::nullopt;
                     }
 
-                    end = col;
+                    advance();
 
-                    incit;
-
-                    res.push_back(Token(token_types::STRING, str, "<STRING>", NodePos(line, start, end, filename.string())));
+                    res.push_back(
+                        Token(
+                            TokenType::String,
+                            str,
+                            "<string>",
+                            pos
+                        )
+                    );
                 }
 
                 /* Character lexing */
-                if (dit == '\'')
+                if (curr().value_or(NULL) == '\'')
                 {
-                    NodePos position = NodePos(line, col - 1, this->filename.string());
+                    Loc position (_filename, _line, _col, _line, _col);
                     std::string c;
-                    incit;
+                    
+                    advance();
 
-                    if (it == code.end())
+                    if (at_end())
                     {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Unterminated character literal", filename.string(), line, col - 1, col).log();
-                        exit(EXIT_FAILURE);
+                        Exception(
+                            ExceptionType::LexicalException,
+                            ExceptionKind::Error,
+                            "Unterminated character literal",
+                            position
+                        ).log();
+                        
+                        return std::nullopt;
                     }
 
-                    c += dit;
+                    c += curr().value();
 
-                    if (dit == '\\')
+                    if (curr().value() == '\\')
                     {
-                        incit;
-                        if (it == code.end())
+                        advance();
+                        if (at_end())
                         {
-                            Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Unterminated character literal", filename.string(), line, col - 1, col).log();
-                            exit(EXIT_FAILURE);
+                            Exception(
+                                ExceptionType::LexicalException,
+                                ExceptionKind::Error,
+                                "Unterminated character literal",
+                                position
+                            ).log();
+                            
+                            return std::nullopt;
                         }
-                        c += dit;
+                        c += curr().value();
                     }
-                    incit;
+                    
+                    advance();
 
-                    if (it == code.end())
+                    if (at_end())
                     {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Unterminated character literal", filename.string(), line, col - 1, col).log();
-                        exit(EXIT_FAILURE);
+                        Exception(
+                            ExceptionType::LexicalException,
+                            ExceptionKind::Error,
+                            "Unterminated character literal",
+                            position
+                        ).log();
+
+                        return std::nullopt;
                     }
 
-                    if (dit != '\'')
+                    if (curr().value() != '\'')
                     {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Unexpected character '" + std::string(1, dit) + "' while expecting a quote", filename.string(), line, col - 1, col).log();
-                        exit(EXIT_FAILURE);
+                        Exception(
+                            ExceptionType::LexicalException,
+                            ExceptionKind::Error,
+                            "Unexpected character `" + std::string(1, curr().value()) + "` while expecting a quote",
+                            position
+                        ).log();
+                        return std::nullopt;
                     }
 
-                    position.end = col;
-                    incit;
-                    res.push_back(Token(token_types::CHAR, c, "<CHAR>", position));
+                    position.col_end = _col;
+                    advance();
+                    res.push_back(
+                        Token(
+                            TokenType::Char,
+                            c,
+                            "<char>",
+                            position
+                        )
+                    );
                 }
 
                 /* Numeric literals lexing */
@@ -385,119 +434,160 @@ namespace eliz
                 // is a digit, if yes then it saves every
                 // digit until the current character is not
                 // a digit (except for separator like '_' and '.')
-                if (isdigit(dit))
+                if (isdigit(curr().value_or(NULL)))
                 {
-                    NodePos pos(line, col - 1, filename.string());
+                    Loc pos(_filename, _line, _col, _line, _col);
                     std::string num;
                     bool is_fp = false;
 
-                    if (dit == '0')
+                    if (curr().value() == '0')
                     {
                         try
                         {
-                            if (it + 1 != code.end())
+                            if (next().has_value())
                             {
-                                if (dit1 == 'x')
+                                if (next().value() == 'x')
                                 {
-                                    it += 2;
-                                    col += 2;
+                                    advance(2);
+                                    pos.col_end = _col;
 
                                     do
                                     {
-                                        if (isalpha(dit) && !(tolower(dit) == 'a' || tolower(dit) == 'b' || tolower(dit) == 'c' || tolower(dit) == 'd' || tolower(dit) == 'e' || tolower(dit) == 'f'))
+                                        if (isalpha(curr().value()) && !(tolower(curr().value()) >= 'a' && tolower(curr().value()) <= 'f'))
                                         {
-                                            Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Invalid syntax for a hexadecimal number", pos.file, pos.line, pos.start, col).log();
-                                            exit(EXIT_FAILURE);
+                                            Exception(
+                                                ExceptionType::LexicalException,
+                                                ExceptionKind::Error,
+                                                "Invalid syntax for a hexadecimal number",
+                                                pos
+                                            ).log();
+                                            return std::nullopt;
                                         }
 
-                                        num.push_back(dit);
-                                        incit;
-                                    } while (isdigit(dit) || isalpha(dit));
+                                        num.push_back(curr().value());
+                                        advance();
+                                        pos.col_end = _col;
+
+                                    } while (isdigit(curr().value_or(NULL)) || isalpha(curr().value_or(NULL)));
                                     num = "0x" + bsc::toLower(num);
                                     DEBUG << "\nHexadecimal value: (" << num << ")\n";
                                     DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::toLower(num), nullptr, 16)) << ")\n";
                                 }
-                                else if (dit1 == 'b')
+                                else if (next().value() == 'b')
                                 {
-                                    it += 2;
-                                    col += 2;
+                                    advance(2);
+                                    pos.col_end = _col;
 
                                     do
                                     {
-                                        if (dit != '0' && dit != '1')
+                                        if (curr().value() != '0' && curr().value() != '1')
                                         {
-                                            Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Invalid syntax for a binary number", pos.file, pos.line, pos.start, col).log();
-                                            exit(EXIT_FAILURE);
+                                            Exception(
+                                                ExceptionType::LexicalException,
+                                                ExceptionKind::Error,
+                                                "Invalid syntax for a binary number",
+                                                pos
+                                            ).log();
+                                            return std::nullopt;
                                         }
 
-                                        num.push_back(dit);
-                                        incit;
-                                    } while (isdigit(dit));
+                                        num.push_back(curr().value());
+                                        advance();
+                                        pos.col_end = _col;
+
+                                    } while (isdigit(curr().value_or(NULL)));
                                     num = "0b" + num;
                                     DEBUG << "\nBinary value: (" << num << ")\n";
                                     DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::split(num, 'b')[1], nullptr, 2)) << ")\n";
                                 }
-                                else if (dit1 == 'd')
+                                else if (next().value() == 'd')
                                 {
-                                    it += 2;
-                                    col += 2;
+                                    advance(2);
+                                    pos.col_end = _col;
 
                                     do
                                     {
-                                        if (!isdigit(dit))
+                                        if (!isdigit(curr().value()))
                                         {
-                                            Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Invalid syntax for decimal number", pos.file, pos.line, pos.start, col).log();
-                                            exit(EXIT_FAILURE);
+                                            Exception(
+                                                ExceptionType::LexicalException,
+                                                ExceptionKind::Error,
+                                                "Invalid syntax for decimal number",
+                                                pos
+                                            ).log();
+                                            return std::nullopt;
                                         }
 
-                                        num.push_back(dit);
-                                        incit;
+                                        num.push_back(curr().value());
+                                        advance();
+                                        pos.col_end = _col;
 
                                         // if (it + 1 == code.end())
                                         //     break;
-                                    } while (isdigit(dit));
+                                    } while (isdigit(curr().value_or(NULL)));
                                     num = "0d" + num;
                                     DEBUG << "\nDecimal value: (" << num << ")\n";
                                     DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::split(num, 'd')[1], nullptr, 10)) << ")\n";
                                 }
                                 else
                                 {
-                                    if (isalpha(dit1))
-                                        Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::WARNING, "Unknown base with prefix: 0" + std::string(1, dit1), pos.file, pos.line, pos.start, col + 1).log();
+                                    if (isalpha(next().value()))
+                                        Exception(
+                                            ExceptionType::LexicalException,
+                                            ExceptionKind::Warning,
+                                            "Unknown base with prefix: 0" + std::string(1, next().value()),
+                                            pos
+                                        ).log();
                                 }
 
                                 if (!num.empty())
                                 {
-                                    pos.end = col - 1;
-                                    res.push_back(Token(token_types::CONSTANT, num, "<CONSTANT>", pos));
-                                    DEBUG << "Curchar: " << *it << std::endl;
+                                    pos.col_end = _col;
+                                    res.push_back(
+                                        Token(
+                                            TokenType::Numeric,
+                                            num, 
+                                            "<numeric>",
+                                            pos
+                                        )
+                                    );
+                                    DEBUG << "Curchar: " << curr().value_or(' ') << std::endl;
                                     continue;
                                 }
                             }
                         }
                         catch (std::out_of_range &e)
                         {
-                            Exception(SYNTAX_EXCEPTION, Exception::ERR, "Numeric value too large to handle", this->filename.string(), line, col - num.size() - 1, col - 1).log();
-                            exit(EXIT_FAILURE);
+                            Exception(
+                                ExceptionType::SyntaxException,
+                                ExceptionKind::Error,
+                                "Numeric value too large to handle",
+                                pos
+                            ).log();
+                            return std::nullopt;
                         }
                     }
 
-                    while (isdigit(dit) || dit == '.' || dit == '_')
+                    while (isdigit(curr().value_or(NULL)) || curr().value_or(NULL) == '.' || curr().value_or(NULL) == '_')
                     {
-                        if (dit == '.')
+                        if (curr().value() == '.')
                         {
-                            if ((it + 1) != code.end())
+                            if (next().has_value())
                             {
-                                if (!isdigit(dit1))
-                                {
+                                if (!isdigit(next().value()))
                                     break;
-                                }
                             }
 
                             if (is_fp)
                             {
-                                Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "More than one dot is not allowed in a floating point value", filename.string(), line, col).log();
-                                exit(EXIT_FAILURE);
+                                Exception(
+                                    ExceptionType::LexicalException,
+                                    ExceptionKind::Error,
+                                    "More than one dot is not allowed in a floating point value",
+                                    Loc (_filename, _line, _col, _line, _col),
+                                    "Remove this dot"
+                                ).log();
+                                return std::nullopt;
                             }
 
                             is_fp = true;
@@ -508,55 +598,78 @@ namespace eliz
                         // Because in Eliz, when lexing numbers
                         // underscores are just for better
                         // readability
-                        if (dit == '_')
-                        {
-                            incit;
+                        if (curr().value_or(NULL) == '_') {
+                            advance();
                             continue;
                         }
 
-                        num += dit;
-                        incit;
+                        num += curr().value();
+                        advance();
                     }
 
                     if (std::find_if(num.begin(), num.end(), [](auto c)
                                      { return isdigit(c); }) == num.end())
                     {
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Invalid numeric literal", filename.string(), line, col, 1, "Expected at least one digit in the number").log();
-                        exit(EXIT_FAILURE);
+                        Exception(
+                            ExceptionType::LexicalException,
+                            ExceptionKind::Error,
+                            "Invalid numeric literal",
+                            pos,
+                            "Expected at least one digit in the number"
+                        ).log();
+                        return std::nullopt;
                     }
 
-                    pos.end = col - 1;
+                    pos.col_end = _col;
 
                     // Add the number to the list of tokens
-                    res.push_back(Token(token_types::CONSTANT, num, "<CONSTANT>", pos));
+                    res.push_back(
+                        Token(
+                            TokenType::Numeric,
+                            num,
+                            "<numeric>",
+                            pos
+                        )
+                    );
 
                     continue;
                 }
 
-                /* Identifier lexing */
+                /* Identifier and Keyword lexing */
                 // Save everything until the current
                 // character is not an English letter
                 // or an underscore
-                if (isalpha(dit) || dit == '_')
+                if (isalpha(curr().value_or(NULL)) || curr().value_or(NULL) == '_')
                 {
                     std::string id;
-                    uint64_t start = (line > 1 ? col - 1 : col);
-                    uint64_t end = 1;
+                    Loc pos (_filename, _line, _col, _line, _col);
 
-                    while (isalnum(dit) || dit == '_')
-                    {
-                        id += dit;
-                        incit;
+                    while (isalnum(curr().value()) || curr().value() == '_') {
+                        id += curr().value();
+                        advance();
                     }
 
-                    end = (line > 1 ? col - 1 : col);
+                    pos.col_end = _col;
 
-                    if (isValidToken(id))
-                    {
-                        res.push_back(Token(token_types::KEYWORD, id, getTokenName(id), NodePos(line, start, end, filename.string())));
+                    if (isValidToken(id)) {
+                        res.push_back(
+                            Token(
+                                TokenType::Keyword,
+                                id,
+                                getTokenName(id),
+                                pos
+                            )
+                        );
                     }
                     else
-                        res.push_back(Token(token_types::IDENTIFIER, id, "<IDENTIFIER>", NodePos(line, start, end, filename.string())));
+                        res.push_back(
+                            Token(
+                                TokenType::Identifier,
+                                id,
+                                "<identifier>",
+                                pos
+                            )
+                        );
 
                     continue;
                 }
@@ -564,46 +677,64 @@ namespace eliz
                 /* Operator and Symbol lexing */
                 // Check if the current character is not
                 // a whitespace, a line feed or a tab
-                if (!bsc::isBlankChar(dit) && dit != '\n' && dit != '\t')
+                if (!bsc::isBlankChar(curr().value_or(NULL)) && curr().value_or(NULL) != '\n' && curr().value_or(NULL) != '\t')
                 {
-                    // Check if the Token found is
-                    // a valid eliz Token
+                    // Check if the Token found is a valid eliz Token
                     // otherwise print an error
-                    if (isValidToken(ctos(dit)))
+                    if (isValidToken(std::string(1, curr().value())))
                     {
-                        std::string sym = ctos(dit);
-                        uint64_t start = (line > 1 ? col - 1 : col);
-                        while (isValidToken(sym + dit1))
+                        std::string sym = std::string(1, curr().value());
+                        Loc pos (_filename, _line, _col, _line, _col);
+
+                        while (isValidToken(sym + next().value_or(' ')))
                         {
-                            sym += dit1;
-                            incit;
+                            sym += next().value();
+                            advance();
                         }
-                        uint64_t end = start + sym.size();
-                        res.push_back(Token(getTokenType(sym), sym, getTokenName(sym), NodePos(line, start, end, filename.string())));
+
+                        pos.col_end = _col;
+                        res.push_back(
+                            Token(
+                                getTokenType(sym),
+                                sym,
+                                getTokenName(sym),
+                                pos
+                            )
+                        );
                     }
                     else
                     {
                         // Unexpected character found
-                        Exception(ExceptionType::LEXICAL_EXCEPTION, Exception::ERR, "Unexpected character: '" + ctos(dit) + "'", filename.string(), line, col - 1).log();
-                        exit(EXIT_FAILURE);
+                        Exception(
+                            ExceptionType::LexicalException,
+                            ExceptionKind::Error,
+                            "Unexpected character: '" + std::string(1, curr().value()) + "'",
+                            Loc (_filename, _line, _col, _line, _col)
+                        ).log();
+
+                        return std::nullopt;
                     }
                 }
 
-                if (dit == '\n')
-                {
-                    line++;
-                    col = 0;
+                if (curr().value_or(NULL) == '\n') {
+                    _line++;
+                    _col = 0;
                 }
-                incit;
+                
+                advance();
             }
 
             // Append the EOF (End Of File) Token;
             // used to determine if we are at
             // the end of our Token stream
-            res.push_back(Token(token_types::EOFILE, "<EOF>", "<EOF>", get_curr_pos()));
-
-            // Write to the given Token stream
-            output = res;
+            res.push_back(
+                Token(
+                    TokenType::EOFile,
+                    "<EOF>",
+                    "<EOF>",
+                    Loc(_filename, _line, _col, _line, _col)
+                )
+            );
 
             return res;
         }

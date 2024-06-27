@@ -1,1 +1,0 @@
-clang++ -O3 -o main `llvm-config --cxxflags --ldflags --system-libs --libs core orcjit native` -std=c++17 main.cpp -w -fexceptions -lstdc++fs

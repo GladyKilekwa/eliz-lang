@@ -1,0 +1,8 @@
+// TrafficLight
+module main;
+import "ESL/IO";
+
+funct @i32 main(argc @i32, argv @**i8) {
+    Println("Hello, world!");
+    ``
+}

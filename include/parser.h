@@ -2,16 +2,12 @@
 
 namespace eliz
 {
-    namespace AST
+    namespace ast
     {
-        Program *ast = new Program;
-        node_attr global_attr;
-
         class Parser
         {
         private:
-            TokenStream tok_list;
-            std::string file;
+            TokenStream tok_stream;
             TokenStream::iterator curtok_ptr{tok_list.begin()};
             eliz::Token curtok{*curtok_ptr};
             Module *parent_module{nullptr};
@@ -31,8 +27,7 @@ namespace eliz
 
             eliz::Token advance()
             {
-                curtok_ptr++;
-                curtok = *curtok_ptr;
+                curtok = *++curtok_ptr;
                 return *(curtok_ptr - 1);
             }
 
@@ -128,16 +123,13 @@ namespace eliz
 
             void parse_flags()
             {
-                if (curtok.name == "GLOBAL")
-                {
+                auto tk = eat(KEYWORD);
+                if (tk.name == "GLOBAL")
                     global_flag = true;
-                    eat(KEYWORD);
-                }
-                else if (curtok.name == "VARIADIC")
-                {
+                
+                else if (tk.name == "VARIADIC")
                     variadic_flag = true;
-                    eat(KEYWORD);
-                }
+                
             }
 
             Stmt *parse_stmt()

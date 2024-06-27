@@ -846,8 +846,7 @@ namespace bsc
                 return *this;
             }
 
-            JSONValue *getValueFromKey(std::string Key)
-            {
+            JSONValue *getValueFromKey(std::string Key) {
                 return mDic.at(Key);
             }
 
@@ -900,8 +899,7 @@ namespace bsc
             // Retrieves a value from the JSON file
             JSONValue *getValueFromKey(std::string Key)
             {
-                if (mMainObj == nullptr)
-                {
+                if (mMainObj == nullptr) {
                     throw std::domain_error("bsc::JSON (JSONFile): Failed to get value from key. [MAIN_OBJ_NULL]");
                 }
 

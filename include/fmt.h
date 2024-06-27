@@ -1,7 +1,8 @@
 #pragma once
 
-#if defined(WIN32) || defined(_WIN32) || defined(__WIN32__) || defined(__NT__)
-#include <windows.h>
+#include "Eliz.h"
+
+#ifdef __ELIZ_WINDOWS__
 #define _RED 0x0C
 #define _GREEN 0x0A
 #define _YELLOW 0x0E
@@ -22,7 +23,7 @@ HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
         SetConsoleTextAttribute(__h, _DEFAULT); \
     } while (false)
 
-#elif __APPLE__ || __linux__
+#elif defined(__ELIZ_APPLE__) || defined(__ELIZ_LINUX__)
 #define _RED 31
 #define _GREEN 32
 #define _YELLOW 33
@@ -135,6 +136,8 @@ namespace eliz
             {"false", THLTokenType::THL_KEYWORD_1},
             {"module", THLTokenType::THL_KEYWORD_1},
             {"global", THLTokenType::THL_KEYWORD_1},
+            {"public", THLTokenType::THL_KEYWORD_1},
+            {"private", THLTokenType::THL_KEYWORD_1},
 
             {"return", THLTokenType::THL_KEYWORD_2},
             {"if", THLTokenType::THL_KEYWORD_2},

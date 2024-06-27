@@ -1,10 +1,24 @@
 #include <iostream>
 #include <vector>
-#include <stdlib.h>
+#include <cstdlib>
+#include <iterator>
+#include <string>
 
 
 int main() {
-    std::cout << "Hello!\n";
+    // std::vector<int> v { 1, 3, 12, 54, 98 };
+    std::string v ("Bonjour!");
+
+    auto i = v.begin();
+    auto e = v.end();
+
+    i--; e++;
+
+    std::cout << std::boolalpha;
+    
+    std::cout << (i == v.end()) << "\n";
+    std::cout << (e == v.end()) << "\n";
+
     return 0;
 }
 

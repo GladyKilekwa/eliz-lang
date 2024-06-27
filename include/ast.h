@@ -1,233 +1,22 @@
 #pragma once
 
+#include "Eliz.h"
+#include "Loc.h"
+
 namespace eliz
 {
     namespace ast
     {
-        /* Type representation */
-        class EType
-        {
-        public:
-            enum ETypeTag
-            {
-                UNKNOWN_TYPE,
-                BASE_TYPE,
-                POINTER_TO,
-                ARRAY_OF,
-                TUPLE_TYPE,
-                GENERIC_TYPE
-            } tag;
-            NodePos position;
-            EType()
-            {
-                tag = UNKNOWN_TYPE;
-            }
-        };
-
-        class BaseType : public EType
-        {
-        public:
-            std::string id;
-            BaseType(std::string Identifier) : id(Identifier)
-            {
-                tag = BASE_TYPE;
-            }
-            BaseType()
-            {
-                tag = BASE_TYPE;
-            }
-        };
-        class PointerTo : public EType
-        {
-        public:
-            EType *pointed;
-            PointerTo(EType *Pointed) : pointed(Pointed)
-            {
-                tag = POINTER_TO;
-            }
-            PointerTo()
-            {
-                tag = POINTER_TO;
-            }
-        };
-        class ArrayOf : public EType
-        {
-        public:
-            EType *elemType;
-            uint32_t size;
-            ArrayOf(EType *ElementsType, uint32_t ArraySize) : elemType(ElementsType), size(ArraySize)
-            {
-                tag = ARRAY_OF;
-            }
-            ArrayOf()
-            {
-                tag = ARRAY_OF;
-            }
-        };
-        class TupleTy : public EType
-        {
-        public:
-            std::vector<EType *> elements;
-
-            TupleTy(std::vector<EType *> Elements) : elements(Elements)
-            {
-                tag = TUPLE_TYPE;
-            }
-
-            TupleTy()
-            {
-                tag = TUPLE_TYPE;
-            }
-        };
-        class GenericTy : public EType
-        {
-        public:
-            BaseType *base;
-            std::vector<EType *> parameters;
-
-            GenericTy(BaseType *Base, std::vector<EType *> GenericParameters)
-                : base(Base), parameters(GenericParameters)
-            {
-                tag = GENERIC_TYPE;
-            }
-
-            GenericTy(std::string Base, std::vector<EType *> GenericParameters)
-                : parameters(GenericParameters)
-            {
-                base = new BaseType(Base);
-                tag = GENERIC_TYPE;
-            }
-
-            GenericTy()
-            {
-                tag = GENERIC_TYPE;
-            }
-        };
-
-        class CodegenContext
-        {
-        public:
-            bool load = true;
-            llvm::BasicBlock *continueBB = nullptr;
-            llvm::BasicBlock *endBB = nullptr;
-            std::vector<llvm::Type *> genericParams;
-            bool genericGen = false;
-            std::string namespaceID;
-            llvm::Type *ty = nullptr;
-            bool modifyValue = false;
-
-            CodegenContext(bool Load, llvm::BasicBlock *ContinueBB = nullptr, llvm::BasicBlock *EndBB = nullptr, std::vector<llvm::Type *> GenericParams = {}, std::string NamespaceID = "", llvm::Type *Type = nullptr, bool ModifyingValue = false, bool GenericGen = false) : load(Load), continueBB(ContinueBB), endBB(EndBB), genericParams(GenericParams), namespaceID(NamespaceID), ty(Type), modifyValue(ModifyingValue), genericGen(GenericGen)
-            {
-            }
-
-            CodegenContext(llvm::Type *Type) : ty(Type) {}
-
-            CodegenContext &setGeneric(std::vector<llvm::Type *> GenericParameters, bool Gen = true)
-            {
-                this->genericGen = Gen;
-                this->genericParams = GenericParameters;
-
-                return *this;
-            }
-
-            bool isGeneratingGen()
-            {
-                return this->genericGen;
-            }
-
-            CodegenContext &setContinueBB(llvm::BasicBlock *BB = nullptr)
-            {
-                this->continueBB = BB;
-
-                return *this;
-            }
-
-            CodegenContext &setEndBB(llvm::BasicBlock *BB = nullptr)
-            {
-                this->endBB = BB;
-
-                return *this;
-            }
-
-            CodegenContext &setLoad(bool Load = true)
-            {
-                this->load = Load;
-
-                return *this;
-            }
-
-            CodegenContext(){};
-            ~CodegenContext() = default;
-
-            bool inNamespace()
-            {
-                return !this->namespaceID.empty();
-            }
-
-            std::string getNamespaceString()
-            {
-                return this->namespaceID.empty() ? "" : this->namespaceID + "::";
-            }
-        };
-
-        std::string typeToStr(EType *ty);
-
-        typedef struct node_attr
-        {
-        private:
-            std::map<std::string, bool> mBoolAttrs;
-            std::map<std::string, EType *> mTypeAttrs;
-            // Other attributes will be added later
-        public:
-            node_attr() {}
-
-            node_attr setAttr(std::string attrName, bool attrVal = true)
-            {
-                mBoolAttrs[attrName] = attrVal;
-                return *this;
-            }
-
-            node_attr setAttr(std::string attrName, EType *attrVal)
-            {
-                mTypeAttrs[attrName] = attrVal;
-                return *this;
-            }
-
-            bool hasBoolAttr(std::string attrName)
-            {
-                return mBoolAttrs.count(attrName) > 0;
-            }
-
-            bool hasTypeAttr(std::string attrName)
-            {
-                return mTypeAttrs.count(attrName) > 0;
-            }
-
-            bool getBoolAttr(std::string attrName, bool defaultValue = false)
-            {
-                if (hasBoolAttr(attrName))
-                    return mBoolAttrs.at(attrName);
-
-                return defaultValue;
-            }
-
-            EType *getTypeAttr(std::string attrName, EType *defaultValue = nullptr)
-            {
-                if (hasTypeAttr(attrName))
-                    return mTypeAttrs.at(attrName);
-
-                return defaultValue;
-            }
-        } node_attr;
-
+        class CodegenCtx;
         /* AST nodes */
         class Stmt
         {
         public:
-            typedef enum NodeKind
+            enum StmtNodeKind
             {
                 DEFAULT = 0,
                 PROGRAM,
+
                 // Expressions
                 EXPR,
                 ASSIGN_EXPR,
@@ -247,6 +36,7 @@ namespace eliz
                 NULL_EXPR,
                 CHAR_EXPR,
                 IF_EXPR,
+                
                 // Statements
                 VAR_DECL_STMT,
                 FUNC_DEF_STMT,
@@ -264,17 +54,14 @@ namespace eliz
                 BREAK_STMT,
                 MODULE_DECL,
                 DEFER_STMT
-            } NodeKind;
-            NodeKind tag;
-            NodePos position;
-            node_attr attr;
+            } tag;
+            Loc loc;
 
-            Stmt()
-            {
+            Stmt() {
                 tag = DEFAULT;
             }
             virtual ~Stmt() {}
-            virtual llvm::Value *codegen(CodegenContext)
+            virtual llvm::Value* codegen(CodegenCtx)
             {
                 std::cerr << "Uimplemented Stmt::codegen()\n";
                 return nullptr;
