@@ -661,7 +661,8 @@ namespace bsc
             JSON_OBJECT,
             JSON_NUMBER,
             JSON_STRING,
-            JSON_ARRAY
+            JSON_ARRAY,
+            JSON_BOOL
         };
 
         class JSONValue;
@@ -672,18 +673,21 @@ namespace bsc
 
         std::string format(std::string);
 
-        class JSONValue
-        {
+        class JSONValue {
         protected:
             JSONValueType mTag = JSONValueType::JSON_UNKNOWN;
 
         public:
-            JSONValue()
-            {
+            JSONValue() {
                 mTag = JSONValueType::JSON_UNKNOWN;
             }
 
+            virtual operator JSONValue() {
+                return static_cast<JSONValue>(*this);
+            }
+
             virtual ~JSONValue() {}
+
 
             JSONValueType getType()
             {
@@ -703,8 +707,7 @@ namespace bsc
 
         // Represents a JSON String
         // e.g. "John Doe"
-        class String : public JSONValue
-        {
+        class String : public JSONValue {
         protected:
             std::string mValue;
 
@@ -732,8 +735,7 @@ namespace bsc
 
         // Represents a JSON Array
         // e.g. ["file.txt", "main.elz", "src/source.cpp"]
-        class Array : public JSONValue
-        {
+        class Array : public JSONValue {
         private:
             std::vector<JSONValue *> mValues;
 
@@ -770,8 +772,7 @@ namespace bsc
 
         // Represents a JSON Number
         // e.g. 13912
-        class Number : public JSONValue
-        {
+        class Number : public JSONValue {
         private:
             double mValue;
 
@@ -792,13 +793,32 @@ namespace bsc
             }
         };
 
+        // Represents a boolean value (either `true` or `false`)
+        class Boolean : public JSONValue {
+        private:
+            bool mValue = false;
+
+        public:
+            Boolean(bool Value) : mValue(Value)
+            {
+                mTag = JSONValueType::JSON_BOOL;
+            }
+
+            bool getValue() {
+                return mValue;
+            }
+
+            std::string toString() override {
+                return mValue ? "true" : "false";
+            }
+        };
+
         // Represents a JSON object
         // e.g. {
         //  "country": "UK",
         //  "currency": "pound"
         // }
-        class Object : public JSONValue
-        {
+        class Object : public JSONValue {
         protected:
             std::unordered_map<std::string, JSONValue *> mDic; // Dictionary of key-pair values
 
@@ -887,13 +907,16 @@ namespace bsc
             STDFS::path mFilePath;
 
         public:
-            JSONFile(STDFS::path FilePath, Object *MainObj = new Object())
+            JSONFile(STDFS::path FilePath, Object *MainObj = new Object)
                 : mFilePath(FilePath), mMainObj(MainObj)
             {
-                if (!STDFS::is_regular_file(FilePath))
-                {
+                if (!STDFS::is_regular_file(FilePath)) {
                     throw STDFS::filesystem_error("bsc::JSON (JSONFile): File " + FilePath.string() + " not found. [FILE_NOT_FOUND]", FilePath, std::error_code());
                 }
+            }
+
+            ~JSONFile() {
+                delete mMainObj;
             }
 
             // Retrieves a value from the JSON file

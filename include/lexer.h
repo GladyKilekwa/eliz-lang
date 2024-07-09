@@ -17,176 +17,6 @@
 
 namespace eliz
 {
-    enum TokenType
-    {
-        UndefinedToken = 0,
-        Keyword,
-        Operator,
-        Symbol,
-        Numeric,
-        String,
-        Identifier,
-        Char,
-        EOFile
-    };
-
-    static const std::map<TokenType, std::string>
-        TOKEN_TYPE_TO_STRING{
-            {Keyword, "KEYWORD"},
-            {Operator, "OPERATOR"},
-            {Symbol, "SYMBOL"},
-            {Numeric, "NUMERIC"},
-            {String, "STRING"},
-            {Identifier, "IDENTIFIER"},
-            {Char, "CHAR"},
-            {EOFile, "EOF"}
-        };
-
-    static const bsc::triplet_map<std::string, std::string, TokenType>
-        ElizTokens {
-            /* Keywords */
-            {"FUNCT", "funct", Keyword},
-            {"RETURN", "return", Keyword},
-            {"WHILE", "while", Keyword},
-            {"FOR", "for", Keyword},
-            {"IF", "if", Keyword},
-            {"ELSE", "else", Keyword},
-            {"VAR", "var", Keyword},
-            {"CONST", "const", Keyword},
-            {"SWITCH", "switch", Keyword},
-            {"CASE", "case", Keyword},
-            {"NULL", "null", Keyword},
-            {"TRUE", "true", Keyword},
-            {"FALSE", "false", Keyword},
-            {"STRUCT", "struct", Keyword},
-            {"GLOBAL", "global", Keyword},
-            {"DO", "do", Keyword},
-            {"ALIAS", "alias", Keyword},
-            {"VARIADIC", "variadic", Keyword},
-            {"IMPORT", "import", Keyword},
-            {"CONTINUE", "continue", Keyword},
-            {"BREAK", "break", Keyword},
-            {"SIZEOF", "sizeof", Keyword},
-            {"MODULE", "module", Keyword},
-            {"TYPE", "type", Keyword},
-            {"DEFER", "defer", Keyword},
-            {"PUBLIC", "public", Keyword},
-            {"PRIVATE", "private", Keyword},
-            /* Arithmetic tokens */
-            {"OR", "||", Operator},
-            {"AND", "&&", Operator},
-            {"EQ_EQ", "==", Operator},
-            {"NOT_EQ", "!=", Operator},
-            {"LOW_EQ", "<=", Operator},
-            {"GRT_EQ", ">=", Operator},
-            {"LOW", "<", Operator},
-            {"GRT", ">", Operator},
-            {"INCR", "++", Operator},
-            {"DECR", "--", Operator},
-            {"POW", "**", Operator},
-            {"PLUS_EQ", "+=", Operator},
-            {"MINUS_EQ", "-=", Operator},
-            {"MUL_EQ", "*=", Operator},
-            {"DIV_EQ", "/=", Operator},
-            {"PLUS", "+", Operator},
-            {"MINUS", "-", Operator},
-            {"MUL", "*", Operator},
-            {"DIV", "/", Operator},
-            {"MOD", "%", Operator},
-            {"EQ", "=", Operator},
-            {"ARROW", "->", Operator},
-            {"SCOPE", "::", Operator},
-            {"BW_LSHIFT", "<<", Operator},
-            {"BW_RSHIFT", ">>", Operator},
-            {"BW_NOT", "~", Operator},
-            {"BW_XOR", "^", Operator},
-            {"BW_OR", "|", Operator},
-            {"BW_AND", "&", Operator},
-            /* Symbols */
-            {"TYPE_SPEC", "@", Symbol},
-            {"HASH", "#", Symbol},
-            {"L_PAR", "(", Symbol},
-            {"R_PAR", ")", Symbol}, 
-            {"L_SBRA", "[", Symbol},
-            {"R_SBRA", "]", Symbol}, 
-            {"L_CBRA", "{", Symbol},
-            {"R_CBRA", "}", Symbol},
-            {"COMMA", ",", Symbol},
-            {"DOT", ".", Symbol},
-            {"DOLLAR", "$", Symbol},
-            {"COLON", ":", Symbol},
-            {"SEMICOLON", ";", Symbol},
-            {"BANG", "!", Symbol},
-            {"QUOTE", "'", Symbol},
-            {"ELLIPSIS", "...",Symbol}
-        };
-
-    class Token
-    {
-    public:
-        TokenType type_ {Operator};
-        std::string name;
-        std::string value;
-        Loc pos;
-
-        Token(TokenType token_type, std::string val, std::string name_, Loc pos_)
-        {
-            type_ = token_type;
-            value = val;
-            name = name_;
-            pos = pos_;
-        }
-
-        Token() = default;
-
-        bool operator==(const Token t)
-        {
-            return (
-                this->name == t.name &&
-                this->type_ == t.type_ &&
-                this->value == t.value);
-        }
-    };
-
-    bool isValidToken(std::string s_)
-    {
-        for (auto i : ElizTokens)
-        {
-            if (i.second == s_)
-                return true;
-        }
-
-        return false;
-    }
-
-    std::string getTokenName(std::string s_)
-    {
-        for (auto i : ElizTokens)
-        {
-            if (i.second == s_)
-                return i.first;
-        }
-        return "<undefined>";
-    }
-
-    TokenType getTokenType(std::string s)
-    {
-        for (auto i : ElizTokens)
-        {
-            if (i.second == s)
-                return i.third;
-        }
-        return TokenType::UndefinedToken;
-    }
-
-    class TokenStream : public std::vector<Token> {
-    public:
-        TokenStream(std::vector<Token>& stream_) {
-            this->assign(stream_.begin(), stream_.end());
-        }
-        TokenStream() = default;
-    };
-
     // The Tokenizer
     class Lexer {
     private:
@@ -199,21 +29,12 @@ namespace eliz
     public:
         Lexer() {}
 
-        bool isEOF(Token t) {
+        static bool is_eof(Token t) {
             return t.type_ == EOFile;
         }
 
-        bool isEOF(TokenStream::iterator t) {
+        static bool is_eof(TokenStream::iterator t) {
             return t->type_ == EOFile;
-        }
-
-        size_t getDistance(std::string s, std::string::iterator it) {
-            return std::distance(s.begin(), it) + 1;
-        }
-
-        // Convert a character into a string
-        std::string ctos(char c) {
-            return std::string(1, c);
         }
 
 private:
@@ -271,6 +92,7 @@ public:
             fs::path file
         )
         {
+            // eliz::debug("[Lexer.h] Lexer::scan(): [1]");
             _code = code;
             _filename = file;
             _it = _code.begin();
@@ -279,6 +101,8 @@ public:
 
             TokenStream res;
 
+            // eliz::debug("[Lexer.h] Lexer::scan(): [2]");
+
             // Iterate through the code (std::string)
             // character by character with an std::string::iterator
             // to lex all the tokens
@@ -286,12 +110,16 @@ public:
             {
                 // Skip the line if the two first characters are `//`
                 if (curr().value_or(NULL) == '/' && next().value_or(NULL) == '/') {
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [3]");
+
                     while (curr().has_value()) {
                         if (curr().value() == '\n')
                             break;
 
                         advance();
                     }
+
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [4]");
                 }
 
                 /* String lexing */
@@ -300,17 +128,22 @@ public:
                 // until it meets another quote
                 if (curr().value_or(NULL) == '"')
                 {
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [5]");
                     std::string str;
                     Loc pos (_filename, _line, _col, _line, _col);
 
                     advance();
 
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [6]");
+
                     while (curr().value_or(NULL) != '"')
                     {
+                        // eliz::debug("[Lexer.h] Lexer::scan(): [7]");
                         // \"
-                        if (curr().value_or(NULL) == '\\' && prev().value_or(NULL) != '\\' && next().value_or(NULL) == '"')
+                        if (curr().value_or(NULL) == '\\' && prev().value_or(NULL) != '\\' && next().value_or(NULL) == '"') {
                             advance();
-
+                            // eliz::debug("[Lexer.h] Lexer::scan(): [8]");
+                        }
                         else if (curr().value_or(NULL) == '\n')
                         {
                             Exception(
@@ -323,12 +156,17 @@ public:
                             return std::nullopt;
                         }
 
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [9]");
+
                         str += curr().value();
                         advance();
 
                         pos.line_end = _line;
                         pos.col_end = _col;
                     }
+
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [10]");
+
 
                     if (at_end()) {
                         Exception(
@@ -341,6 +179,9 @@ public:
                         return std::nullopt;
                     }
 
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [11]");
+
+
                     advance();
 
                     res.push_back(
@@ -351,11 +192,16 @@ public:
                             pos
                         )
                     );
+
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [12]");
+
                 }
 
                 /* Character lexing */
                 if (curr().value_or(NULL) == '\'')
                 {
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [13]");
+
                     Loc position (_filename, _line, _col, _line, _col);
                     std::string c;
                     
@@ -372,6 +218,8 @@ public:
                         
                         return std::nullopt;
                     }
+
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [14]");
 
                     c += curr().value();
 
@@ -390,6 +238,8 @@ public:
                             return std::nullopt;
                         }
                         c += curr().value();
+
+                        // eliz::debug("[Lexer.h] Lexer::scan(): [15]");
                     }
                     
                     advance();
@@ -405,6 +255,8 @@ public:
 
                         return std::nullopt;
                     }
+
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [16]");
 
                     if (curr().value() != '\'')
                     {
@@ -427,6 +279,8 @@ public:
                             position
                         )
                     );
+
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [17]");
                 }
 
                 /* Numeric literals lexing */
@@ -436,6 +290,8 @@ public:
                 // a digit (except for separator like '_' and '.')
                 if (isdigit(curr().value_or(NULL)))
                 {
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [18]");
+
                     Loc pos(_filename, _line, _col, _line, _col);
                     std::string num;
                     bool is_fp = false;
@@ -446,6 +302,8 @@ public:
                         {
                             if (next().has_value())
                             {
+                                // eliz::debug("[Lexer.h] Lexer::scan(): [19]");
+
                                 if (next().value() == 'x')
                                 {
                                     advance(2);
@@ -453,6 +311,7 @@ public:
 
                                     do
                                     {
+                                        // eliz::debug("[Lexer.h] Lexer::scan(): [20]");
                                         if (isalpha(curr().value()) && !(tolower(curr().value()) >= 'a' && tolower(curr().value()) <= 'f'))
                                         {
                                             Exception(
@@ -472,14 +331,17 @@ public:
                                     num = "0x" + bsc::toLower(num);
                                     DEBUG << "\nHexadecimal value: (" << num << ")\n";
                                     DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::toLower(num), nullptr, 16)) << ")\n";
+                                    // eliz::debug("[Lexer.h] Lexer::scan(): [21]");
                                 }
                                 else if (next().value() == 'b')
                                 {
+                                    // eliz::debug("[Lexer.h] Lexer::scan(): [22]");
                                     advance(2);
                                     pos.col_end = _col;
 
                                     do
                                     {
+                                        // eliz::debug("[Lexer.h] Lexer::scan(): [23]");
                                         if (curr().value() != '0' && curr().value() != '1')
                                         {
                                             Exception(
@@ -499,14 +361,19 @@ public:
                                     num = "0b" + num;
                                     DEBUG << "\nBinary value: (" << num << ")\n";
                                     DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::split(num, 'b')[1], nullptr, 2)) << ")\n";
+                                    // eliz::debug("[Lexer.h] Lexer::scan(): [24]");
                                 }
                                 else if (next().value() == 'd')
                                 {
+                                    // eliz::debug("[Lexer.h] Lexer::scan(): [25]");
+
                                     advance(2);
                                     pos.col_end = _col;
 
                                     do
                                     {
+                                        // eliz::debug("[Lexer.h] Lexer::scan(): [26]");
+
                                         if (!isdigit(curr().value()))
                                         {
                                             Exception(
@@ -528,9 +395,14 @@ public:
                                     num = "0d" + num;
                                     DEBUG << "\nDecimal value: (" << num << ")\n";
                                     DEBUG << "Normal value: (" << std::to_string(std::stoul(bsc::split(num, 'd')[1], nullptr, 10)) << ")\n";
+
+                                    // eliz::debug("[Lexer.h] Lexer::scan(): [27]");
+
                                 }
                                 else
                                 {
+                                    // eliz::debug("[Lexer.h] Lexer::scan(): [28]");
+
                                     if (isalpha(next().value()))
                                         Exception(
                                             ExceptionType::LexicalException,
@@ -540,8 +412,13 @@ public:
                                         ).log();
                                 }
 
+                                // eliz::debug("[Lexer.h] Lexer::scan(): [29]");
+
+
                                 if (!num.empty())
                                 {
+                                    // eliz::debug("[Lexer.h] Lexer::scan(): [30]");
+
                                     pos.col_end = _col;
                                     res.push_back(
                                         Token(
@@ -568,8 +445,13 @@ public:
                         }
                     }
 
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [31]");
+
+
                     while (isdigit(curr().value_or(NULL)) || curr().value_or(NULL) == '.' || curr().value_or(NULL) == '_')
                     {
+                        // eliz::debug("[Lexer.h] Lexer::scan(): [32]");
+
                         if (curr().value() == '.')
                         {
                             if (next().has_value())
@@ -607,6 +489,9 @@ public:
                         advance();
                     }
 
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [33]");
+
+
                     if (std::find_if(num.begin(), num.end(), [](auto c)
                                      { return isdigit(c); }) == num.end())
                     {
@@ -641,6 +526,8 @@ public:
                 // or an underscore
                 if (isalpha(curr().value_or(NULL)) || curr().value_or(NULL) == '_')
                 {
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [33]");
+
                     std::string id;
                     Loc pos (_filename, _line, _col, _line, _col);
 
@@ -679,6 +566,8 @@ public:
                 // a whitespace, a line feed or a tab
                 if (!bsc::isBlankChar(curr().value_or(NULL)) && curr().value_or(NULL) != '\n' && curr().value_or(NULL) != '\t')
                 {
+                    // eliz::debug("[Lexer.h] Lexer::scan(): [34]");
+
                     // Check if the Token found is a valid eliz Token
                     // otherwise print an error
                     if (isValidToken(std::string(1, curr().value())))
@@ -722,6 +611,8 @@ public:
                 }
                 
                 advance();
+                // eliz::debug("[Lexer.h] Lexer::scan(): [35]");
+
             }
 
             // Append the EOF (End Of File) Token;
@@ -736,7 +627,10 @@ public:
                 )
             );
 
-            return res;
+            // eliz::debug("[Lexer.h] Lexer::scan(): [36]");
+
+
+            return std::optional<TokenStream> {res};
         }
     };
 }

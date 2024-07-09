@@ -5,7 +5,8 @@
 #include <cstdint>
 #include "Eliz.h"
 #include "Lexer.h"
-// #include "AST.h"
+#include "AST.h"
+#include "Parser.h"
 
 namespace eliz
 {
@@ -16,32 +17,31 @@ namespace eliz
         LLVMIR
     };
 
-    class Module
-    {
+    class Module {
     private:
         std::string _name;
         fs::path _path;
-        // ast::Program* _ast;
+        ast::Program* _ast;
 
     public:
         Module(
             std::string name,
-            fs::path path
-            // ast::Program *AST = nullptr
+            fs::path path,
+            ast::Program *AST = nullptr
         )
-            :   _name(name),
-                _path(path)
-                // _ast(AST)        
+            : _name(name),
+              _path(path),
+              _ast(AST)
         {}
 
-        // Module& setAST(ast::Program* AST) {
-        //     _ast = AST;
-        //     return *this;
-        // }
+        Module& setAST(ast::Program* AST) {
+            _ast = AST;
+            return *this;
+        }
 
-        // inline ast::Program* getAST() {
-        //     return _ast;
-        // }
+        inline const ast::Program* getAST() const {
+            return _ast;
+        }
 
         inline fs::path getPath() {
             return _path;
@@ -56,8 +56,7 @@ namespace eliz
             return *this;
         }
 
-        int compile(fs::path outputFile, CompilationOutputType outputFileType)
-        {
+        int compile(fs::path outputFile, CompilationOutputType outputFileType) {
             DEBUG << "[Module.h] Module compile (path: " << _path.string() << ")\n\n";
             std::string code;
             std::string file = _path.generic_string();
@@ -92,6 +91,7 @@ namespace eliz
             auto raw_tk_stream = lexer.scan(
                 code, _path
             );
+            eliz::debug("[Module.h] Checking lexing errors...");
 
             if (!raw_tk_stream.has_value()) {
                 Exception(
@@ -103,15 +103,19 @@ namespace eliz
                 return -1;
             }
 
+            eliz::debug("[Module.h] No lexing errors! Extracting token stream...");
+
             auto tk_stream = raw_tk_stream.value();
 
-            eliz::debug("[Module.h] Lexing completed! Total tokens found: " + tk_stream.size());
+            eliz::debug("[Module.h] Lexing completed! Total tokens found: " + std::to_string(tk_stream.size()));
             eliz::debug("[Module.h] Parsing " + file + "...");
-            // ast::Parser parser(lex_out, file);
-            // parser.set_parent_module(this);
+
+            Parser parser;
+
             eliz::debug("[Module.h] Generating the AST...");
-            // mAST = parser.produceAST();
-            // ast::ast = mAST;
+            
+            _ast = parser.produce_ast();
+
             eliz::debug("[Module.h] AST of `" + file + "` successfully generated!");
 
 #ifdef DEBUG_MODE

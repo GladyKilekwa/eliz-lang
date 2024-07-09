@@ -1,14 +1,11 @@
-import "ESL/IO"
+import "filesystem"
 
-struct MyStruct<T>;
+funct my_function();
 
-funct main() {
+funct String::c_str();
 
+funct "Hello!"();
 
-    var@i32 j = 0xffff;
-j = j - 0.2.4 + ``
-    var @MyStruct<MyStruct<T>> t;
-    var a = .3 + 5;
-    var b = a++;
-    var c = a < (a >> b);
+funct main() &*i32 {
+    var fn: &funct@i32(i32) = my_function;
 }

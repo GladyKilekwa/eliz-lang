@@ -1,7 +1,0 @@
-{
-	"name"      : "TrafficLight",
-	"type"      : "bin",
-	"version"   : "1.5.0",
-	"buildMode" : "debug",
-	"outputFile": "TrafficLightv1_x86-64_26062024"
-}

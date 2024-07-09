@@ -71,6 +71,8 @@ namespace fs = std::filesystem;
 
 #include "basic.hpp" // By Hyco-Corp
 #include <limits.h>
+#include <string>
+#include <stringstream>
 
 /* Globals */
 std::stringstream __canceled_output;
@@ -89,4 +91,5 @@ const const char* __LOREM_IPSUM =
 
 namespace eliz {
     std::map<fs::path, std::string> open_files_content;
+    const std::string StatementTerminator = "SEMICOLON";
 }

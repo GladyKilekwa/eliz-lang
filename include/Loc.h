@@ -27,8 +27,7 @@ namespace eliz
             col_end(col_end)
         {}
 
-        inline auto toString() -> std::string
-        {
+        inline auto toString() -> std::string {
             return path.generic_string() + ":" + std::to_string(line_start) + ":" + std::to_string(col_start);
         }
 

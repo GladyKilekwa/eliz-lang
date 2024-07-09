@@ -2,15 +2,121 @@
 
 #include "Eliz.h"
 #include "Loc.h"
+#include "Lexer.h"
 
 namespace eliz
 {
     namespace ast
     {
-        class CodegenCtx;
-        /* AST nodes */
-        class Stmt
-        {
+        // AST Type representation
+        class Type {
+        public:
+            enum class TypeTag
+            {
+                Unknown,
+                Base,
+                Pointer,
+                Array,
+                Tuple,
+                Generic,
+                Reference
+            };
+
+            TypeTag tag;
+            Loc loc;
+
+        public:
+            Type() {
+                tag = TypeTag::Unknown;
+            }
+        };
+
+        // A base type such as `i32`, `MyStruct`, etc.
+        class BaseType : public Type {
+        public:
+            std::string id;
+
+        public:
+            BaseType(std::string identifier = "")
+                : id(identifier)
+            {
+                tag = TypeTag::Base;
+            }
+        };
+
+        // A pointer to a certain type.
+        // e.g. `*i32`, `*Vector<i32>`
+        class PointerType : public Type {
+        public:
+            Type* base;
+
+        public:
+            PointerType(Type* base = nullptr) 
+                : base(base)
+            {
+                tag = TypeTag::Pointer;
+            }
+        };
+
+        // An array of a specific type of elements.
+        // e.g. `[15]double`, `[]u8`
+        class ArrayType : public Type {
+        public:
+            Type* base;
+            uint16_t size;
+
+        public:
+            ArrayType(Type *base = nullptr, uint32_t array_size = 0)
+                : base(base), size(array_size)
+            {
+                tag = TypeTag::Array;
+            }
+        };
+
+        // A tuple of multiple types.
+        // e.g. `(i32, double, [10]u8)`
+        class TupleType : public Type {
+        public:
+            std::vector<Type*> bases;
+
+        public:
+            TupleType(std::vector<Type*> bases = {})
+                : bases(bases)
+            {
+                tag = TypeTag::Tuple;
+            }
+        };
+    
+
+        // A generic type.
+        // e.g. `Optional<i32>`, `Pair<String, ID>`
+        class GenericType : public Type {
+        public:
+            BaseType* base;
+            std::vector<Type*> parameters;
+
+        public:
+            GenericType(BaseType *base = nullptr, std::vector<Type*> generic_params = {})
+                : base(base), parameters(generic_params)
+            {
+                tag = TypeTag::Generic;
+            }
+        };
+
+        // A reference to a certain type.
+        // e.g. `&i32`, `&Vec<double>`
+        class RefType : public Type {
+        public:
+            Type* base;
+            
+        public:
+            RefType(Type *base): base(base) {
+                tag = TypeTag::Reference;
+            }
+        };
+
+        // AST node representation
+        class Stmt {
         public:
             enum StmtNodeKind
             {
@@ -31,7 +137,7 @@ namespace eliz
                 MEMBER_EXPR,
                 INIT_LIST_EXPR,
                 SUBSCRIPT_EXPR,
-                SCOPE_RES_EXPR,
+                SCOPE_ACCESS_EXPR,
                 SIZEOF_EXPR,
                 NULL_EXPR,
                 CHAR_EXPR,
@@ -57,47 +163,51 @@ namespace eliz
             } tag;
             Loc loc;
 
+        public:
             Stmt() {
                 tag = DEFAULT;
             }
+
             virtual ~Stmt() {}
-            virtual llvm::Value* codegen(CodegenCtx)
-            {
-                std::cerr << "Uimplemented Stmt::codegen()\n";
+
+            auto& setLoc(Loc location) {
+                loc = location;
+                return *this;
+            }
+
+            virtual void* codegen() {
+                TODO;
+                std::cerr << "Uimplemented Stmt::codegen() [" << (int) tag << "]\n";
                 return nullptr;
             }
-            virtual bsc::JSON::Object toJSON()
-            {
-                std::cerr << "Unimplemented Stmt::toJSON()\n";
+
+            virtual bsc::JSON::Object toJSON() {
+                std::cerr << "Unimplemented Stmt::toJSON() [" << (int) tag << "]\n";
                 return {};
             }
         };
 
-        class Program : public Stmt
-        {
+        class Program : public Stmt {
         public:
             std::vector<Stmt *> body;
-            Program(NodePos pos = NodePos())
-            {
+
+        public:
+            Program() {
                 tag = PROGRAM;
-                position = pos;
             }
-            Program(std::vector<Stmt *> body, NodePos pos = NodePos())
+
+            Program(std::vector<Stmt*> body)
                 : body(body)
             {
                 tag = PROGRAM;
-                position = pos;
             }
 
-            llvm::Value *codegen(CodegenContext);
-            bsc::JSON::Object toJSON()
-            {
-                bsc::JSON::Object *obj = new bsc::JSON::Object;
+            bsc::JSON::Object toJSON() {
+                auto obj = new bsc::JSON::Object;
                 obj->setKey("type", new bsc::JSON::String("ProgramDecl"));
                 auto children = new bsc::JSON::Array;
 
-                for (auto c : body)
-                {
+                for (auto c : body) {
                     children->insert(new bsc::JSON::Object(c->toJSON()));
                 }
 
@@ -107,827 +217,789 @@ namespace eliz
             }
         };
 
-        class Expr : public Stmt
-        {
+        class Expr : public Stmt {
         public:
-            Expr()
-            {
+            Expr() {
                 tag = EXPR;
             }
         };
 
-        class BinaryExpr : public Expr
-        {
+        class BinaryExpr : public Expr {
         public:
             Expr *lhs, *rhs;
             Token op;
+
+        public:
             BinaryExpr(Expr *lhs, Expr *rhs, Token op)
                 : lhs(lhs), rhs(rhs), op(op)
             {
-                position = NodePos(lhs->position.line, lhs->position.start, rhs->position.end, lhs->position.file);
+                tag = BINARY_EXPR;
+                loc = Loc(
+                    lhs->loc.path,
+                    lhs->loc.line_start,
+                    lhs->loc.col_start,
+                    rhs->loc.line_end,
+                    rhs->loc.col_end
+                );
+            }
+
+            BinaryExpr() {
                 tag = BINARY_EXPR;
             }
-            BinaryExpr()
-            {
-                tag = BINARY_EXPR;
-            }
-            llvm::Value *codegen(CodegenContext);
-            bsc::JSON::Object toJSON()
-            {
+
+            bsc::JSON::Object toJSON() {
                 bsc::JSON::Object *obj = new bsc::JSON::Object;
                 obj->setKey("type", new bsc::JSON::String("BinaryExpr"));
-                obj->setKey("rhs", new bsc::JSON::Object(rhs->toJSON()));
                 obj->setKey("lhs", new bsc::JSON::Object(lhs->toJSON()));
                 obj->setKey("operator", new bsc::JSON::String(op.value));
+                obj->setKey("rhs", new bsc::JSON::Object(rhs->toJSON()));
 
                 return *obj;
             }
         };
 
-        class UnaryExpr : public Expr
-        {
+        class UnaryExpr : public Expr {
         public:
-            Expr *rhs;
+            Expr* rhs;
             Token op;
-            UnaryExpr(Expr *rhs, Token op)
+
+        public:
+            UnaryExpr(Expr* rhs, Token op)
                 : rhs(rhs), op(op)
             {
                 tag = UNARY_EXPR;
             }
-            UnaryExpr()
-            {
+
+            UnaryExpr() {
                 tag = UNARY_EXPR;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
-        };
 
-        class IdentifierExpr : public Expr
-        {
-        public:
-            std::string symbol;
-            IdentifierExpr(std::string symbol, NodePos pos = NodePos())
-                : symbol(symbol)
-            {
-                tag = IDENTIFIER_EXPR;
-                position = pos;
-            }
-            IdentifierExpr(NodePos pos = NodePos())
-            {
-                tag = IDENTIFIER_EXPR;
-                position = pos;
-            }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
-        };
-
-        class NumericLiteralExpr : public Expr
-        {
-        public:
-            double value;
-            bool is_fp; // Is floating point
-            NumericLiteralExpr(double value, bool is_fp, NodePos pos = NodePos())
-                : value(value), is_fp(is_fp)
-            {
-                tag = NUMERIC_LITERAL_EXPR;
-                position = pos;
-            }
-
-            NumericLiteralExpr(NodePos pos = NodePos())
-            {
-                tag = NUMERIC_LITERAL_EXPR;
-                position = pos;
-            }
-
-            llvm::Value *codegen(CodegenContext);
-            bsc::JSON::Object toJSON()
-            {
-                auto obj = new bsc::JSON::Object;
-                obj->setKey("type", new bsc::JSON::String("NumericLiteral"));
-                obj->setKey("value", new bsc::JSON::Number(this->value));
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object *obj = new bsc::JSON::Object;
+                obj->setKey("type", new bsc::JSON::String("UnaryExpr"));
+                obj->setKey("operator", new bsc::JSON::String(op.value));
+                obj->setKey("rhs", new bsc::JSON::Object(rhs->toJSON()));
 
                 return *obj;
             }
         };
 
-        class StringLiteralExpr : public Expr
-        {
+        class IdentifierExpr : public Expr {
+        public:
+            std::string symbol;
+
+        public:
+            IdentifierExpr(std::string symbol = "")
+                : symbol(symbol)
+            {
+                tag = IDENTIFIER_EXPR;
+            }
+            
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object *obj = new bsc::JSON::Object;
+                obj->setKey("type", new bsc::JSON::String("IdentifierExpr"));
+                obj->setKey("symbol", new bsc::JSON::String(symbol));
+
+                return *obj;
+            }
+        };
+
+        class NumericLiteralExpr : public Expr {
+        public:
+            double value;
+            bool is_fp; // Is floating point
+
+        public:
+            NumericLiteralExpr(double value = 0, bool is_fp = false)
+                : value(value), is_fp(is_fp)
+            {
+                tag = NUMERIC_LITERAL_EXPR;
+            }
+
+            bsc::JSON::Object toJSON() {
+                auto obj = new bsc::JSON::Object;
+                obj->setKey("type", new bsc::JSON::String("NumericLiteral"));
+                obj->setKey("value", new bsc::JSON::Number(value));
+
+                return *obj;
+            }
+        };
+
+        class StringLiteralExpr : public Expr {
         public:
             std::string value;
-            StringLiteralExpr(std::string value, NodePos pos = NodePos())
+
+        public:
+            StringLiteralExpr(std::string value = "")
                 : value(value)
             {
                 tag = STRING_LITERAL_EXPR;
-                position = pos;
             }
 
-            StringLiteralExpr(NodePos pos = NodePos())
-            {
-                tag = STRING_LITERAL_EXPR;
-                position = pos;
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object *obj = new bsc::JSON::Object;
+                obj->setKey("type", new bsc::JSON::String("StringLiteral"));
+                obj->setKey("content", new bsc::JSON::String(value));
+
+                return *obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class BoolLiteralExpr : public Expr
-        {
+        class BoolLiteralExpr : public Expr {
         public:
             bool value;
-            BoolLiteralExpr(bool value, NodePos pos = NodePos())
+
+        public:
+            BoolLiteralExpr(bool value = false)
                 : value(value)
             {
                 tag = BOOL_LITERAL_EXPR;
-                position = pos;
             }
-            BoolLiteralExpr(NodePos pos = NodePos())
-            {
-                tag = BOOL_LITERAL_EXPR;
-                position = pos;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object *obj = new bsc::JSON::Object;
+                obj->setKey("type", new bsc::JSON::String("BoolLiteral"));
+                obj->setKey("value", new bsc::JSON::String(value ? "true" : "false"));
+
+                return *obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class VarDeclStmt : public Stmt
-        {
+        class VarDeclStmt : public Stmt {
         public:
             bool is_constant;
             bool is_global;
-            EType *var_type;
+            Type* type;
             std::string identifier;
-            Expr *value;
+            Expr* value;
 
-            VarDeclStmt(NodePos pos = NodePos())
+        public:
+            VarDeclStmt(
+                bool is_constant = false,
+                bool is_global = false,
+                Type* type = nullptr,
+                std::string identifier = "",
+                Expr* value = nullptr
+            )
+                : is_constant(is_constant),
+                  is_global(is_global),
+                  type(type),
+                  identifier(identifier),
+                  value(value)
             {
                 tag = VAR_DECL_STMT;
-                position = pos;
             }
 
-            VarDeclStmt(bool is_constant, bool is_global, EType *var_type, std::string identifier, Expr *value, NodePos pos = NodePos())
-                : is_constant(is_constant), is_global(is_global), var_type(var_type), identifier(identifier), value(value)
-            {
-                tag = VAR_DECL_STMT;
-                position = pos;
+            bsc::JSON::Object toJSON() {
+                auto obj = new bsc::JSON::Object;
+                obj->setKey("type", new bsc::JSON::String("VarDecl"));
+                obj->setKey("const", new bsc::JSON::Boolean(is_constant));
+                obj->setKey("global", new bsc::JSON::Boolean(is_global));
+                obj->setKey("id", new bsc::JSON::String(identifier));
+                obj->setKey("var-type", new bsc::JSON::String("<todo>"));
+                obj->setKey("value", new bsc::JSON::Object(value->toJSON()));
             }
-
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        enum class FunctionSymbolType
-        {
-            UNDEFINED_FUNC,
-            BASE_FUNC,
-            METHOD_IMPL_FUNC,
-            STRING_FUNC
-        };
+        // enum class FunctionSymbolType {
+        //     UNDEFINED_FUNC,
+        //     BASE_FUNC,
+        //     METHOD_IMPL_FUNC,
+        //     STRING_FUNC
+        // };
 
-        class FunctionSymbol
-        {
+        // class FunctionSymbol
+        // {
+        // public:
+        //     FunctionSymbolType type;
+        //     NodePos position;
+
+        //     FunctionSymbol() : type(FunctionSymbolType::UNDEFINED_FUNC) {}
+        //     virtual ~FunctionSymbol() {}
+
+        //     virtual auto toString() -> std::string
+        //     {
+        //         return "<unknown-fn-symbol>";
+        //     }
+        // };
+        // class BaseFn : public FunctionSymbol
+        // {
+        // public:
+        //     EType *symbol;
+
+        //     BaseFn(EType *Name) : symbol(Name)
+        //     {
+        //         this->type = FunctionSymbolType::BASE_FUNC;
+        //     }
+
+        //     BaseFn(IdentifierExpr *Name)
+        //     {
+        //         this->symbol = new BaseType(Name->symbol);
+        //         this->type = FunctionSymbolType::BASE_FUNC;
+        //     }
+
+        //     BaseFn(std::string Name)
+        //     {
+        //         this->symbol = new BaseType(Name);
+        //         this->type = FunctionSymbolType::BASE_FUNC;
+        //     }
+
+        //     BaseFn()
+        //     {
+        //         this->type = FunctionSymbolType::BASE_FUNC;
+        //     }
+
+        //     auto toString() -> std::string
+        //     {
+        //         return typeToStr(this->symbol);
+        //     }
+        // };
+        // class StringFn : public FunctionSymbol
+        // {
+        // public:
+        //     std::string name;
+
+        //     StringFn(std::string Name) : name(Name)
+        //     {
+        //         this->type = FunctionSymbolType::STRING_FUNC;
+        //     }
+
+        //     StringFn()
+        //     {
+        //         this->type = FunctionSymbolType::STRING_FUNC;
+        //     }
+
+        //     auto toString() -> std::string
+        //     {
+        //         return this->name;
+        //     }
+        // };
+        // class MethodImplFn : public FunctionSymbol
+        // {
+        // public:
+        //     BaseFn *lhs;
+        //     std::string rhs;
+
+        //     MethodImplFn(BaseFn *Left, std::string Right) : lhs(Left), rhs(Right)
+        //     {
+        //         this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
+        //     }
+
+        //     MethodImplFn()
+        //     {
+        //         this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
+        //     }
+
+        //     auto toString() -> std::string
+        //     {
+        //         return this->lhs->toString() + "::" + this->rhs;
+        //     }
+        // };
+
+        // class FuncProtoStmt : public Stmt
+        // {
+        // public:
+        //     std::vector<bsc::triplet<IdentifierExpr *, EType *, bool>> parameters;
+        //     FunctionSymbol *symbol;
+        //     EType *ret_type;
+        //     bool variadic;
+        //     std::vector<std::string> generic_params;
+        //     FuncProtoStmt(std::vector<bsc::triplet<IdentifierExpr *, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {}, NodePos pos = NodePos(), node_attr att = node_attr())
+        //         : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic), generic_params(generic_params)
+        //     {
+        //         tag = FUNC_PROTO_STMT;
+        //         position = pos;
+        //         attr = att;
+        //     }
+
+        //     FuncProtoStmt(NodePos pos = NodePos(), node_attr att = node_attr())
+        //     {
+        //         tag = FUNC_PROTO_STMT;
+        //         position = pos;
+        //         attr = att;
+        //     }
+
+        //     llvm::Value *codegen(CodegenContext);
+        //     // bsc::JSON::Object toJSON();
+        // };
+
+        // class FuncDefStmt : public Stmt
+        // {
+        // public:
+        //     FuncProtoStmt *proto;
+        //     std::vector<Stmt *> body;
+        //     NodePos end_pos;
+        //     FuncDefStmt(FuncProtoStmt *proto, std::vector<Stmt *> body, NodePos pos = NodePos(), node_attr att = node_attr())
+        //         : proto(proto), body(body)
+        //     {
+        //         tag = FUNC_DEF_STMT;
+        //         position = pos;
+        //         attr = att;
+        //     }
+
+        //     FuncDefStmt(NodePos pos = NodePos(), node_attr att = node_attr())
+        //     {
+        //         tag = FUNC_DEF_STMT;
+        //         position = pos;
+        //         attr = att;
+        //     }
+
+        //     llvm::Value *codegen(CodegenContext);
+        //     // bsc::JSON::Object toJSON();
+        // };
+
+        class AssignExpr : private BinaryExpr {
         public:
-            FunctionSymbolType type;
-            NodePos position;
+            // Equivalent to `lhs`
+            Expr* &assigne = lhs;
+            // Equivalent to `rhs`
+            Expr* &value = rhs;
+            Token &op = op;
 
-            FunctionSymbol() : type(FunctionSymbolType::UNDEFINED_FUNC) {}
-            virtual ~FunctionSymbol() {}
-
-            virtual auto toString() -> std::string
-            {
-                return "<unknown-fn-symbol>";
-            }
-        };
-        class BaseFn : public FunctionSymbol
-        {
         public:
-            EType *symbol;
-
-            BaseFn(EType *Name) : symbol(Name)
-            {
-                this->type = FunctionSymbolType::BASE_FUNC;
-            }
-
-            BaseFn(IdentifierExpr *Name)
-            {
-                this->symbol = new BaseType(Name->symbol);
-                this->type = FunctionSymbolType::BASE_FUNC;
-            }
-
-            BaseFn(std::string Name)
-            {
-                this->symbol = new BaseType(Name);
-                this->type = FunctionSymbolType::BASE_FUNC;
-            }
-
-            BaseFn()
-            {
-                this->type = FunctionSymbolType::BASE_FUNC;
-            }
-
-            auto toString() -> std::string
-            {
-                return typeToStr(this->symbol);
-            }
-        };
-        class StringFn : public FunctionSymbol
-        {
-        public:
-            std::string name;
-
-            StringFn(std::string Name) : name(Name)
-            {
-                this->type = FunctionSymbolType::STRING_FUNC;
-            }
-
-            StringFn()
-            {
-                this->type = FunctionSymbolType::STRING_FUNC;
-            }
-
-            auto toString() -> std::string
-            {
-                return this->name;
-            }
-        };
-        class MethodImplFn : public FunctionSymbol
-        {
-        public:
-            BaseFn *lhs;
-            std::string rhs;
-
-            MethodImplFn(BaseFn *Left, std::string Right) : lhs(Left), rhs(Right)
-            {
-                this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
-            }
-
-            MethodImplFn()
-            {
-                this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
-            }
-
-            auto toString() -> std::string
-            {
-                return this->lhs->toString() + "::" + this->rhs;
-            }
-        };
-
-        class FuncProtoStmt : public Stmt
-        {
-        public:
-            std::vector<bsc::triplet<IdentifierExpr *, EType *, bool>> parameters;
-            FunctionSymbol *symbol;
-            EType *ret_type;
-            bool variadic;
-            std::vector<std::string> generic_params;
-            FuncProtoStmt(std::vector<bsc::triplet<IdentifierExpr *, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {}, NodePos pos = NodePos(), node_attr att = node_attr())
-                : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic), generic_params(generic_params)
-            {
-                tag = FUNC_PROTO_STMT;
-                position = pos;
-                attr = att;
-            }
-
-            FuncProtoStmt(NodePos pos = NodePos(), node_attr att = node_attr())
-            {
-                tag = FUNC_PROTO_STMT;
-                position = pos;
-                attr = att;
-            }
-
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
-        };
-
-        class FuncDefStmt : public Stmt
-        {
-        public:
-            FuncProtoStmt *proto;
-            std::vector<Stmt *> body;
-            NodePos end_pos;
-            FuncDefStmt(FuncProtoStmt *proto, std::vector<Stmt *> body, NodePos pos = NodePos(), node_attr att = node_attr())
-                : proto(proto), body(body)
-            {
-                tag = FUNC_DEF_STMT;
-                position = pos;
-                attr = att;
-            }
-
-            FuncDefStmt(NodePos pos = NodePos(), node_attr att = node_attr())
-            {
-                tag = FUNC_DEF_STMT;
-                position = pos;
-                attr = att;
-            }
-
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
-        };
-
-        class AssignExpr : public Expr
-        {
-        public:
-            Expr *assigne;
-            Expr *value;
-            Token op;
-            AssignExpr(NodePos pos = NodePos())
+            AssignExpr(Expr* assigne = nullptr, Token op = Token(), Expr* value = nullptr)
+                : assigne(assigne),
+                  value(value),
+                  op(op)
             {
                 tag = ASSIGN_EXPR;
-                position = pos;
             }
-            AssignExpr(Expr *assigne, Expr *value, Token op, NodePos pos = NodePos())
-                : assigne(assigne), value(value), op(op)
-            {
-                tag = ASSIGN_EXPR;
-                position = pos;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("AssignExpr"));
+                obj.setKey("assigne", new bsc::JSON::Object(assigne->toJSON()));
+                obj.setKey("value", new bsc::JSON::Object(value->toJSON()));
+
+                return obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class CallExpr : public Expr
-        {
+        class CallExpr : public Expr {
         public:
-            std::vector<EType *> generic_params;
-            std::vector<Expr *> args;
-            Expr *caller;
-            CallExpr()
+            Expr* caller = nullptr;
+            std::vector<Type*> generic_args;
+            std::vector<Expr*> args;
+
+        public:
+            CallExpr(Expr* caller = nullptr, std::vector<Type*> generic_args = {}, std::vector<Expr*> args = {})
+                : caller(caller),
+                  args(args),
+                  generic_args(generic_args)
             {
                 tag = CALL_EXPR;
             }
-            CallExpr(std::vector<Expr *> args, Expr *caller, std::vector<EType *> generic_params = {})
-                : args(args), caller(caller), generic_params(generic_params)
-            {
-                tag = CALL_EXPR;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("AssignExpr"));
+                obj.setKey("caller", new bsc::JSON::Object(caller->toJSON()));
+
+                bsc::JSON::Array* arguments = new bsc::JSON::Array;
+                for (auto a: args) {
+                    arguments->insert(new bsc::JSON::Object(a->toJSON()));
+                }
+
+                obj.setKey("args", arguments);
+
+
+                return obj;   
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class MemberExpr : public Expr
-        {
+        class MemberExpr : public Expr {
         public:
-            Expr *object;
-            Expr *prop;
-            MemberExpr()
-            {
-                tag = MEMBER_EXPR;
-            }
-            MemberExpr(Expr *object, Expr *prop)
+            Expr *object = nullptr;
+            Expr *prop = nullptr;
+
+        public:
+            MemberExpr(Expr *object = nullptr, Expr *prop = nullptr)
                 : object(object), prop(prop)
             {
                 tag = MEMBER_EXPR;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("MemberExpr"));
+                obj.setKey("object", new bsc::JSON::Object(object->toJSON()));
+                obj.setKey("property", new bsc::JSON::Object(prop->toJSON()));
+
+                return obj;
+            }
         };
 
-        class ReturnStmt : public Stmt
-        {
+        class ReturnStmt : public Stmt {
         public:
-            Expr *value;
-            ReturnStmt(Expr *value, NodePos pos = NodePos())
+            Expr* value = nullptr;
+
+        public:
+            ReturnStmt(Expr* value = nullptr)
                 : value(value)
             {
                 tag = RETURN_STMT;
-                position = pos;
             }
-            ReturnStmt(NodePos pos = NodePos())
-            {
-                tag = RETURN_STMT;
-                position = pos;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("ReturnStmt"));
+                obj.setKey("value", new bsc::JSON::Object(value->toJSON()));
+
+                return obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class IfStmt : public Stmt
-        {
+        class IfStmt : public Stmt {
         public:
-            Expr *condition;
-            Stmt *body;
-            Stmt *elseBody;
-            IfStmt(Expr *condition, Stmt *body, Stmt *elseBody = nullptr)
-                : condition(condition), body(body), elseBody(elseBody)
+            Expr* condition = nullptr;
+            Stmt* body = nullptr;
+            Stmt* else_body = nullptr;
+
+            IfStmt(Expr *condition = nullptr, Stmt *body = nullptr, Stmt *else_body = nullptr)
+                : condition(condition), body(body), else_body(else_body)
             {
                 tag = IF_STMT;
             }
-            IfStmt()
-            {
-                tag = IF_STMT;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("IfStmt"));
+                obj.setKey("condition", new bsc::JSON::Object(condition->toJSON()));
+                obj.setKey("body", new bsc::JSON::Object(body->toJSON()));
+                obj.setKey("else-body", new bsc::JSON::Object(else_body->toJSON()));
+
+                return obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class StructDeclStmt : public Stmt
-        {
+        class StructDeclStmt : public Stmt {
         public:
             std::string name;
             std::vector<std::string> generic_params;
-            std::vector<std::pair<std::string, EType *>> types;
+            std::vector<std::pair<std::string, Type*>> fields;
             bool is_opaque;
-            StructDeclStmt(std::string name, std::vector<std::pair<std::string, EType *>> types, std::vector<std::string> generic_params, bool is_opaque = false)
-                : name(name), types(types), generic_params(generic_params), is_opaque(is_opaque)
+
+        public:
+            StructDeclStmt(std::string name, std::vector<std::pair<std::string, Type*>> fields = {}, std::vector<std::string> generic_params = {}, bool is_opaque = false)
+                : name(name),
+                  fields(fields),
+                  generic_params(generic_params),
+                  is_opaque(is_opaque)
             {
                 tag = STRUCT_DECL_STMT;
             }
-            StructDeclStmt(std::string name, std::vector<std::pair<std::string, EType *>> types)
-                : name(name), types(types)
-            {
-                tag = STRUCT_DECL_STMT;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("StructDeclStmt"));
+                obj.setKey("opaque", new bsc::JSON::Boolean(is_opaque));
+                obj.setKey("generic-params", new bsc::JSON::Array(
+                    bsc::transformTo<std::string, bsc::JSON::JSONValue*> (generic_params, [](std::string p) {
+                        return new bsc::JSON::String(p);
+                    })
+                ));
+
+                return obj;
             }
-            StructDeclStmt()
-            {
-                tag = STRUCT_DECL_STMT;
-            }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class WhileStmt : public Stmt
-        {
+        class WhileStmt : public Stmt {
         public:
-            Expr *condition;
-            Stmt *body;
-            WhileStmt(Expr *condition, Stmt *body)
+            Expr* condition = nullptr;
+            Stmt* body = nullptr;
+
+        public:
+            WhileStmt(Expr *condition = nullptr, Stmt *body = nullptr)
                 : condition(condition), body(body)
             {
                 tag = WHILE_STMT;
             }
-            WhileStmt()
-            {
-                tag = WHILE_STMT;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("WhileStmt"));
+                obj.setKey("condition", new bsc::JSON::Object(condition->toJSON()));
+                obj.setKey("body", new bsc::JSON::Object(body->toJSON()));
+
+                return obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class InitListExpr : public Expr
-        {
+        class InitListExpr : public Expr {
         public:
-            std::vector<Expr *> values;
+            std::vector<Expr*> values;
+
+        public:
             InitListExpr(std::vector<Expr *> values)
                 : values(values)
             {
                 tag = INIT_LIST_EXPR;
             }
-            InitListExpr(std::initializer_list<Expr *> valuesList)
-            {
-                for (Expr *e : valuesList)
-                {
+
+            InitListExpr(std::initializer_list<Expr *> valuesList) {
+                for (Expr *e : valuesList) {
                     values.push_back(e);
                 }
                 tag = INIT_LIST_EXPR;
             }
-            InitListExpr()
-            {
+
+            InitListExpr() {
                 tag = INIT_LIST_EXPR;
             }
-            llvm::Value *codegen(CodegenContext)
-            {
-                return nullptr;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("InitListExpr"));
+                obj.setKey("values", new bsc::JSON::Array(
+                    bsc::transformTo<Expr*, bsc::JSON::JSONValue*> (values, [](Expr* e) {
+                        return new bsc::JSON::Object(e->toJSON());
+                    })
+                ));
+
+                return obj;
             }
-            // bsc::JSON::Object toJSON();
         };
 
-        class SubscriptExpr : public Expr
-        {
+        class SubscriptExpr : public Expr {
         public:
-            Expr *object;
-            Expr *index;
-            SubscriptExpr(Expr *object, Expr *index)
+            Expr* object = nullptr;
+            Expr* index = nullptr;
+
+        public:
+            SubscriptExpr(Expr* object = nullptr, Expr* index = nullptr)
                 : object(object), index(index)
             {
                 tag = SUBSCRIPT_EXPR;
             }
-            SubscriptExpr()
-            {
-                tag = SUBSCRIPT_EXPR;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("SubscriptExpr"));
+                obj.setKey("object", new bsc::JSON::Object(object->toJSON()));
+                obj.setKey("index", new bsc::JSON::Object(index->toJSON()));
+
+                return obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class AliasStmt : public Stmt
-        {
+        class ImportStmt : public Stmt {
         public:
-            std::string identifier;
-            EType *type;
+            fs::path path;
 
-            AliasStmt(std::string identifier, EType *type)
-                : identifier(identifier), type(type)
-            {
-                tag = ALIAS_STMT;
-            }
-            AliasStmt()
-            {
-                tag = ALIAS_STMT;
-            }
-            llvm::Value *codegen(CodegenContext);
-        };
-
-        class ImportStmt : public Stmt
-        {
         public:
-            std::string path;
-
-            ImportStmt(std::string path)
+            ImportStmt(fs::path path = "")
                 : path(path)
             {
                 tag = IMPORT_STMT;
             }
-            ImportStmt()
-            {
-                tag = IMPORT_STMT;
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("ImportStmt"));
+                obj.setKey("path", new bsc::JSON::String(path));
+
+                return obj;
             }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
         };
 
-        class ScopeResolutionExpr : public Expr
-        {
+        class ScopeAccessExpr : public BinaryExpr {
         public:
-            Expr *lhs;
-            Expr *rhs;
-            ScopeResolutionExpr(Expr *lhs, Expr *rhs)
-                : rhs(rhs), lhs(lhs)
-            {
-                tag = SCOPE_RES_EXPR;
+            ScopeAccessExpr(Expr* LHS = nullptr, Expr* RHS = nullptr) {
+                tag = SCOPE_ACCESS_EXPR;
+
+                lhs = LHS;
+                rhs = RHS;
             }
-            ScopeResolutionExpr()
-            {
-                tag = SCOPE_RES_EXPR;
-            }
-            // bsc::JSON::Object toJSON();
         };
 
-        class BlockStmt : public Stmt
-        {
+        class BlockStmt : public Stmt {
         public:
-            std::vector<Stmt *> body;
-            BlockStmt(std::vector<Stmt *> body)
+            std::vector<Stmt*> body;
+            BlockStmt(std::vector<Stmt*> body = {})
                 : body(body)
             {
                 tag = BLOCK_STMT;
             }
 
-            BlockStmt()
-            {
-                tag = BLOCK_STMT;
-            }
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("BlockStmt"));
+                obj.setKey("body", new bsc::JSON::Array(
+                    bsc::transformTo<Stmt*, bsc::JSON::JSONValue*> (body, [](Stmt* s) {
+                        return new bsc::JSON::Object(s->toJSON());
+                    })
+                ));
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+                return obj;
+            }
         };
 
-        class ContinueStmt : public Stmt
-        {
+        class ContinueStmt : public Stmt {
         public:
-            ContinueStmt(NodePos pos = NodePos())
-            {
+            ContinueStmt() {
                 tag = CONTINUE_STMT;
-                position = pos;
             }
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("ContinueStmt"));
+
+                return obj;
+            }
         };
 
-        class SizeofExpr : public Expr
-        {
+        class BreakStmt : public Stmt {
         public:
-            bool is_expr = true;
-            std::variant<EType *, Expr *> value;
-
-            SizeofExpr(EType *ty, NodePos pos = NodePos())
-            {
-                value = ty;
-                is_expr = false;
-                tag = SIZEOF_EXPR;
-                position = pos;
-            }
-
-            SizeofExpr(Expr *exp, NodePos pos = NodePos())
-            {
-                value = exp;
-                tag = SIZEOF_EXPR;
-                position = pos;
-            }
-
-            SizeofExpr(NodePos pos = NodePos())
-            {
-                tag = SIZEOF_EXPR;
-                position = pos;
-            }
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
-        };
-
-        class BreakStmt : public Stmt
-        {
-        public:
-            BreakStmt(NodePos pos = NodePos())
-            {
+            BreakStmt() {
                 tag = BREAK_STMT;
-                position = pos;
             }
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("BreakStmt"));
+
+                return obj;
+            }
         };
 
-        class StructLiteralExpr : public Expr
-        {
+        class SizeofExpr : public Expr {
         public:
-            EType *struct_type;
-            std::map<std::string, Expr *> fields;
-            bool is_unnamed = false;
-            bool is_cast = false;
-            bool is_const = false;
+            Type* ty = nullptr;
 
-            StructLiteralExpr(EType *Type, std::map<std::string, Expr *> Fields, bool isUnnamed = false, bool isCast = false, bool isConst = false, NodePos pos = NodePos())
-                : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast), is_const(isConst)
-            {
-                tag = STRUCT_LITERAL_EXPR;
-                position = pos;
+        public:
+            SizeofExpr(Type *ty = nullptr): ty(ty) {
+                tag = SIZEOF_EXPR;
             }
 
-            StructLiteralExpr(NodePos pos = NodePos())
-            {
-                tag = STRUCT_LITERAL_EXPR;
-                position = pos;
-            }
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("SizeofExpr"));
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+                return obj;
+            }
         };
 
-        class NullExpr : public Expr
-        {
+
+        // class StructLiteralExpr : public Expr
+        // {
+        // public:
+        //     EType *struct_type;
+        //     std::map<std::string, Expr *> fields;
+        //     bool is_unnamed = false;
+        //     bool is_cast = false;
+        //     bool is_const = false;
+
+        //     StructLiteralExpr(EType *Type, std::map<std::string, Expr *> Fields, bool isUnnamed = false, bool isCast = false, bool isConst = false, NodePos pos = NodePos())
+        //         : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast), is_const(isConst)
+        //     {
+        //         tag = STRUCT_LITERAL_EXPR;
+        //         position = pos;
+        //     }
+
+        //     StructLiteralExpr(NodePos pos = NodePos())
+        //     {
+        //         tag = STRUCT_LITERAL_EXPR;
+        //         position = pos;
+        //     }
+
+        //     llvm::Value *codegen(CodegenContext);
+        //     // bsc::JSON::Object toJSON();
+        // };
+
+        class NullExpr : public Expr {
         public:
-            NullExpr(NodePos pos = NodePos())
-            {
+            NullExpr() {
                 tag = NULL_EXPR;
-                position = pos;
             }
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("NullExpr"));
+
+                return obj;
+            }
         };
 
-        class CharExpr : public Expr
-        {
+        class CharExpr : public Expr {
         public:
             char value;
 
-            CharExpr(char Value, NodePos pos = NodePos()) : value(Value)
-            {
+        public:
+            CharExpr(char value = '\0') : value(value) {
                 tag = CHAR_EXPR;
-                position = pos;
             }
 
-            CharExpr(NodePos pos = NodePos())
-            {
-                tag = CHAR_EXPR;
-                position = pos;
-            }
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("CharExpr"));
+                obj.setKey("char", new bsc::JSON::String(std::string(1, value)));
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+                return obj;
+            }
         };
 
-        class IfExpr : public Expr
-        {
+        class IfExpr : public Expr {
         public:
-            Expr *cond;
+            Expr *condition;
             Expr *then_val;
             Expr *else_val;
 
-            IfExpr(Expr *Condition = nullptr, Expr *ThenValue = nullptr, Expr *ElseValue = nullptr, NodePos pos = NodePos())
-                : cond(Condition), then_val(ThenValue), else_val(ElseValue)
+        public:
+            IfExpr(Expr* condition = nullptr, Expr* then_value = nullptr, Expr* else_value = nullptr)
+                : condition(condition), then_val(then_value), else_val(else_value)
             {
                 tag = IF_EXPR;
-                position = pos;
             }
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("IfExpr"));
+                obj.setKey("condition", new bsc::JSON::Object(condition->toJSON()));
+                obj.setKey("value", new bsc::JSON::Object(then_val->toJSON()));
+                obj.setKey("else-value", new bsc::JSON::Object(else_val->toJSON()));
+
+                return obj;
+            }
         };
 
-        class ModuleDeclStmt : public Stmt
-        {
+        class ModuleDeclStmt : public Stmt {
         public:
             IdentifierExpr *module_name;
 
-            ModuleDeclStmt(IdentifierExpr *ModuleName = nullptr, NodePos pos = NodePos())
+        public:
+            ModuleDeclStmt(IdentifierExpr *ModuleName = nullptr)
                 : module_name(ModuleName)
             {
                 tag = MODULE_DECL;
-                position = pos;
             }
 
-            llvm::Value *codegen(CodegenContext)
-            {
-                return nullptr;
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("ModuleDeclStmt"));
+                obj.setKey("id", new bsc::JSON::Object(module_name->toJSON()));
+
+                return obj;
             }
-            // bsc::JSON::Object toJSON();
         };
 
-        class DeferStmt : public Stmt
-        {
+        class DeferStmt : public Stmt {
         public:
-            Stmt *body;
+            Stmt* body;
 
-            DeferStmt(Stmt *Body, NodePos pos = NodePos())
-                : body(Body)
+        public:
+            DeferStmt(Stmt *body = nullptr)
+                : body(body)
             {
                 tag = DEFER_STMT;
-                position = pos;
             }
 
-            DeferStmt(NodePos pos = NodePos())
-            {
-                tag = DEFER_STMT;
-                position = pos;
-            }
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("DeferStmt"));
+                obj.setKey("body", new bsc::JSON::Object(body->toJSON()));
 
-            llvm::Value *codegen(CodegenContext);
-            // bsc::JSON::Object toJSON();
+                return obj;
+            }
         };
-
-        std::string typeToStr(EType *ty)
-        {
-            if (!ty)
-                return "<unknown-type>";
-
-            std::string temp;
-            switch (ty->tag)
-            {
-            case EType::ETypeTag::BASE_TYPE:
-                return (bsc::getDerivedFromBase<EType, BaseType>(ty))->id;
-            case EType::ETypeTag::POINTER_TO:
-                return std::string("*") + typeToStr(bsc::getDerivedFromBase<EType, PointerTo>(ty)->pointed);
-            case EType::ETypeTag::ARRAY_OF:
-                return std::string("[") + std::to_string(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->size) + "]" + (typeToStr(bsc::getDerivedFromBase<EType, ArrayOf>(ty)->elemType));
-            case EType::GENERIC_TYPE:
-                return typeToStr(bsc::getDerivedFromBase<EType, GenericTy>(ty)->base) + "<" + bsc::join(bsc::transformTo<EType *, std::string>(bsc::getDerivedFromBase<EType, GenericTy>(ty)->parameters, typeToStr), ", ") + ">";
-            case EType::ETypeTag::UNKNOWN_TYPE:
-            default:
-                return "<unknown-type>";
-            }
-        }
-
-        std::string stmtToStr(Stmt *s)
-        {
-            switch (s->tag)
-            {
-            case Stmt::IDENTIFIER_EXPR:
-                return bsc::getDerivedFromBase<Stmt, IdentifierExpr>(s)->symbol;
-
-            case Stmt::MEMBER_EXPR:
-            {
-                std::string res;
-                MemberExpr *cast = bsc::getDerivedFromBase<Stmt, MemberExpr>(s);
-                res += stmtToStr(cast->object);
-                res += ".";
-                res += stmtToStr(cast->prop);
-                return res;
-            }
-
-            case Stmt::SCOPE_RES_EXPR:
-            {
-                ScopeResolutionExpr *cast = bsc::getDerivedFromBase<Stmt, ScopeResolutionExpr>(s);
-                return stmtToStr(cast->lhs) + "::" + stmtToStr(cast->rhs);
-            }
-
-            case Stmt::STRING_LITERAL_EXPR:
-                return "\"" + bsc::getDerivedFromBase<Stmt, StringLiteralExpr>(s)->value + "\"";
-
-            case Stmt::NUMERIC_LITERAL_EXPR:
-                return bsc::getDerivedFromBase<Stmt, NumericLiteralExpr>(s)->is_fp ? std::to_string(bsc::getDerivedFromBase<Stmt, NumericLiteralExpr>(s)->value) : std::to_string((uint64_t)std::round(bsc::getDerivedFromBase<Stmt, NumericLiteralExpr>(s)->value));
-
-            case Stmt::RETURN_STMT:
-                return "return " + stmtToStr(bsc::getDerivedFromBase<Stmt, ReturnStmt>(s)->value);
-
-            case Stmt::NULL_EXPR:
-                return "null";
-
-            case Stmt::CHAR_EXPR:
-                return "'" + std::string(1, bsc::getDerivedFromBase<Stmt, CharExpr>(s)->value) + "'";
-
-            case Stmt::CALL_EXPR:
-                return stmtToStr(bsc::getDerivedFromBase<Stmt, CallExpr>(s)->caller) + (!bsc::getDerivedFromBase<Stmt, CallExpr>(s)->generic_params.empty() ? "!<" + bsc::join<std::string>(bsc::transformTo<EType *, std::string>(bsc::getDerivedFromBase<Stmt, CallExpr>(s)->generic_params, typeToStr), ", ") + ">" : "") + "(" + bsc::join<std::string>(bsc::transformTo<Expr *, std::string>(bsc::getDerivedFromBase<Stmt, CallExpr>(s)->args, stmtToStr), ", ") + ")";
-
-            case Stmt::UNARY_EXPR:
-                return bsc::getDerivedFromBase<Stmt, UnaryExpr>(s)->op.value + stmtToStr(bsc::getDerivedFromBase<Stmt, UnaryExpr>(s)->rhs);
-
-            default:
-                return "<tag-" + std::to_string((int)s->tag) + ">";
-                std::cerr << "AST Node (" << s->tag << ") string not implemented\n";
-                break;
-            }
-        }
     }
-
-    class Module;
 }
