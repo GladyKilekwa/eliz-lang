@@ -12,15 +12,16 @@ namespace eliz
         TokenStream::iterator _tok_iter;
         fs::path _file;
 
-        auto advance() -> std::optional<Token> {
-            if (_tok_iter + 1 == _tok_stream->end())
-                return std::nullopt;
-
+        auto advance() -> Token {
             return *_tok_iter++;
         }
 
         auto curr() -> Token {
             return *_tok_iter;
+        }
+
+        bool is_eof() {
+            return curr().type_ == TokenType::EOFile;
         }
 
         Token eat(TokenType type) {
@@ -32,15 +33,15 @@ namespace eliz
                 Exception(
                     ExceptionType::SyntaxException,
                     ExceptionKind::Error,
-                    std::string("Expected a `" + TokenTypeStr.at(type) + "` before the end of file"),
+                    std::string("Expected a `" + bsc::toLower(TokenTypeStr.at(type)) + "` before the end of file"),
                     curr().pos
-                ).log();
-                
-                exit(EXIT_FAILURE);
+                )
+                .log()
+                .abort();
             }
 
             if (curr().type_ == type)
-                return advance().value();
+                return advance();
 
             else {
                 Exception(
@@ -48,62 +49,96 @@ namespace eliz
                     ExceptionKind::Error,
                     std::string("Unexpected token `" + (curr().type_ == TokenType::String ? "\"" + curr().value + "\"" : curr().value) + "` (" + bsc::toLower(TokenTypeStr.at(curr().type_)) + ") while expecting a `" + bsc::toLower(TokenTypeStr.at(type)) + "`"),
                     curr().pos
-                ).log();
-                
-                exit(EXIT_FAILURE);
+                )
+                .log()
+                .abort();
             }
 
             debug("END OF THE eat() function: TokenType Type");
         }
 
-        Token eat(std::string Value, std::string Message, std::optional<std::string> HelpMsg = std::nullopt) {
+        Token eat(std::string Value, std::string Message, std::string HelpMsg = "") {
             debug("INSIDE THE eat() function: std::string Value, std::string Message; Pos: " + curr().pos.toString());
 
-            if (curr().value == Value && curr().type_ != EOFile)
-                return advance().value();
+            if (curr().value == Value && !is_eof())
+                return advance();
 
-            else
-            {
-                Exception(ExceptionType::SyntaxException, ExceptionKind::Error, std::string(Message), curr().pos, HelpMsg).log();
-                exit(EXIT_FAILURE);
+            else {
+                Exception(
+                    ExceptionType::SyntaxException,
+                    ExceptionKind::Error,
+                    Message,
+                    curr().pos,
+                    HelpMsg
+                )
+                .log()
+                .abort();
             }
+
             debug("END OF THE eat() function: std::string Value, std::string Message");
         }
 
-        bool is_eof() {
-            return _tok_iter->type_ == TokenType::EOFile;
-        }
-
     public:
-        Parser() {}
+        Parser(TokenStream* stream, fs::path filename)
+            : _tok_stream(stream),
+              _file(filename),
+              _tok_iter(stream->begin())
+        {}
 
-    public:
         ast::Program* produce_ast() {
-            debug("Program *produceAST()");
+            debug("Program *produce_ast()");
 
             ast::Program* prog = new ast::Program;
             ast::Stmt* statement = nullptr;
 
-            prog->setLoc(Loc(_file, 0, 0));
 
             while (!is_eof()) {
-                debug("inside the produceAST() loop");
+                debug("inside the produce_ast() loop");
 
                 statement = parse_stmt();
 
-                if (statement != nullptr)
+                if (statement) {
                     prog->body.push_back(statement);
+                    eat_stmt_terminator(statement);
+
+                    // Exception(
+                    //     ExceptionType::SyntaxException,
+                    //     ExceptionKind::Error,
+                    //     "<test>: "+std::to_string(int(statement->tag)),
+                    //     statement->loc
+                    // ).log();
+                }
             }
 
-            
+            prog->setLoc(Loc { _file, 1, 1, curr().pos.line_end, curr().pos.col_end });
+
             debug("after Program *produceAST()");
             return prog;
         }
 
-        ast::ast::Stmt *parse_stmt() {
+        void eat_stmt_terminator(ast::Stmt* statement) {
+            // Eat the `;` if there is one
+            if (std::find(
+                    TerminatorLessStatements.begin(),
+                    TerminatorLessStatements.end(),
+                    statement->tag
+                ) == TerminatorLessStatements.end()) {
+                if (curr().name == StatementTerminator && curr().type_ != EOFile)
+                    advance();
+
+                //! Now optional semi-colon
+                // else
+                // {
+                //     Exception(ExceptionType::SyntaxException, false, "Expected a ';' before '" + _tok_iter->value + "', right after '" + previous().value + "'", previous().pos.file, previous().pos.line, previous().pos.end, previous().pos.end + 1, ";").log();
+                //     exit(EXIT_FAILURE);
+                // }
+            }
+        }
+
+        ast::Stmt* parse_stmt() {
             debug("BEGINNING END OF parse_stmt()");
 
-            ast::ast::Stmt* res;
+            ast::Stmt* res = nullptr;
 
             if (curr().name == "VAR" || curr().name == "CONST")
                 res = parse_var_decl();
@@ -123,8 +158,8 @@ namespace eliz
             else if (curr().name == "WHILE")
                 res = parse_while_stmt();
 
-            else if (curr().name == "ALIAS")
-                res = parse_alias_stmt();
+            // else if (curr().name == "ALIAS")
+            //     res = parse_alias_stmt();
 
             else if (curr().name == "IMPORT")
                 res = parse_import_stmt();
@@ -138,8 +173,8 @@ namespace eliz
             else if (curr().name == "BREAK")
                 res = parse_break_stmt();
 
-            else if (curr().name == "MODULE")
-                res = parse_module_decl();
+            // else if (curr().name == "MODULE")
+            //     res = parse_module_decl();
 
             else if (curr().name == "DEFER")
                 res = parse_defer_stmt();
@@ -150,81 +185,69 @@ namespace eliz
             else
                 res = parse_expr();
 
-            std::vector<ast::Stmt::NodeKind> doesNotExpectSemi{
-                ast::Stmt::FUNC_DEF_STMT,
-                ast::Stmt::IF_STMT,
-                ast::Stmt::BLOCK_STMT,
-                ast::Stmt::WHILE_STMT,
-                ast::Stmt::STRUCT_DECL_STMT,
-                ast::Stmt::DEFER_STMT};
-
-            if (std::find(doesNotExpectSemi.begin(), doesNotExpectSemi.end(), res->tag) == doesNotExpectSemi.end())
-            {
-                if (curr().value == ElizTokens[eliz::StatementTerminator].second /* The semi-colon (;) */ && curr().type_ != EOFile)
-                    advance();
-
-                //! Now optional semi-colon
-                // else
-                // {
-                //     Exception(ExceptionType::SyntaxException, false, "Expected a ';' before '" + _tok_iter->value + "', right after '" + previous().value + "'", previous().pos.file, previous().pos.line, previous().pos.end, previous().pos.end + 1, ";").log();
-                //     exit(EXIT_FAILURE);
-                // }
-            }
-
             debug("END OF parse_stmt()");
             return res;
         }
 
-        ast::Stmt* parse_defer_stmt()
-        {
+        ast::Stmt* parse_defer_stmt() {
             Loc pos = eat(TokenType::Keyword).pos;
-            ast::Stmt *body = parse_stmt();
-            // pos.end = body->position.end;
-            return (new ast::DeferStmt(body))->setLoc(pos);
+            auto res = new ast::DeferStmt(parse_stmt());
+
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
+            res->setLoc(pos);
+            return res;
         }
 
-        ast::Stmt* parse_module_decl();
+        // ast::Stmt* parse_module_decl();
 
         ast::Stmt* parse_break_stmt() {
             return new ast::BreakStmt(eat(TokenType::Keyword).pos);
         }
 
-        ast::Stmt *parse_continue_stmt() {
+        ast::Stmt* parse_continue_stmt() {
             return new ast::ContinueStmt(eat(TokenType::Keyword).pos);
         }
 
-        std::vector<ast::Stmt *> parse_block()
-        {
-            std::vector<ast::Stmt *> res;
-            if (curr().name == "L_CBRA")
-            {
-                eat(TokenType::Symbol);
-                while (curr().name != "R_CBRA" && curr().type_ != EOFile)
-                {
+        std::vector<ast::Stmt*> parse_block() {
+            std::vector<ast::Stmt*> res;
+
+            if (curr().name == "L_CBRA") {
+                advance();
+
+                while (curr().name != "R_CBRA" && curr().type_ != EOFile) {
                     res.push_back(parse_stmt());
+                    eat_stmt_terminator(res.back());
                 }
-                eat("}", "Expected a '}' after the block");
+
+                eat("}", "Expected a `}` after the block");
             }
-            else
-            {
-                eat(":", "Expected a '{' or ':' before the block");
-                res.push_back(parse_stmt());
+            else {
+                eat(":", "Expected a `{` or `:` before the block");
+                auto s = parse_stmt();
+                res.push_back(s);
+                eat_stmt_terminator(s);
             }
+
             return res;
         }
 
-        ast::Stmt *parse_block_stmt()
-        {
+        ast::Stmt* parse_block_stmt() {
             Loc pos = curr().pos;
             auto res = new ast::BlockStmt(parse_block());
+
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
             res->setLoc(pos);
             return res;
         }
 
-        ast::Stmt *parse_import_stmt()
-        {
+        ast::Stmt* parse_import_stmt() {
             auto pos = eat(TokenType::Keyword).pos;
-            ast::ImportStmt *res = new ast::ImportStmt(eat(TokenType::String).value);
+            ast::ImportStmt* res = new ast::ImportStmt(eat(TokenType::String).value);
+
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
             res->setLoc(pos);
             return res;
         }
@@ -237,230 +260,195 @@ namespace eliz
         //     return new AliasStmt(id, ty);
         // }
 
-        ast::Stmt *parse_while_stmt()
-        {
-            eat(TokenType::Keyword);
-            ast::Expr* condition = parse_expr();
-            ast::Stmt* body = parse_stmt();
+        ast::Stmt* parse_while_stmt() {
+            Loc pos = eat(TokenType::Keyword).pos;
+            ast::WhileStmt* res = new ast::WhileStmt;
+            res->condition = parse_expr();
+            res->body = parse_stmt();
 
-            return new ast::WhileStmt(condition, body);
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
+
+            eat_stmt_terminator(res->body);
+
+            res->setLoc(pos);
+            return res;
         }
 
-        ast::Stmt *parse_struct_decl()
-        {
+        ast::Stmt* parse_struct_decl() {
             Loc pos = eat(TokenType::Keyword).pos;
             auto id = eat(TokenType::Identifier);
-            ast::StructDeclStmt *res = new ast::StructDeclStmt(id.value);
-            if (res->name.size() < 2)
-            {
-                Exception(ExceptionType::SyntaxException, ExceptionKind::Warning, "Structure identifier too short", id.pos.file, id.pos.line, id.pos.start, id.pos.end).log();
+            ast::StructDeclStmt* res = new ast::StructDeclStmt(id.value);
+            std::pair<std::string, ast::Type*> currTy;
+
+            if (res->name.size() < 2) {
+                Exception(
+                    ExceptionType::SyntaxException,
+                    ExceptionKind::Warning,
+                    "Structure identifier too short",
+                    id.pos
+                ).log();
             }
-            std::pair<std::string, ast::Type *> currTy;
-            if (curr().value == "<")
-            {
+            if (curr().value == "<") {
                 eat(TokenType::Operator);
-                do
-                {
+
+                do {
                     res->generic_params.push_back(eat(TokenType::Identifier).value);
                     if (curr().value != ">")
                         eat(",", "Expected a ',' or '>' after the generic type identifier");
                 } while (curr().value != ">");
                 eat(">", "Expected a '>' after generic parameters");
             }
-            // pos.end = previous().pos.end;
-            res->setLoc(pos);
-            if (curr().value == ";")
-            {
-                eat(TokenType::Symbol);
+
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
+
+            if (curr().name == StatementTerminator) {
+                res->setLoc(pos);
                 res->is_opaque = true;
                 return res;
             }
-            eat("{", "Expected '{' before structure declaration");
-            while (curr().name != "R_CBRA" && curr().type_ != EOFile)
-            {
+
+            eat("{", "Expected `{` before structure `" + id.value + "` definition", "{");
+
+            while (curr().name != "R_CBRA" && curr().type_ != EOFile) {
                 currTy.first = eat(TokenType::Identifier).value;
                 eat("@", "Need a type for the structure member");
                 currTy.second = parse_type();
-                res->types.push_back(currTy);
-                while (curr().value == ",")
-                {
+                res->fields.push_back(currTy);
+
+                while (curr().value == ",") {
                     eat(TokenType::Symbol);
                     currTy.first = eat(TokenType::Identifier).value;
                     eat("@", "Need a type for the structure member");
                     currTy.second = parse_type();
-                    res->types.push_back(currTy);
+                    res->fields.push_back(currTy);
                 }
             }
             eat("}", "Expected '}' after structure declaration");
             res->is_opaque = false;
+            
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
+
+            res->setLoc(pos);
+
             return res;
         }
 
-        ast::Stmt *parse_if_stmt()
-        {
+        ast::Stmt* parse_if_stmt() {
             eat(TokenType::Keyword);
-            ast::Expr* condition = parse_expr();
-            ast::Stmt *body = parse_stmt();
-            ast::Stmt *elseBody = nullptr;
 
-            if (curr().name == "ELSE")
-            {
+            ast::Expr* condition = parse_expr();
+            ast::Stmt* body = parse_stmt();
+            ast::Stmt* elseBody = nullptr;
+
+            eat_stmt_terminator(body);
+
+            if (curr().name == "ELSE") {
                 eat(TokenType::Keyword);
                 elseBody = parse_stmt();
+                eat_stmt_terminator(elseBody);
             }
 
             return new ast::IfStmt(condition, body, elseBody);
         }
 
-        ast::Stmt *parse_return_stmt()
-        {
-            auto pos = curr().pos;
-            ast::ReturnStmt* res = nullptr;
+        ast::Stmt* parse_return_stmt() {
+            auto pos = eat(TokenType::Keyword).pos;
+            auto res = new ast::ReturnStmt;
 
-            eat(TokenType::Keyword);
             if (curr().name != StatementTerminator)
-            {
-                res = new ast::ReturnStmt(parse_expr());
-                res->setLoc(pos);
-                return res;
-            }
+                res->value = parse_expr();
 
-            res = new ast::ReturnStmt(nullptr);
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
             res->setLoc(pos);
+
             return res;
         }
 
-        // ast::Stmt *parse_func_proto()
-        // {
-        //     Loc pos = eat(TokenType::Keyword).pos;
+        ast::Stmt* parse_func_decl() {
+            Loc pos = eat(TokenType::Keyword).pos;
+            ast::FuncDeclStmt* res = new ast::FuncDeclStmt;
 
-        //     ast::Type *ret_type = nullptr;
-        //     std::vector<std::string> generic_params;
-        //     bool variadic = variadic_flag;
-        //     reset_flags();
+            if (curr().name == "TYPE_SPEC") {
+                advance();
+                res->return_type = parse_type();
+            }
 
-        //     if (curr().name == "LOW")
-        //     {
-        //         eat(TokenType::Operator);
-        //         do
-        //         {
-        //             generic_params.push_back(eat(TokenType::Identifier).value);
-        //             if (curr().value != ">")
-        //                 eat(",", "Expected a ',' or '>' after the generic type identifier");
-        //         } while (curr().value != ">");
-        //         eat(">", "Expected a '>' after generic parameters");
-        //     }
+            res->name = parse_identifier_expr();
 
-        //     if (curr().name == "TYPE_SPEC")
-        //     {
-        //         eat(TokenType::Symbol);
-        //         ret_type = parse_type();
-        //     }
+            if (curr().name != StatementTerminator) {
+                eat("(", "Expected a `(` or `;`");
 
-        //     FunctionSymbol *name = parse_func_symbol();
+                if (curr().name != "R_PAR") {
+                    do {
+                        ast::IdentifierExpr* param_name = nullptr;
+                        ast::Type* param_ty = nullptr;
 
-        //     std::vector<ast::Expr* > args;
-        //     std::vector<bsc::triplet<ast::IdentifierExpr *, ast::Type *, bool>> params;
+                        param_name = parse_identifier_expr();
+                        
+                        if (curr().name == "TYPE_SPEC") {
+                            advance();
+                            param_ty = parse_type();
+                        }
 
-        //     if (curr().name == "L_PAR")
-        //     {
-        //         eat("(", "Expected a '('");
+                        res->parameters.insert({ param_name, param_ty });
+                        if (curr().name != "COMMA")
+                            break;
 
-        //         if (curr().name != "R_PAR")
-        //         {
-        //             do
-        //             {
-        //                 bool is_ref = false;
-        //                 if (curr().name == "BW_AND")
-        //                 {
-        //                     is_ref = true;
-        //                     advance();
-        //                 }
-        //                 ast::IdentifierExpr *param_name = parse_identifier_expr();
-        //                 ast::Type *param_ty = nullptr;
-        //                 if (curr().name == "TYPE_SPEC")
-        //                 {
-        //                     eat(TokenType::Symbol);
-        //                     param_ty = parse_type();
-        //                 }
-        //                 params.push_back(bsc::triplet<ast::IdentifierExpr *, ast::Type *, bool>(param_name, param_ty, is_ref));
-        //                 if (curr().name != "COMMA")
-        //                     break;
+                    } while (advance().name == "COMMA");
+                }
+                eat(")", "Expected a `)`");
 
-        //             } while (eat(TokenType::Symbol).name == "COMMA");
-        //         }
-        //         // pos.end = eat(")", "Expected a ')'").pos.end;
-        //     }
+                pos.line_end = previous().pos.line_end;
+                pos.col_end = previous().pos.col_end;
+            }
 
-        //     if (curr().value == "->")
-        //         throw_syntax_err("Functions return type are annotated after the `funct` keyword with the `@` symbol");
+            res->setLoc(pos);
 
-        //     DEBUG << "FUNC ARGS SIZE: " << args.size() << std::endl;
+            return res;
+        }
 
-        //     FuncProtoStmt *res = new FuncProtoStmt(params, name, ret_type, variadic, generic_params);
-        //     res->setLoc(pos);
+        ast::Stmt* parse_func_def() {
+            ast::FuncDefStmt* res = new ast::FuncDefStmt(bsc::getDerivedFromBase<ast::Stmt, ast::FuncDeclStmt>(parse_func_decl()));
 
-        //     return res;
-        // }
+            if (curr().name == StatementTerminator)
+                return res->proto;
 
-        // FunctionSymbol *parse_func_symbol()
-        // {
-        //     if (curr().type_ == TokenType::TokenType::String)
-        //     {
-        //         auto res = new StringFn(eat(TokenType::String).value);
-        //         res->position = previous().pos;
-        //         return res;
-        //     }
+            else if (curr().name == "EQ") {
+                advance();
+                ast::Expr* e = parse_expr();
+                res->body.push_back(
+                    new ast::ReturnStmt(e)
+                );
 
-        //     ast::Type *base_type = parse_type();
-        //     BaseFn *base = new BaseFn(base_type);
-        //     base->position = base_type->position;
+                if (curr().name != StatementTerminator)
+                    Exception(
+                        ExceptionType::SyntaxException,
+                        ExceptionKind::Error,
+                        "Expected a `;` after the inline function",
+                        curr().pos,
+                        ";"
+                    )
+                    .log()
+                    .abort();
 
-        //     if (curr().name == "SCOPE")
-        //     {
-        //         eat(TokenType::Operator);
-        //         std::string right = eat(TokenType::Identifier).value;
-        //         auto res = new MethodImplFn(base, right);
-        //         res->position = base->position;
-        //         res->position.end = previous().pos.end;
-        //         return res;
-        //     }
+                advance();
+            }
+            else
+                res->body = parse_block();
 
-        //     return base;
-        // }
+            res->loc.line_start = res->proto->loc.line_start;
+            res->loc.col_start = res->proto->loc.col_start;
+            res->loc.line_end = previous().pos.line_end;
+            res->loc.col_end = previous().pos.col_end;
 
-        // ast::Stmt *parse_func_def()
-        // {
-        //     FuncProtoStmt *proto = bsc::getDerivedFromBase<ast::Stmt, FuncProtoStmt>(parse_func_proto());
-        //     std::vector<ast::Stmt *> body;
+            return res;
+        }
 
-        //     if (curr().name == StatementTerminator)
-        //         return proto;
-
-        //     else if (curr().name == "EQ")
-        //     {
-        //         advance();
-        //         ast::Expr* e = parse_expr();
-        //         body.push_back(
-        //             new ast::ReturnStmt(e, e->position));
-
-        //         if (curr().name != StatementTerminator)
-        //             throw_syntax_err("Expected a ';' after the direct function", ";");
-
-        //         advance();
-        //     }
-        //     else
-        //         body = parse_block();
-
-        //     FuncDefStmt *fn = new FuncDefStmt(proto, body);
-        //     fn->position = proto->position;
-        //     fn->end_pos = previous().pos;
-
-        //     return fn;
-        // }
-
-        ast::Stmt *parse_var_decl()
-        {
+        ast::Stmt* parse_var_decl() {
             Loc pos = curr().pos;
             const bool is_constant = eat(TokenType::Keyword).name == "CONST";
             ast::Type *var_type = nullptr;
@@ -470,8 +458,7 @@ namespace eliz
             //     throw_syntax_err("Global variables need to be typed");
             // }
 
-            if (curr().name == "TYPE_SPEC")
-            {
+            if (curr().name == "TYPE_SPEC") {
                 eat(TokenType::Symbol);
                 var_type = parse_type();
             }
@@ -481,21 +468,28 @@ namespace eliz
             if (curr().name == eliz::StatementTerminator)
             {
                 if (is_constant)
-                    throw_syntax_err("Expected a value for the constant variable");
+                    Exception(
+                        ExceptionType::SyntaxException,
+                        ExceptionKind::Error,
+                        "Expected a value for the constant variable",
+                        curr().pos
+                    )
+                    .log()
+                    .abort();
 
-                return new VarDeclStmt(is_constant, global_flag, var_type, identifier, nullptr, pos);
+                return new ast::VarDeclStmt(is_constant, false, var_type, identifier, nullptr);
             }
-            eat(ElizTokens["EQ"].second, "Expected '=' or ';' after the variable identifier", "=");
-            return new VarDeclStmt(
-                is_constant, global_flag, var_type, identifier, parse_expr(), pos);
+            eat("=", "Expected '=' or ';' after the variable identifier", "=");
+            return new ast::VarDeclStmt(
+                is_constant, false, var_type, identifier, parse_expr()
+            );
         }
 
         ast::Expr* parse_expr() {
             return parse_assign_expr();
         }
 
-        ast::Expr* parse_assign_expr()
-        {
+        ast::Expr* parse_assign_expr() {
             Loc pos = curr().pos;
             ast::Expr* left = parse_logicalOR_expr();
 
@@ -504,12 +498,12 @@ namespace eliz
                 curr().name == "PL_EQ" ||
                 curr().name == "MI_EQ" ||
                 curr().name == "TI_EQ" ||
-                curr().name == "DI_EQ")
-            {
+                curr().name == "DI_EQ"
+            ) {
                 Token op = eat(TokenType::Operator);
                 ast::Expr* value = parse_assign_expr();
                 // pos.end = previous().pos.end;
-                return new AssignExpr(left, value, op, pos);
+                return new ast::AssignExpr(left, op, value);
             }
 
             return left;
@@ -518,12 +512,12 @@ namespace eliz
         ast::Expr* parse_logicalOR_expr() {
             ast::Expr* left = parse_logicalAND_expr();
 
-            while (curr().value == "||")
-            {
+            while (curr().name == "OR") {
                 Token op = advance();
                 ast::Expr* right = parse_logicalAND_expr();
                 left = new ast::BinaryExpr(
-                    left, right, op);
+                    left, op, right
+                );
             }
 
             return left;
@@ -532,28 +526,26 @@ namespace eliz
         ast::Expr* parse_logicalAND_expr() {
             ast::Expr* left = parse_equality_expr();
 
-            while (curr().name == "AND")
-            {
+            while (curr().name == "AND") {
                 Token op = advance();
                 ast::Expr* right = parse_equality_expr();
                 left = new ast::BinaryExpr(
-                    left, right, op
+                    left, op, right
                 );
             }
 
             return left;
         }
 
-        ast::Expr* parse_equality_expr()
-        {
+        ast::Expr* parse_equality_expr() {
             ast::Expr* left = parse_comparison_expr();
 
-            while (curr().name == "EQ_EQ" || curr().name == "NOT_EQ")
-            {
+            while (curr().name == "EQ_EQ" || curr().name == "NOT_EQ") {
                 Token op = advance();
                 ast::Expr* right = parse_comparison_expr();
                 left = new ast::BinaryExpr(
-                    left, right, op);
+                    left, op, right
+                );
             }
 
             return left;
@@ -562,15 +554,16 @@ namespace eliz
         ast::Expr* parse_comparison_expr() {
             ast::Expr* left = parse_bitwise_shift_expr();
 
-            while (curr().value == ">=" ||
-                    curr().value == "<=" ||
-                    curr().value == ">" ||
-                    curr().value == "<")
-            {
+            while (
+                curr().value == ">=" ||
+                curr().value == "<=" ||
+                curr().value == ">" ||
+                curr().value == "<"
+            ) {
                 Token op = advance();
                 ast::Expr* right = parse_bitwise_shift_expr();
                 left = new ast::BinaryExpr(
-                    left, right, op
+                    left, op, right
                 );
             }
 
@@ -585,7 +578,7 @@ namespace eliz
                 tks.push_back(next());
             }
 
-            DEBUG << "Token merge: [" << tks.size() << "]\n";
+            // DEBUG << "Token merge: [" << tks.size() << "]\n";
 
             std::string tval;
             for (Token t : tks)
@@ -593,7 +586,7 @@ namespace eliz
                 tval.append(t.value);
             }
 
-            DEBUG << "Token merge: " << tval << "\n";
+            // DEBUG << "Token merge: " << tval << "\n";
 
             // if (is_valid_token(tval)) {
             Loc pos = tks.front().pos;
@@ -601,7 +594,7 @@ namespace eliz
             TokenType type = getTokenType(tval) == TokenType::Undefined ? tks.front().type_ : getTokenType(tval);
             std::string name = getTokenName(tval);
 
-            DEBUG << "Token found: " << (int)type << " | " << name << "\n";
+            // DEBUG << "Token found: " << (int)type << " | " << name << "\n";
 
             return Token (
                 type,
@@ -625,7 +618,7 @@ namespace eliz
                 Token op;
 
                 if (curr().name == "BW_LSHIFT")
-                    op = advance().value();
+                    op = advance();
                 else
                 {
                     op = merge({});
@@ -635,14 +628,13 @@ namespace eliz
                 }
 
                 ast::Expr* right = parse_additive_expr();
-                left = new ast::BinaryExpr(left, right, op);
+                left = new ast::BinaryExpr(left, op, right);
             }
 
             return left;
         }
 
-        ast::Expr* parse_additive_expr()
-        {
+        ast::Expr* parse_additive_expr() {
             ast::Expr* left = parse_multiplicative_expr();
 
             while (curr().value == "+" || curr().value == "-")
@@ -650,14 +642,14 @@ namespace eliz
                 Token op = advance();
                 ast::Expr* right = parse_multiplicative_expr();
                 left = new ast::BinaryExpr(
-                    left, right, op);
+                    left, op, right
+                );
             }
 
             return left;
         }
 
-        ast::Expr* parse_multiplicative_expr()
-        {
+        ast::Expr* parse_multiplicative_expr() {
             ast::Expr* left = parse_sizeof_expr();
 
             while (curr().name == "MUL" || curr().name == "DIV" || curr().name == "MOD")
@@ -666,13 +658,18 @@ namespace eliz
                 ast::Expr* right = parse_sizeof_expr();
                 // Division by zero checking at parsing
                 if ((op.name == "DIV" || op.name == "MOD") && right->tag == ast::Stmt::NUMERIC_LITERAL_EXPR) {
-                    if (bsc::getDerivedFromBase<ast::Stmt, NumericLiteralExpr>(right)->value == 0.0)
-                    {
-                        Exception(ExceptionType::ExceptionType::SyntaxException, ExceptionKind::Error, "Attempt to divide by zero", right->position.file, right->position.line, left->position.start, right->position.end).log();
-                        exit(EXIT_FAILURE);
+                    if (bsc::getDerivedFromBase<ast::Stmt, ast::NumericLiteralExpr>(right)->value == 0.0) {
+                        Exception(
+                            ExceptionType::SyntaxException,
+                            ExceptionKind::Error,
+                            "Attempt to divide by zero",
+                            right->loc
+                        )
+                        .log()
+                        .abort();
                     }
                 }
-                left = new ast::BinaryExpr(left, right, op);
+                left = new ast::BinaryExpr(left, op, right);
             }
 
             return left;
@@ -680,26 +677,15 @@ namespace eliz
 
         ast::Expr* parse_sizeof_expr() {
             if (curr().name == "SIZEOF") {
-                Loc pos = curr().pos;
-                eat(TokenType::Keyword);
-                std::variant<ast::Type*, ast::Expr*> val;
-                bool isexpr = true;
-                if (curr().name == "TYPE_SPEC")
-                {
-                    eat(TokenType::Symbol);
-                    val = (parse_type());
-                    isexpr = false;
-                }
-                else
-                    val = parse_unary_expr();
+                Loc pos = eat(TokenType::Keyword).pos;
+                ast::Type* val = parse_type();
 
-                // pos.end = previous().pos.end;
+                pos.col_end = val->loc.col_end;
+                pos.line_end = val->loc.line_end;
 
-                if (isexpr)
-                    return new SizeofExpr(std::get<ast::Expr*>(val), pos);
-                else
-                    return new SizeofExpr(std::get<ast::Type*>(val), pos);
+                return new ast::SizeofExpr(val, pos);
             }
+
             return parse_unary_expr();
         }
 
@@ -707,45 +693,47 @@ namespace eliz
             return t.type_ != TokenType::String && t.type_ != TokenType::Char;
         }
 
-        ast::Expr* parse_unary_expr()
-        {
+        ast::Expr* parse_unary_expr() {
             Loc pos = curr().pos;
-            if (not_str(curr()) && (curr().value == "-" || curr().value == "!" || curr().value == "&" || curr().value == "*"))
-            {
+            if (curr().name == "MINUS" || curr().name == "BANG" || curr().value == "BW_AND" || curr().name == "MUL") {
                 Token op = advance();
                 ast::Expr* right = parse_unary_expr();
-                // pos.end = right->position.end;
 
-                right = new UnaryExpr(right, op);
+                pos.col_end = right->loc.col_end;
+                pos.line_end = right->loc.line_end;
+
+
+                right = new ast::UnaryExpr(right, op);
                 right->setLoc(pos);
                 return right;
                 // throw_syntax_err("Expected a '-' or '!' for unary expression");
             }
+
             return parse_subscript_expr();
         }
 
-        ast::Expr* parse_subscript_expr()
-        {
-            debug("ast::Expr* parse_subscript_expr()");
+        ast::Expr* parse_subscript_expr() {
+            // debug("ast::Expr* parse_subscript_expr()");
             ast::Expr* left = parse_call_member_expr();
-            while (curr().name == "L_SBRA")
-            {
-                eat(TokenType::Symbol);
+            while (curr().name == "L_SBRA") {
+                advance();
+                Loc pos = left->loc;
                 ast::Expr* idx = parse_expr();
                 eat("]", "Expected a ']' after subscript expression");
-                left = new SubscriptExpr(left, idx);
-                left->position = curr().pos;
+                pos.line_end = previous().pos.line_end;
+                pos.col_end = previous().pos.col_end;
+                left = new ast::SubscriptExpr(left, idx);
+                left->setLoc(pos);
             }
             return left;
         }
 
-        ast::Expr* parse_call_member_expr()
-        {
-            debug("ast::Expr* parse_call_member_expr()");
+        ast::Expr* parse_call_member_expr() {
+            // debug("ast::Expr* parse_call_member_expr()");
             ast::Expr* member = parse_member_expr();
             std::vector<ast::Type *> generics;
 
-            if (member->tag != ast::Stmt::MEMBER_EXPR && member->tag != ast::Stmt::SCOPE_RES_EXPR && member->tag != ast::Stmt::IDENTIFIER_EXPR && member->tag != ast::Stmt::STRING_LITERAL_EXPR)
+            if (member->tag != ast::Stmt::MEMBER_EXPR && member->tag != ast::Stmt::SCOPE_ACCESS_EXPR && member->tag != ast::Stmt::IDENTIFIER_EXPR && member->tag != ast::Stmt::STRING_LITERAL_EXPR)
                 return member;
 
             // I want this to be possible:
@@ -765,50 +753,51 @@ namespace eliz
                 eat(">", "Expected a '>' after generic parameters");
             }
 
-            while (curr().value == "(" && not_str(curr()))
-            {
+            while (curr().value == "(" && not_str(curr())) {
                 member = parse_call_expr(member, generics);
             }
 
             return member;
         }
 
-        ast::Expr* parse_call_expr(ast::Expr* caller, std::vector<ast::Type *> generics = {})
-        {
-            debug("ast::Expr* parse_call_expr(ast::Expr* caller)");
-            ast::Expr* call_exp = new CallExpr(
-                parse_args(), caller, generics);
+        ast::Expr* parse_call_expr(ast::Expr* caller, std::vector<ast::Type*> generics = {}) {
+            // debug("ast::Expr* parse_call_expr(ast::Expr* caller)");
+            ast::Expr* call_exp = new ast::CallExpr(
+                caller,
+                generics,
+                parse_args()
+            );
 
-            Loc pos = caller->position;
+            Loc pos = caller->loc;
 
             // We get the last position because the parse_args() function
             // already ate the '(...)' after the caller
-            // pos.end = previous().pos.end;
+
+            pos.col_end = previous().pos.col_end;
+            pos.line_end = previous().pos.line_end;
 
             call_exp->setLoc(pos);
             return call_exp;
         }
 
-        ast::Expr* parse_scope_res()
-        {
-            debug("ast::Expr* parse_scope_res()");
+        ast::Expr* parse_scope_res() {
+            // debug("ast::Expr* parse_scope_res()");
             ast::Expr* left = parse_primary_expr();
-            Loc pos = left->position;
+            Loc pos = left->loc;
 
-            while (curr().name == "SCOPE")
-            {
+            while (curr().name == "SCOPE") {
                 eat(TokenType::Operator);
                 auto right = parse_primary_expr();
-                left = new ScopeResolutionExpr(left, right);
-                // pos.end = right->position.end;
+                left = new ast::ScopeAccessExpr(left, right);
+                pos.col_end = right->loc.col_end;
+                pos.line_end = right->loc.line_end;
                 left->setLoc(pos);
             }
 
             return left;
         }
 
-        const std::string match_closing_pair(std::string left) const
-        {
+        const std::string match_closing_pair(std::string left) const {
             if (left == "{")
                 return "}";
             else if (left == "(")
@@ -822,17 +811,17 @@ namespace eliz
         }
 
         Token previous() {
-            return (_tok_iter - 1 != _tok_stream.end() ? *(_tok_iter - 1) : curr());
+            return (_tok_iter - 1 != _tok_stream->end() ? *(_tok_iter - 1) : curr());
         }
 
         Token next() {
-            return (_tok_iter + 1 != _tok_stream.end() ? *(_tok_iter + 1) : curr());
+            return (_tok_iter + 1 != _tok_stream->end() ? *(_tok_iter + 1) : curr());
         }
 
         ast::Expr* parse_member_expr() {
-            debug("ast::Expr* parse_member_expr()");
+            // debug("ast::Expr* parse_member_expr()");
             ast::Expr* object = parse_scope_res();
-            Loc pos = object->position;
+            Loc pos = object->loc;
 
             while (curr().name == "DOT") {
                 eat(TokenType::Symbol);
@@ -841,14 +830,23 @@ namespace eliz
                 prop = parse_primary_expr();
                 if (prop->tag != ast::Stmt::IDENTIFIER_EXPR)
                 {
-                    throw_syntax_err("The member to access must always be an identifier");
+                    Exception(
+                        ExceptionType::SyntaxException,
+                        ExceptionKind::Error,
+                        "The member to access must always be an identifier"
+                    )
+                    .log()
+                    .abort();
                 }
-                // pos.end = prop->position.end;
+
+                pos.col_end = prop->loc.col_end;
+                pos.line_end = prop->loc.line_end;
 
                 object = new ast::MemberExpr(
                     object,
                     prop
                 );
+
                 object->setLoc(pos);
             }
 
@@ -860,10 +858,15 @@ namespace eliz
             debug("[TokenType::Identifier] ast::Expr* parse_primary_expr()");
             Token ident = eat(TokenType::Identifier);
             auto id = new ast::IdentifierExpr(ident.value);
-            id->position = ident.pos;
+            id->setLoc(ident.pos);
 
             if (id->symbol.size() >= 45)
-                Exception(ExceptionType::SyntaxException, ExceptionKind::Warning, "The identifier is too long", ident.pos).log();
+                Exception(
+                    ExceptionType::SyntaxException,
+                    ExceptionKind::Warning,
+                    "The identifier is too long",
+                    ident.pos
+                ).log();
 
             return id;
         }
@@ -874,10 +877,12 @@ namespace eliz
             Token number = eat(TokenType::Numeric);
             std::string num = number.value;
 
-            try
-            {
+            try {
                 if (std::count(num.begin(), num.end(), '.') >= 1)
-                    return new ast::NumericLiteralExpr(std::stod(num), true, number.pos);
+                    return new ast::NumericLiteralExpr(
+                        std::stod(num),
+                        true
+                    );
 
                 uint64_t val = 0;
                 if (num.size() >= 3 && num.at(0) == '0')
@@ -897,7 +902,11 @@ namespace eliz
                 else
                     val = std::stoul(num);
 
-                return new ast::NumericLiteralExpr((double)val, false, number.pos);
+                return new ast::NumericLiteralExpr(
+                    (double)val,
+                    false,
+                    number.pos
+                );
             }
             catch (std::out_of_range &e) {
                 Exception(ExceptionType::SyntaxException, ExceptionKind::Error, "Number too large to handle", number.pos).log();
@@ -905,11 +914,10 @@ namespace eliz
             }
         }
 
-        ast::Expr* parse_primary_expr()
-        {
-            debug("ast::Expr* parse_primary_expr()");
-            auto tk = curr().type_;
-            auto pos = curr().pos;
+        ast::Expr* parse_primary_expr() {
+            // debug("ast::Expr* parse_primary_expr()");
+            TokenType tk = curr().type_;
+            Loc pos = curr().pos;
 
             if (tk == TokenType::Identifier)
                 return parse_identifier_expr();
@@ -917,22 +925,27 @@ namespace eliz
             else if (tk == TokenType::Numeric)
                 return parse_numeric_expr();
 
-            else if (tk == TokenType::String)
-            {
+            else if (tk == TokenType::String) {
                 debug("[TokenType::String] ast::Expr* parse_primary_expr()");
-                return new ast::StringLiteralExpr(encode_str(eat(TokenType::String).value), pos);
+                return
+                    new ast::StringLiteralExpr(
+                        encode_str(eat(TokenType::String).value),
+                        pos
+                    );
             }
             else if (tk == TokenType::Keyword && (curr().name == "TRUE" || curr().name == "FALSE"))
             {
                 debug("[BOOLEAN] ast::Expr* parse_primary_expr()");
-                return new ast::BoolLiteralExpr(eat(TokenType::Keyword).name == "TRUE", pos);
+                return new ast::BoolLiteralExpr(
+                    eat(TokenType::Keyword).name == "TRUE",
+                    pos
+                );
             }
-            else if (tk == TokenType::Symbol && curr().name == "L_PAR")
-            {
+            else if (tk == TokenType::Symbol && curr().name == "L_PAR") {
                 debug("[PAREN] ast::Expr* parse_primary_expr()");
                 eat(TokenType::Symbol);
                 ast::Expr* val = parse_expr();
-                eat(")", "Unexpected Token found inside parentheses");
+                eat(")", "Unexpected token found inside parentheses");
                 return val;
             }
             else if (tk == TokenType::Symbol && curr().name == "L_CBRA")
@@ -943,11 +956,10 @@ namespace eliz
                 ast::InitListExpr* res = new ast::InitListExpr;
                 res->setLoc(curr().pos);
 
-                while (curr().name != "R_CBRA" && curr().type_ != EOFile)
-                {
+                while (curr().name != "R_CBRA" && curr().type_ != EOFile) {
                     res->values.push_back(parse_expr());
-                    while (curr().name == "COMMA")
-                    {
+
+                    while (curr().name == "COMMA") {
                         eat(TokenType::Symbol);
                         res->values.push_back(parse_expr());
                     }
@@ -956,26 +968,35 @@ namespace eliz
                 eat("}", "Expected a '}' after the initializer list");
                 return res;
             }
-            else if (tk == TokenType::Symbol && curr().value == "@")
-                return parse_struct_literal();
+            
+            // else if (tk == TokenType::Symbol && curr().value == "@")
+            //     return parse_struct_literal();
 
             else if (tk == TokenType::Keyword && curr().name == "NULL")
-                return new ast::NullExpr(eat(TokenType::Keyword).pos);
+                return new ast::NullExpr(advance().pos);
 
-            else if (tk == TokenType::Keyword && curr().value == "if")
+            else if (tk == TokenType::Keyword && curr().name == "IF")
                 return parse_if_expr();
 
             else if (tk == TokenType::Char)
-                return new ast::CharExpr(encode_str(eat(TokenType::Char).value).front(), pos);
+                return new ast::CharExpr(
+                    encode_str(eat(TokenType::Char).value).front()
+                );
 
             // TODO built-ins expressions (BIE)
             // else if (curr().name == "HASH") {
 
             // }
 
-            else
-            {
-                throw_syntax_err("Unexpected Token '" + curr().value + "'");
+            else {
+                Exception(
+                    ExceptionType::SyntaxException,
+                    ExceptionKind::Error,
+                    "Unexpected token `" + curr().value + "` (" + bsc::toLower(TokenTypeStr.at(curr().type_)) + ")",
+                    curr().pos
+                )
+                .log()
+                .abort();
             }
         }
 
@@ -985,17 +1006,23 @@ namespace eliz
             ast::Expr* then_value = parse_expr();
             if (curr().type_ != TokenType::Keyword && curr().value != "else")
             {
-                Exception(ExceptionType::SyntaxException, ExceptionKind::Error, "Expected a 'else' after the if value", curr().pos.file, curr().pos.line, curr().pos.start, curr().pos.end).log();
+                Exception(
+                    ExceptionType::SyntaxException, 
+                    ExceptionKind::Error, 
+                    "Expected a 'else' after the if value",
+                    curr().pos
+                ).log();
+
                 exit(EXIT_FAILURE);
             }
             eat(TokenType::Keyword);
             ast::Expr* else_value = parse_expr();
             // pos.end = else_value->position.end;
-            return new IfExpr(cond, then_value, else_value, pos);
+            return new ast::IfExpr(cond, then_value, else_value);
         }
 
         // ast::Expr* parse_struct_literal() {
-        //     debug("ast::Expr* parse_struct_literal()");
+            // debug("ast::Expr* parse_struct_literal()");
         //     auto pos = eat(TokenType::Symbol).pos;
         //     std::map<std::string, ast::Expr* > res_map;
         //     ast::Type *str_type = parse_type();
@@ -1017,7 +1044,7 @@ namespace eliz
 
         //     while (curr().name != getTokenName(match_closing_pair(opening_token.value)) && curr().type_ != EOFile)
         //     {
-        //         std::pair<std::string, ast::Expr* > field;
+        //         std::pair<std::string, ast::Expr*> field;
         //         field.first = std::to_string(counter);
         //         if (!isunnamed)
         //         {
@@ -1050,21 +1077,20 @@ namespace eliz
 
         std::vector<ast::Expr*> parse_args() {
             eat("(", "Expected a '('");
-            std::vector<ast::Expr* > empty_arr;
-            // empty_arr.push_back(new ast::Expr());
-            std::vector<ast::Expr* > args = curr().value == ")"
-                                            ? empty_arr
-                                            : parse_args_list();
-            eat(")", "Expected a ')'");
+            std::vector<ast::Expr*> args;
+
+            if (curr().value != ")")
+                parse_args_list();
+
+            eat(")", "Expected a `)`", ")");
             return args;
         }
 
         std::vector<ast::Expr*> parse_args_list() {
-            std::vector<ast::Expr* > args;
+            std::vector<ast::Expr*> args;
             args.push_back(parse_expr());
 
-            while (curr().value == ",")
-            {
+            while (curr().name == "COMMA") {
                 eat(TokenType::Symbol);
                 args.push_back(parse_expr());
             }
@@ -1072,32 +1098,55 @@ namespace eliz
             return args;
         }
 
-        ast::Type *parse_type() {
+        ast::Type* parse_type() {
             debug("[BEGIN] ast::Type *parse_type()");
             Loc pos = curr().pos;
-            if (curr().name == "L_SBRA")
-            {
+            if (curr().name == "L_SBRA") {
                 eat(TokenType::Symbol);
                 uint32_t arrSize = 0;
                 ast::Type* elType = nullptr;
-                if (curr().value != "]")
-                {
+                if (curr().value != "]") {
                     auto tmp = eat(TokenType::Numeric);
-                    if (std::count(tmp.value.begin(), tmp.value.end(), '.') >= 1)
-                        throw_warn("Use of a floating point value while expecting a constant");
 
-                    if (std::stoi(tmp.value) == 0)
-                        throw_syntax_err("Array types must be sized or unsized, not 0-sized");
+                    if (std::count(tmp.value.begin(), tmp.value.end(), '.') >= 1)
+                        Exception(
+                            ExceptionType::SyntaxException,
+                            ExceptionKind::Error,
+                            "Use of a floating point value while expecting a constant",
+                            tmp.pos
+                        )
+                        .log()
+                        .abort();
+
+                    if (std::stoi(tmp.value) == 0) {
+                        Exception(
+                            ExceptionType::SyntaxException,
+                            ExceptionKind::Error,
+                            "Array types must be sized or unsized, not zero-sized",
+                            tmp.pos
+                        )
+                        .log()
+                        .abort();
+                    }
 
                     arrSize = std::stoi(tmp.value);
                 }
                 eat("]", "Expected a ']' or a size for the array type");
 
                 elType = parse_type();
-                if (!elType)
-                    throw_syntax_err("Expected a type for the array");
+                if (!elType) {
+                    Exception(
+                        ExceptionType::SyntaxException,
+                        ExceptionKind::Error,
+                        "Expected a type for the array"
+                    )
+                    .log()
+                    .abort();
+                }
 
-                // // pos.end = elType->position.end;
+                pos.col_end = elType->loc.col_end;
+                pos.line_end = elType->loc.line_end;
+
                 auto res = new ast::ArrayType(elType, arrSize);
                 res->setLoc(pos);
                 return res;
@@ -1106,29 +1155,30 @@ namespace eliz
                 eat(TokenType::Operator);
                 ast::Type* pointedTo = parse_type();
                 // // pos.end = pointedTo->position.end;
-                auto res = new PointerType(pointedTo);
+                auto res = new ast::PointerType(pointedTo);
                 res->setLoc(pos);
                 return res;
             }
-            else if (curr().name == "L_PAR")
-            {
+            else if (curr().name == "L_PAR") {
                 eat(TokenType::Symbol);
                 std::vector<ast::Type *> tys;
-                do
-                {
+
+                do {
                     tys.push_back(parse_type());
-                    if (curr().name != "R_PAR")
-                    {
+                    if (curr().name != "R_PAR") {
                         eat(",", "Expected a ',' as type separator, in tuple type");
                     }
                 } while (curr().name != "R_PAR" && curr().type_ != EOFile);
-                // pos.end = eat(")", "Expected a ')' to close the tuple type").pos.end;
-                auto res = new TupleType(tys);
+                eat(")", "Expected a `)` to close the tuple type");
+
+                pos.line_end = previous().pos.line_end;
+                pos.col_end = previous().pos.col_end;
+                
+                auto res = new ast::TupleType(tys);
                 res->setLoc(pos);
                 return res;
             }
-            else if (curr().type_ == TokenType::Identifier)
-            {
+            else if (curr().type_ == TokenType::Identifier) {
                 ast::BaseType* base = new ast::BaseType(eat(TokenType::Identifier).value);
                 base->setLoc(pos);
                 // Base Type parsing
@@ -1139,36 +1189,41 @@ namespace eliz
                 // e.g: vector<i32>
                 std::vector<ast::Type*> generic_params;
 
-                eat(TokenType::Operator);
+                eat("<", "Expected a `<` before the generic parameters");
 
-                do
-                {
+                do {
                     generic_params.push_back(parse_type());
                     if (curr().value != ">")
-                        eat(",", "Expected a ',' or '>' after the generic parameter");
+                        eat(",", "Expected a `,` or `>` after the generic parameter");
                 } while (curr().value != ">");
 
-                // pos.end = eat(TokenType::Operator).pos.end;
+                advance();
+                pos.line_end = previous().pos.line_end;
+                pos.col_end = previous().pos.col_end;
 
-                auto res = new GenericTy(base, generic_params);
+                auto res = new ast::GenericType(base, generic_params);
                 res->setLoc(pos);
                 return res;
             }
-            else
-            {
-                throw_syntax_err("Unexpected Token '" + curr().value + "' while expecting a type");
+            else {
+                Exception(
+                    ExceptionType::SyntaxException,
+                    ExceptionKind::Error,
+                    "Unexpected token `" + curr().value + "` while expecting a type",
+                    curr().pos
+                )
+                .log()
+                .abort();
             }
         }
 
-        std::string encode_str(std::string s)
-        {
+        std::string encode_str(std::string s) {
             std::string res;
-            for (std::string::iterator it = s.begin(); it != s.end();)
-            {
-                char c = *it;
+
+            for (std::string::iterator it = s.begin(); it != s.end();) {
+                auto c = *it;
                 it++;
-                if (c == '\\' && it != s.end())
-                {
+                if (c == '\\' && it != s.end()) {
                     switch (*it)
                     {
                     case '"': /* Backslash */
@@ -1206,16 +1261,13 @@ namespace eliz
                     default:
                     {
                         auto prev = previous();
-                        auto tmp = prev.pos.start + std::distance(s.begin(), it);
+                        // auto tmp = prev.pos.start + std::distance(s.begin(), it);
                         Exception(
-                            ExceptionType::ExceptionType::SyntaxException,
+                            ExceptionType::SyntaxException,
                             ExceptionKind::Warning,
                             "Unknown escape sequence: '\\" + std::string(1, *it) + "'",
-                            prev.pos.file,
-                            prev.pos.line,
-                            tmp,
-                            tmp + 2)
-                            .log();
+                            prev.pos
+                        ).log();
                     }
                         continue;
                     }

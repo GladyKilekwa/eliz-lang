@@ -50,9 +50,12 @@ namespace eliz
         Exception() = default;
 
         // Print the exception to the standard output
-        void log();
+        Exception& log();
 
-        inline const char *what();
+        // Exit the current process
+        void abort();
+
+        inline const char* what();
 
         inline bool isHelp();
         inline bool isWarning();
@@ -61,7 +64,7 @@ namespace eliz
         inline ExceptionKind getKind();
         inline ExceptionType getType();
         inline Loc getLoc();
-        std::string getLineStr(bool log = false);
+        void logLine();
     };
 
     Exception::Exception(ExceptionType type, ExceptionKind kind, std::string message, Loc location, std::string helpMessage)
@@ -84,14 +87,12 @@ namespace eliz
         return _kind == ExceptionKind::Error;
     }
 
-    std::string Exception::getLineStr(bool log)
-    {
+    void Exception::logLine() {
         if (_loc.path.empty() || open_files_content.count(_loc.path) == 0)
-            return "";
+            return;
 
         std::stringstream f (open_files_content.at(_loc.path));
         std::string line;
-        std::stringstream ss;
         std::vector<std::string> lines;
         int color = (
             _kind == ExceptionKind::Help ?
@@ -113,80 +114,73 @@ namespace eliz
             lines.push_back(line);
         }
 
-        ss << std::endl;
-        if (log) std::cerr << std::endl;
+        std::cout << "\n";
 
-        for (uint64_t i = 0; i < lines.size(); i++)
-        {
-            std::stringstream error_ptr;
+        for (uint64_t i = 0; i < lines.size(); i++) {
             uint64_t line_num = _loc.line_start + i;
+
             std::string line_text =
-                std::string(1 + (std::to_string(_loc.line_end).size() - std::to_string(line_num).size()), ' ')
+                std::string(std::to_string(_loc.line_end).size() - std::to_string(line_num).size() + 1, ' ')
                 + std::to_string(line_num)
                 + " | ";
 
-            ss << line_text << lines[i] << "\n";
-            if (log) {
-                std::cerr << line_text;
-                eliz::printHL(lines[i] + "\n");
-                // _PRINTCOLORED((line_text + lines[i] + "\n").c_str(), color);
-            }
+            std::cout << line_text;
+            eliz::printHL(lines[i]);
+            std::cout << "\n";
 
             if (line_num == _loc.line_start) {
-                error_ptr
-                    << std::setw(line_text.size() + _loc.col_start - 1) << ""
-                    << std::string((_loc.line_end > _loc.line_start ? (lines[i].size() - _loc.col_start) : (_loc.col_end - _loc.col_start)) + 1, '^')
-                    << '\n';
+                    _PRINTCOLORED(
+                        (
+                            std::string(line_text.size() + _loc.col_start - 1, ' ') + 
+                            std::string(_loc.line_end > _loc.line_start ? (lines[i].size() - _loc.col_start + 1) : (_loc.col_end - _loc.col_start), '^') +
+                            '\n'
+                        ).c_str(),
+                        color
+                    );
 
                 if (!_help_message.empty())
-                    error_ptr
-                        << std::setw(line_text.size() + _loc.col_start - 1) << ""
-                        << _help_message << '\n';
-                ;
+                    _PRINTCOLORED(
+                        // << std::setw(line_text.size() + _loc.col_start - 1)
+                        (
+                            std::string(line_text.size() + _loc.col_start - 1, ' ') +
+                            _help_message +
+                            '\n'
+                        ).c_str(),
+                        color
+                    );
+
             } else if (line_num == _loc.line_end) {
-                error_ptr
-                    << std::setw(line_text.size()) << ""
-                    << std::string(_loc.col_end + 1, '^')
-                    << "\n"
-                ;
+                _PRINTCOLORED(
+                    // << std::setw(line_text.size())
+                    (
+                        std::string(line_text.size(), ' ') +
+                        std::string(_loc.col_end, '^') +
+                        '\n'
+                    ).c_str(),
+                    color
+                );
             } else {
-                error_ptr
-                    << std::setw(line_text.size()) << ""
-                    << std::string(lines[i].size(), '^')
-                    << "\n"
-                ;
+                _PRINTCOLORED(
+                    // << std::setw(line_text.size())
+                    (
+                        std::string(line_text.size(), ' ') +
+                        std::string(lines[i].size(), '^') +
+                        '\n'
+                    ).c_str(),
+                    color
+                );
             }
-
-            ss << error_ptr.str();
-            if (log) {
-                _PRINTCOLORED(error_ptr.str().c_str(), color);
-            }
-
-
-            // if (!_help_message.empty())
-            // {
-            //     error_ptr.str(std::string());
-            //     error_ptr << std::setw(line_text.size() + _loc.col_start) << ""
-            //                 << "|\n";
-            //     error_ptr << std::setw(line_text.size() + _loc.col_start) << "" << _help_message << "\n\n";
-
-            //     ss << error_ptr.str();
-            //     if (log)
-            //         _PRINTCOLORED(error_ptr.str().c_str(), _CYAN);
-            // }
         }
 
-        return ss.str();
+        
     }
 
-    void Exception::log()
-    {
+    Exception& Exception::log() {
         std::stringstream logs;
 
         int color = 0;
 
-        switch (_kind)
-        {
+        switch (_kind) {
         case ExceptionKind::Help:
             color = _CYAN;
             break;
@@ -200,28 +194,36 @@ namespace eliz
             break;
         }
 
-        std::cerr << '\n';
+        std::cout << '\n';
         
         logs << "Eliz [" << (
             _kind == ExceptionKind::Warning ? "warning" :
                 _kind == ExceptionKind::Help ? "help" :
                                                "error"
-            ) << "] " << (_loc.line_start == 0 ? "" : "(Ln " + std::to_string(_loc.line_start) + ", Col " + std::to_string(_loc.col_start) + ")") << "\n";
+            ) << "] " << (_loc.isDefault() ? "" : 
+            
+            "(Ln " + std::to_string(_loc.line_start) + ", Col " + std::to_string(_loc.col_start) + ")") << "\n";
 
         _PRINTCOLORED(logs.str().c_str(), color);
         logs.clear();
 
-        std::cerr << ExceptionTypeToString.at(_type) << ": « " << _msg << " »\n";
+        std::cout << ExceptionTypeToString.at(_type) << ": « " << _msg << " »\n";
 
         if (!_loc.isDefault()) {
-            getLineStr(true);
+            logLine();
             _PRINTCOLORED(("\n|> " + _loc.toString() + "\n").c_str(), _GRAY);
         }
 
-        std::cerr << '\n';
+        std::cout << '\n';
+
+        return *this;
     }
 
-    const char *Exception::what() {
+    const char* Exception::what() {
         return _msg.c_str();
+    }
+
+    void Exception::abort() {
+        exit(isError());
     }
 }

@@ -44,8 +44,7 @@ HANDLE __h = GetStdHandle(STD_OUTPUT_HANDLE);
 
 #else
 #define _PRINTCOLORED(_msg, _color) \
-    do                              \
-    {                               \
+    do {                            \
         std::cout << _msg;          \
     } while (false)
 #endif
@@ -183,21 +182,27 @@ namespace eliz
                 if (get_() == '"' || get_() == '\'')
                 {
                     auto quote = get_();
-                    it++;
                     acc.push_back(quote);
-                    while (get_() != quote)
+                    it++;
+                    while (!it_end())
                     {
-                        acc.push_back(get_());
-                        it++;
-                        it_end_stop();
-                        if ((it + 1) == code.end())
-                        {
+                        if (get_() == quote)
+                            break;
+
+                        if ((it + 1) == code.end()) {
+                            acc.push_back(get_());
                             res.push_back(THLToken(THLTokenType::THL_STRING, acc));
                             return res;
                         }
+
+                        acc.push_back(get_());
+                        it++;
                     }
-                    it++;
-                    acc.push_back(quote);
+
+                    if (!it_end()) {
+                        acc.push_back(quote);
+                        it++;
+                    }
 
                     res.push_back(THLToken(THLTokenType::THL_STRING, acc));
                     acc.clear();
@@ -226,7 +231,7 @@ namespace eliz
                 }
                 else if (isdigit(get_()))
                 {
-                    while ((isdigit(get_()) || get_() == '_') && !it_end())
+                    while ((isdigit(get_()) || get_() == '_' || get_() == '.' || get_() == 'x' || get_() == 'b' || get_() == 'o') && !it_end())
                     {
                         acc.push_back(get_());
                         it++;
@@ -282,8 +287,7 @@ namespace eliz
                     continue;
                 }
 
-                if (it->text == "@")
-                {
+                if (it->text == "@") {
                     _PRINTCOLORED(it->text.c_str(), _GREEN);
                     _PRINTCOLORED((it + 1)->text.c_str(), _GREEN);
                     it++;
@@ -296,8 +300,11 @@ namespace eliz
                     it++;
                     skipWhitespaces(it, [](std::vector<eliz::THLToken>::iterator &__it)
                                     { __it->print(); });
-                    _PRINTCOLORED(it->text.c_str(), _GREEN);
-                    continue;
+
+                    if (it->type == THLTokenType::THL_IDENTIFIER) {
+                        _PRINTCOLORED(it->text.c_str(), _GREEN);
+                        continue;
+                    }
                 }
 
                 if (it->text == "module")
@@ -321,5 +328,8 @@ namespace eliz
             }
             it->print();
         }
+#undef get_
+#undef it_end
+#undef it_end_stop
     }
 }

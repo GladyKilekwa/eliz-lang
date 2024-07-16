@@ -4,7 +4,7 @@
 		"generator" : 
 		{
 			"multiConfig" : false,
-			"name" : "Unix Makefiles"
+			"name" : "Ninja"
 		},
 		"paths" : 
 		{
@@ -35,7 +35,7 @@
 			}
 		},
 		{
-			"jsonFile" : "cache-v2-f0ae4921ab028492891c.json",
+			"jsonFile" : "cache-v2-ff3093094974af01aa5d.json",
 			"kind" : "cache",
 			"version" : 
 			{
@@ -90,7 +90,7 @@
 				"responses" : 
 				[
 					{
-						"jsonFile" : "cache-v2-f0ae4921ab028492891c.json",
+						"jsonFile" : "cache-v2-ff3093094974af01aa5d.json",
 						"kind" : "cache",
 						"version" : 
 						{

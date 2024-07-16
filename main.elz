@@ -1,11 +1,6 @@
-import "filesystem"
 
-funct my_function();
-
-funct String::c_str();
-
-funct "Hello!"();
-
-funct main() &*i32 {
-    var fn: &funct@i32(i32) = my_function;
+funct @Vec<(i32, String)> main(argc, argv) {
+    var@i64 str_size = str.c_size();
+    var@i64 mem_to_alloc = str_size * 2;
+    var@*i8 alloc_mem = malloc(mem_to_alloc);
 }

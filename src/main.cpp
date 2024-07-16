@@ -66,7 +66,6 @@
 #include "../include/Module.h"
 
 #endif // __INCLUDES_FILES__
-#include "../include/Eliz.h"
 
 // HYCO-CORP
 // ELIZ-LANG
@@ -613,10 +612,9 @@ int handle_args(std::vector<std::string> argv)
     }
 
     _PRINTCOLORED("> Build successful.", _GREEN);
-    _PRINTCOLORED(("(" + std::to_string(compile_time.count()) + "s)\n").c_str(), _GRAY);
+    _PRINTCOLORED((" (" + std::to_string(compile_time.count()) + "s)\n").c_str(), _GRAY);
 
-    if (execution_type == RUN)
-    {
+    if (execution_type == RUN) {
         if (output_file_type != eliz::CompilationOutputType::Executable) {
             eliz::Exception(
                 eliz::ExceptionType::UnhandledException,

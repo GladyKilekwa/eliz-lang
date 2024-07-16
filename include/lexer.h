@@ -12,11 +12,12 @@
 #include "Eliz.h"
 #include "Loc.h"
 #include "Exception.h"
+#include "Token.h"
 
 #include "basic.hpp"
 
-namespace eliz
-{
+namespace eliz {
+
     // The Tokenizer
     class Lexer {
     private:
@@ -46,10 +47,10 @@ private:
         }
 
         auto next() -> std::optional<char> {
-            if (!at_end(_it + 1))
-                return *(_it + 1);
-
-            return std::nullopt;
+            if (at_end(_it + 1))
+                return std::nullopt;
+            
+            return *(_it + 1);
         }
 
         auto prev() -> std::optional<char> {
@@ -90,13 +91,12 @@ public:
         std::optional<TokenStream> scan(
             std::string code,
             fs::path file
-        )
-        {
+        ) {
             // eliz::debug("[Lexer.h] Lexer::scan(): [1]");
             _code = code;
             _filename = file;
             _it = _code.begin();
-            _col = 0;
+            _col = 1;
             _line = 1;
 
             TokenStream res;
@@ -126,69 +126,70 @@ public:
                 // Check if the character is a quote
                 // then save every character in a variable
                 // until it meets another quote
-                if (curr().value_or(NULL) == '"')
-                {
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [5]");
+                if (curr().value_or(NULL) == '"' || curr().value_or(NULL) == '\'') {
+                    auto quote = curr();
                     std::string str;
-                    Loc pos (_filename, _line, _col, _line, _col);
+                    Loc pos (
+                        _filename,
+                        _line,
+                        _col, 
+                        _line,
+                        _col + 1
+                    );
 
                     advance();
 
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [6]");
-
-                    while (curr().value_or(NULL) != '"')
-                    {
-                        // eliz::debug("[Lexer.h] Lexer::scan(): [7]");
+                    while (curr().value_or(NULL) != quote && !at_end()) {
                         // \"
-                        if (curr().value_or(NULL) == '\\' && prev().value_or(NULL) != '\\' && next().value_or(NULL) == '"') {
+                        if (curr().value() == '\\' && prev().value_or(NULL) != '\\' && next().value_or(NULL) == quote)
                             advance();
-                            // eliz::debug("[Lexer.h] Lexer::scan(): [8]");
-                        }
-                        else if (curr().value_or(NULL) == '\n')
-                        {
+                            
+                        else if (curr().value() == '\n') {
                             Exception(
                                 ExceptionType::LexicalException,
                                 ExceptionKind::Error,
-                                "This is not a multiline string",
+                                "New line not allowed here",
                                 pos
                             ).log();
                             
                             return std::nullopt;
                         }
 
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [9]");
-
                         str += curr().value();
                         advance();
-
-                        pos.line_end = _line;
-                        pos.col_end = _col;
                     }
-
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [10]");
-
 
                     if (at_end()) {
                         Exception(
                             ExceptionType::LexicalException,
                             ExceptionKind::Error, 
-                            "Unterminated string", 
+                            std::string("Unterminated ") + (quote == '"' ? "string" : "character literal"), 
                             pos
                         ).log();
                         
                         return std::nullopt;
                     }
 
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [11]");
-
-
                     advance();
+
+                    pos.line_end = _line;
+                    pos.col_end = _col;
+
+                    if (quote == '\'' && str.size() > 1) {
+                        Exception(
+                            ExceptionType::LexicalException,
+                            ExceptionKind::Error,
+                            "Character literal cannot be of length greater than 1"
+                        ).log();
+
+                        return std::nullopt;
+                    }
 
                     res.push_back(
                         Token(
-                            TokenType::String,
+                            (quote == '"' ? TokenType::String : TokenType::Char),
                             str,
-                            "<string>",
+                            quote == '"' ? "<string>" : "<char>",
                             pos
                         )
                     );
@@ -197,120 +198,81 @@ public:
 
                 }
 
-                /* Character lexing */
-                if (curr().value_or(NULL) == '\'')
-                {
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [13]");
-
-                    Loc position (_filename, _line, _col, _line, _col);
-                    std::string c;
+                // /* Character lexing */
+                // if (curr().value_or(NULL) == '\'') {
+                //     Loc position (
+                //         _filename,
+                //         _line,
+                //         _col,
+                //         _line,
+                //         _col + 1
+                //     );
+                //     std::string c;
                     
-                    advance();
+                //     advance();
 
-                    if (at_end())
-                    {
-                        Exception(
-                            ExceptionType::LexicalException,
-                            ExceptionKind::Error,
-                            "Unterminated character literal",
-                            position
-                        ).log();
-                        
-                        return std::nullopt;
-                    }
+                //     // eliz::debug("[Lexer.h] Lexer::scan(): [14]");
 
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [14]");
+                //     while (!at_end()) {
+                //         if (curr().value() == '\'')
+                //             break;
 
-                    c += curr().value();
+                //         c += curr().value();
+                //         advance();
 
-                    if (curr().value() == '\\')
-                    {
-                        advance();
-                        if (at_end())
-                        {
-                            Exception(
-                                ExceptionType::LexicalException,
-                                ExceptionKind::Error,
-                                "Unterminated character literal",
-                                position
-                            ).log();
-                            
-                            return std::nullopt;
-                        }
-                        c += curr().value();
+                //     }
 
-                        // eliz::debug("[Lexer.h] Lexer::scan(): [15]");
-                    }
-                    
-                    advance();
+                //     if (at_end()) {
+                //         Exception(
+                //             ExceptionType::LexicalException,
+                //             ExceptionKind::Error,
+                //             "Unterminated character literal",
+                //             position
+                //         ).log();
 
-                    if (at_end())
-                    {
-                        Exception(
-                            ExceptionType::LexicalException,
-                            ExceptionKind::Error,
-                            "Unterminated character literal",
-                            position
-                        ).log();
+                //         return std::nullopt;
+                //     }
 
-                        return std::nullopt;
-                    }
+                //     // Eat the end quote
+                //     advance();
 
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [16]");
+                //     position.col_end = _col;
+                //     position.line_end = _line;
 
-                    if (curr().value() != '\'')
-                    {
-                        Exception(
-                            ExceptionType::LexicalException,
-                            ExceptionKind::Error,
-                            "Unexpected character `" + std::string(1, curr().value()) + "` while expecting a quote",
-                            position
-                        ).log();
-                        return std::nullopt;
-                    }
+                //     res.push_back(
+                //         Token(
+                //             TokenType::Char,
+                //             c,
+                //             "<char>",
+                //             position
+                //         )
+                //     );
 
-                    position.col_end = _col;
-                    advance();
-                    res.push_back(
-                        Token(
-                            TokenType::Char,
-                            c,
-                            "<char>",
-                            position
-                        )
-                    );
-
-                    // eliz::debug("[Lexer.h] Lexer::scan(): [17]");
-                }
+                //     // eliz::debug("[Lexer.h] Lexer::scan(): [17]");
+                // }
 
                 /* Numeric literals lexing */
                 // First, it checks if the current character
                 // is a digit, if yes then it saves every
                 // digit until the current character is not
                 // a digit (except for separator like '_' and '.')
-                if (isdigit(curr().value_or(NULL)))
-                {
+                if (isdigit(curr().value_or(NULL))) {
                     // eliz::debug("[Lexer.h] Lexer::scan(): [18]");
 
-                    Loc pos(_filename, _line, _col, _line, _col);
+                    Loc pos(_filename, _line, _col, _line, _col + 1);
                     std::string num;
                     bool is_fp = false;
 
-                    if (curr().value() == '0')
-                    {
-                        try
-                        {
-                            if (next().has_value())
-                            {
+                    if (curr().value() == '0') {
+                        try {
+                            if (next().has_value()) {
                                 // eliz::debug("[Lexer.h] Lexer::scan(): [19]");
 
-                                if (next().value() == 'x')
-                                {
+                                if (next().value() == 'x') {
                                     advance(2);
                                     pos.col_end = _col;
 
-                                    do
-                                    {
+                                    do {
                                         // eliz::debug("[Lexer.h] Lexer::scan(): [20]");
                                         if (isalpha(curr().value()) && !(tolower(curr().value()) >= 'a' && tolower(curr().value()) <= 'f'))
                                         {
@@ -339,11 +301,9 @@ public:
                                     advance(2);
                                     pos.col_end = _col;
 
-                                    do
-                                    {
+                                    do {
                                         // eliz::debug("[Lexer.h] Lexer::scan(): [23]");
-                                        if (curr().value() != '0' && curr().value() != '1')
-                                        {
+                                        if (curr().value() != '0' && curr().value() != '1') {
                                             Exception(
                                                 ExceptionType::LexicalException,
                                                 ExceptionKind::Error,
@@ -522,16 +482,15 @@ public:
 
                 /* Identifier and Keyword lexing */
                 // Save everything until the current
-                // character is not an English letter
-                // or an underscore
-                if (isalpha(curr().value_or(NULL)) || curr().value_or(NULL) == '_')
-                {
+                // character is not a letter of
+                // the English alphabet or an underscore
+                if (isalpha(curr().value_or(NULL)) || curr().value_or(NULL) == '_') {
                     // eliz::debug("[Lexer.h] Lexer::scan(): [33]");
 
                     std::string id;
                     Loc pos (_filename, _line, _col, _line, _col);
 
-                    while (isalnum(curr().value()) || curr().value() == '_') {
+                    while (isalnum(curr().value_or(NULL)) || curr().value_or(NULL) == '_') {
                         id += curr().value();
                         advance();
                     }
@@ -564,24 +523,22 @@ public:
                 /* Operator and Symbol lexing */
                 // Check if the current character is not
                 // a whitespace, a line feed or a tab
-                if (!bsc::isBlankChar(curr().value_or(NULL)) && curr().value_or(NULL) != '\n' && curr().value_or(NULL) != '\t')
-                {
+                if (!bsc::isBlankChar(curr().value_or(NULL)) && curr().value_or(NULL) != '\n' && curr().value_or(NULL) != '\t') {
                     // eliz::debug("[Lexer.h] Lexer::scan(): [34]");
 
                     // Check if the Token found is a valid eliz Token
                     // otherwise print an error
-                    if (isValidToken(std::string(1, curr().value())))
-                    {
+                    if (isValidToken(std::string(1, curr().value()))) {
                         std::string sym = std::string(1, curr().value());
-                        Loc pos (_filename, _line, _col, _line, _col);
+                        Loc pos (_filename, _line, _col, _line, _col + 1);
 
-                        while (isValidToken(sym + next().value_or(' ')))
-                        {
+                        while (isValidToken(sym + next().value_or(' '))) {
                             sym += next().value();
                             advance();
                         }
 
-                        pos.col_end = _col;
+                        pos.col_end = _col + 1;
+
                         res.push_back(
                             Token(
                                 getTokenType(sym),
@@ -591,14 +548,13 @@ public:
                             )
                         );
                     }
-                    else
-                    {
+                    else {
                         // Unexpected character found
                         Exception(
                             ExceptionType::LexicalException,
                             ExceptionKind::Error,
                             "Unexpected character: '" + std::string(1, curr().value()) + "'",
-                            Loc (_filename, _line, _col, _line, _col)
+                            Loc (_filename, _line, _col, _line, _col + 1)
                         ).log();
 
                         return std::nullopt;
@@ -623,14 +579,14 @@ public:
                     TokenType::EOFile,
                     "<EOF>",
                     "<EOF>",
-                    Loc(_filename, _line, _col, _line, _col)
+                    Loc(_filename, _line, _col, _line, _col + 1)
                 )
             );
 
             // eliz::debug("[Lexer.h] Lexer::scan(): [36]");
 
 
-            return std::optional<TokenStream> {res};
+            return res;
         }
     };
 }

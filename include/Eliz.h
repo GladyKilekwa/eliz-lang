@@ -6,7 +6,7 @@
 
 #pragma once
 
-// #define DEBUG_MODE
+#define DEBUG_MODE
 
 #ifdef DEBUG_MODE
     #define DEBUG std::clog
@@ -72,7 +72,7 @@ namespace fs = std::filesystem;
 #include "basic.hpp" // By Hyco-Corp
 #include <limits.h>
 #include <string>
-#include <stringstream>
+#include <sstream>
 
 /* Globals */
 std::stringstream __canceled_output;

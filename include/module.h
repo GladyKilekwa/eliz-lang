@@ -110,7 +110,7 @@ namespace eliz
             eliz::debug("[Module.h] Lexing completed! Total tokens found: " + std::to_string(tk_stream.size()));
             eliz::debug("[Module.h] Parsing " + file + "...");
 
-            Parser parser;
+            Parser parser (&tk_stream, file);
 
             eliz::debug("[Module.h] Generating the AST...");
             
@@ -129,6 +129,10 @@ namespace eliz
                     DEBUG << "\n";
             }
 #endif // DEBUG_MODE
+
+            DEBUG << "[Module.h] AST of `" << file << "`:\n";
+            DEBUG << bsc::JSON::format(_ast->toJSON().toString()) << "\n";
+            std::ofstream("tree.json") << bsc::JSON::format(_ast->toJSON().toString()) << "\n";
 
             return 0;
         }

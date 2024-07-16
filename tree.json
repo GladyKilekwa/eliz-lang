@@ -1,0 +1,80 @@
+{
+    "type": "ProgramDecl",
+    "children": [
+        {
+            "type": "FuncDef",
+            "proto": {
+                "type": "FuncDecl",
+                "name": "main",
+                "variadic": false,
+                "return-type": "Vec<(i32, String)>",
+                "parameters": [
+                    "argc",
+                    "argv"
+                ] 
+            },
+            "body": [
+                {
+                    "type": "VarDecl",
+                    "name": "str_size",
+                    "const": false,
+                    "global": false,
+                    "var-type": "i64",
+                    "value": {
+                        "type": "CallExpr",
+                        "caller": {
+                            "type": "MemberExpr",
+                            "object": {
+                                "type": "IdentifierExpr",
+                                "symbol": "str"
+                            },
+                            "property": {
+                                "type": "IdentifierExpr",
+                                "symbol": "c_size"
+                            } 
+                        },
+                        "args": [
+                            
+                        ] 
+                    } 
+                },
+                {
+                    "type": "VarDecl",
+                    "name": "mem_to_alloc",
+                    "const": false,
+                    "global": false,
+                    "var-type": "i64",
+                    "value": {
+                        "type": "BinaryExpr",
+                        "lhs": {
+                            "type": "IdentifierExpr",
+                            "symbol": "str_size"
+                        },
+                        "operator": "*",
+                        "rhs": {
+                            "type": "NumericLiteral",
+                            "value": 2 
+                        } 
+                    } 
+                },
+                {
+                    "type": "VarDecl",
+                    "name": "alloc_mem",
+                    "const": false,
+                    "global": false,
+                    "var-type": "*i8",
+                    "value": {
+                        "type": "CallExpr",
+                        "caller": {
+                            "type": "IdentifierExpr",
+                            "symbol": "malloc"
+                        },
+                        "args": [
+                            
+                        ] 
+                    } 
+                } 
+            ] 
+        } 
+    ] 
+}

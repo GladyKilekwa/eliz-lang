@@ -4,10 +4,8 @@
 #include "Loc.h"
 #include "Lexer.h"
 
-namespace eliz
-{
-    namespace ast
-    {
+namespace eliz {
+    namespace ast {
         // AST Type representation
         class Type {
         public:
@@ -29,6 +27,16 @@ namespace eliz
             Type() {
                 tag = TypeTag::Unknown;
             }
+
+            Type& setLoc(Loc location) {
+                loc = location;
+                return *this;
+            }
+
+            virtual const std::string toString() {
+                std::cerr << "Unimplemented Type::toString [" << (int) tag << "]\n";
+                exit(1);
+            }
         };
 
         // A base type such as `i32`, `MyStruct`, etc.
@@ -41,6 +49,10 @@ namespace eliz
                 : id(identifier)
             {
                 tag = TypeTag::Base;
+            }
+
+            const std::string toString() {
+                return id;
             }
         };
 
@@ -55,6 +67,10 @@ namespace eliz
                 : base(base)
             {
                 tag = TypeTag::Pointer;
+            }
+
+            const std::string toString() {
+                return "*" + base->toString();
             }
         };
 
@@ -71,6 +87,10 @@ namespace eliz
             {
                 tag = TypeTag::Array;
             }
+
+            const std::string toString() {
+                return "[" + (size > 0 ? std::to_string(size) : "") + "]" + base->toString();
+            }
         };
 
         // A tuple of multiple types.
@@ -84,6 +104,16 @@ namespace eliz
                 : bases(bases)
             {
                 tag = TypeTag::Tuple;
+            }
+
+            const std::string toString() {
+                return "(" +
+                        bsc::join<std::string>(
+                            bsc::transformTo<Type*, std::string>(bases, [](Type* t) {
+                                return t->toString();
+                            }
+                        ), ", ") +
+                       ")";
             }
         };
     
@@ -101,6 +131,14 @@ namespace eliz
             {
                 tag = TypeTag::Generic;
             }
+
+            const std::string toString() {
+                return base->toString() + "<" + bsc::join<std::string>(
+                            bsc::transformTo<Type*, std::string>(parameters, [](Type* t) {
+                                return t->toString();
+                            }
+                        ), ", ") + ">";
+            }
         };
 
         // A reference to a certain type.
@@ -112,6 +150,10 @@ namespace eliz
         public:
             RefType(Type *base): base(base) {
                 tag = TypeTag::Reference;
+            }
+
+            const std::string toString() {
+                return "&" + base->toString();
             }
         };
 
@@ -183,7 +225,7 @@ namespace eliz
 
             virtual bsc::JSON::Object toJSON() {
                 std::cerr << "Unimplemented Stmt::toJSON() [" << (int) tag << "]\n";
-                return {};
+                exit(1);
             }
         };
 
@@ -196,24 +238,27 @@ namespace eliz
                 tag = PROGRAM;
             }
 
-            Program(std::vector<Stmt*> body)
-                : body(body)
-            {
-                tag = PROGRAM;
-            }
-
             bsc::JSON::Object toJSON() {
-                auto obj = new bsc::JSON::Object;
-                obj->setKey("type", new bsc::JSON::String("ProgramDecl"));
-                auto children = new bsc::JSON::Array;
+                DEBUG << "[AST.h] Begin JSON generation... (" << (int)tag << ")\n";
+                bsc::JSON::Object obj;
 
+                DEBUG << "[AST.h] Step 1\n";
+                obj.setKey("type", new bsc::JSON::String("ProgramDecl"));
+
+                DEBUG << "[AST.h] Step 2\n";
+                auto children = new bsc::JSON::Array();
+
+                DEBUG << "[AST.h] Step 3\n";
                 for (auto c : body) {
                     children->insert(new bsc::JSON::Object(c->toJSON()));
+                    DEBUG << " - [AST.h] Step 3.5\n";
                 }
 
-                obj->setKey("children", children);
+                DEBUG << "[AST.h] Step 4\n";
+                obj.setKey("children", children);
 
-                return *obj;
+                DEBUG << "[AST.h] End JSON generation. (" << (int)tag << ")\n";
+                return obj;
             }
         };
 
@@ -226,12 +271,13 @@ namespace eliz
 
         class BinaryExpr : public Expr {
         public:
-            Expr *lhs, *rhs;
+            Expr* lhs = nullptr;
+            Expr* rhs = nullptr;
             Token op;
 
         public:
-            BinaryExpr(Expr *lhs, Expr *rhs, Token op)
-                : lhs(lhs), rhs(rhs), op(op)
+            BinaryExpr(Expr *lhs, Token op, Expr *rhs)
+                : lhs(lhs), op(op), rhs(rhs)
             {
                 tag = BINARY_EXPR;
                 loc = Loc(
@@ -310,10 +356,11 @@ namespace eliz
             bool is_fp; // Is floating point
 
         public:
-            NumericLiteralExpr(double value = 0, bool is_fp = false)
+            NumericLiteralExpr(double value = 0, bool is_fp = false, Loc location = Loc())
                 : value(value), is_fp(is_fp)
             {
                 tag = NUMERIC_LITERAL_EXPR;
+                loc = location;
             }
 
             bsc::JSON::Object toJSON() {
@@ -330,10 +377,11 @@ namespace eliz
             std::string value;
 
         public:
-            StringLiteralExpr(std::string value = "")
+            StringLiteralExpr(std::string value = "", Loc location = Loc())
                 : value(value)
             {
                 tag = STRING_LITERAL_EXPR;
+                loc = location;
             }
 
             bsc::JSON::Object toJSON() {
@@ -350,10 +398,11 @@ namespace eliz
             bool value;
 
         public:
-            BoolLiteralExpr(bool value = false)
+            BoolLiteralExpr(bool value = false, Loc location = Loc())
                 : value(value)
             {
                 tag = BOOL_LITERAL_EXPR;
+                loc = location;
             }
 
             bsc::JSON::Object toJSON() {
@@ -378,7 +427,7 @@ namespace eliz
                 bool is_constant = false,
                 bool is_global = false,
                 Type* type = nullptr,
-                std::string identifier = "",
+                std::string identifier = "<unnamed>",
                 Expr* value = nullptr
             )
                 : is_constant(is_constant),
@@ -391,169 +440,96 @@ namespace eliz
             }
 
             bsc::JSON::Object toJSON() {
-                auto obj = new bsc::JSON::Object;
-                obj->setKey("type", new bsc::JSON::String("VarDecl"));
-                obj->setKey("const", new bsc::JSON::Boolean(is_constant));
-                obj->setKey("global", new bsc::JSON::Boolean(is_global));
-                obj->setKey("id", new bsc::JSON::String(identifier));
-                obj->setKey("var-type", new bsc::JSON::String("<todo>"));
-                obj->setKey("value", new bsc::JSON::Object(value->toJSON()));
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("VarDecl"));
+                obj.setKey("const", new bsc::JSON::Boolean(is_constant));
+                obj.setKey("global", new bsc::JSON::Boolean(is_global));
+                obj.setKey("name", new bsc::JSON::String(identifier));
+                obj.setKey("var-type", new bsc::JSON::String(type->toString()));
+                obj.setKey("value", new bsc::JSON::Object(value->toJSON()));
+
+                return obj;
             }
         };
 
-        // enum class FunctionSymbolType {
-        //     UNDEFINED_FUNC,
-        //     BASE_FUNC,
-        //     METHOD_IMPL_FUNC,
-        //     STRING_FUNC
-        // };
+        class FuncDeclStmt : public Stmt {
+        public:
+            IdentifierExpr* name = nullptr;
+            std::map<IdentifierExpr*, Type*> parameters;
+            Type* return_type = nullptr;
+            bool is_variadic;
 
-        // class FunctionSymbol
-        // {
-        // public:
-        //     FunctionSymbolType type;
-        //     NodePos position;
+        public:
+            FuncDeclStmt(
+                IdentifierExpr* name = nullptr,
+                std::map<IdentifierExpr*, Type*> parameters = {},
+                Type* return_type = nullptr,
+                bool is_variadic = false
+            ): name(name),
+               parameters(parameters),
+               return_type(return_type),
+               is_variadic(is_variadic)
+            {
+                tag = FUNC_PROTO_STMT;
+            }
 
-        //     FunctionSymbol() : type(FunctionSymbolType::UNDEFINED_FUNC) {}
-        //     virtual ~FunctionSymbol() {}
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
 
-        //     virtual auto toString() -> std::string
-        //     {
-        //         return "<unknown-fn-symbol>";
-        //     }
-        // };
-        // class BaseFn : public FunctionSymbol
-        // {
-        // public:
-        //     EType *symbol;
+                obj.setKey("type", new bsc::JSON::String("FuncDecl"));
+                obj.setKey("name", new bsc::JSON::String(name->symbol));
+                obj.setKey("variadic", new bsc::JSON::Boolean(is_variadic));
+                obj.setKey("return-type", new bsc::JSON::String(return_type->toString()));
+                auto params = new bsc::JSON::Array;
 
-        //     BaseFn(EType *Name) : symbol(Name)
-        //     {
-        //         this->type = FunctionSymbolType::BASE_FUNC;
-        //     }
+                for (auto p: parameters) {
+                    params->insert(new bsc::JSON::String(p.first->symbol));
+                }
 
-        //     BaseFn(IdentifierExpr *Name)
-        //     {
-        //         this->symbol = new BaseType(Name->symbol);
-        //         this->type = FunctionSymbolType::BASE_FUNC;
-        //     }
+                obj.setKey("parameters", params);
 
-        //     BaseFn(std::string Name)
-        //     {
-        //         this->symbol = new BaseType(Name);
-        //         this->type = FunctionSymbolType::BASE_FUNC;
-        //     }
+                return obj;
+            }
+        };
 
-        //     BaseFn()
-        //     {
-        //         this->type = FunctionSymbolType::BASE_FUNC;
-        //     }
+        class FuncDefStmt : public Stmt {
+        public:
+            FuncDeclStmt* proto;
+            std::vector<Stmt*> body;
 
-        //     auto toString() -> std::string
-        //     {
-        //         return typeToStr(this->symbol);
-        //     }
-        // };
-        // class StringFn : public FunctionSymbol
-        // {
-        // public:
-        //     std::string name;
+        public:
+            FuncDefStmt(
+                FuncDeclStmt* proto = nullptr,
+                std::vector<Stmt*> body = {}
+            ): proto(proto), body(body)
+            {
+                tag = FUNC_DEF_STMT;
+            }
 
-        //     StringFn(std::string Name) : name(Name)
-        //     {
-        //         this->type = FunctionSymbolType::STRING_FUNC;
-        //     }
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
 
-        //     StringFn()
-        //     {
-        //         this->type = FunctionSymbolType::STRING_FUNC;
-        //     }
+                obj.setKey("type", new bsc::JSON::String("FuncDef"));
+                obj.setKey("proto", new bsc::JSON::Object(proto->toJSON()));
+                
+                auto content = new bsc::JSON::Array;
 
-        //     auto toString() -> std::string
-        //     {
-        //         return this->name;
-        //     }
-        // };
-        // class MethodImplFn : public FunctionSymbol
-        // {
-        // public:
-        //     BaseFn *lhs;
-        //     std::string rhs;
+                for (auto s: body) {
+                    content->insert(new bsc::JSON::Object(s->toJSON()));
+                }
 
-        //     MethodImplFn(BaseFn *Left, std::string Right) : lhs(Left), rhs(Right)
-        //     {
-        //         this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
-        //     }
+                obj.setKey("body", content);
 
-        //     MethodImplFn()
-        //     {
-        //         this->type = FunctionSymbolType::METHOD_IMPL_FUNC;
-        //     }
+                return obj;
+            }
+        };
 
-        //     auto toString() -> std::string
-        //     {
-        //         return this->lhs->toString() + "::" + this->rhs;
-        //     }
-        // };
-
-        // class FuncProtoStmt : public Stmt
-        // {
-        // public:
-        //     std::vector<bsc::triplet<IdentifierExpr *, EType *, bool>> parameters;
-        //     FunctionSymbol *symbol;
-        //     EType *ret_type;
-        //     bool variadic;
-        //     std::vector<std::string> generic_params;
-        //     FuncProtoStmt(std::vector<bsc::triplet<IdentifierExpr *, EType *, bool>> parameters, FunctionSymbol *symbol, EType *ret_type, bool variadic = false, std::vector<std::string> generic_params = {}, NodePos pos = NodePos(), node_attr att = node_attr())
-        //         : parameters(parameters), symbol(symbol), ret_type(ret_type), variadic(variadic), generic_params(generic_params)
-        //     {
-        //         tag = FUNC_PROTO_STMT;
-        //         position = pos;
-        //         attr = att;
-        //     }
-
-        //     FuncProtoStmt(NodePos pos = NodePos(), node_attr att = node_attr())
-        //     {
-        //         tag = FUNC_PROTO_STMT;
-        //         position = pos;
-        //         attr = att;
-        //     }
-
-        //     llvm::Value *codegen(CodegenContext);
-        //     // bsc::JSON::Object toJSON();
-        // };
-
-        // class FuncDefStmt : public Stmt
-        // {
-        // public:
-        //     FuncProtoStmt *proto;
-        //     std::vector<Stmt *> body;
-        //     NodePos end_pos;
-        //     FuncDefStmt(FuncProtoStmt *proto, std::vector<Stmt *> body, NodePos pos = NodePos(), node_attr att = node_attr())
-        //         : proto(proto), body(body)
-        //     {
-        //         tag = FUNC_DEF_STMT;
-        //         position = pos;
-        //         attr = att;
-        //     }
-
-        //     FuncDefStmt(NodePos pos = NodePos(), node_attr att = node_attr())
-        //     {
-        //         tag = FUNC_DEF_STMT;
-        //         position = pos;
-        //         attr = att;
-        //     }
-
-        //     llvm::Value *codegen(CodegenContext);
-        //     // bsc::JSON::Object toJSON();
-        // };
-
-        class AssignExpr : private BinaryExpr {
+        class AssignExpr : public BinaryExpr {
         public:
             // Equivalent to `lhs`
-            Expr* &assigne = lhs;
+            Expr* assigne = lhs;
             // Equivalent to `rhs`
-            Expr* &value = rhs;
+            Expr* value = rhs;
             Token &op = op;
 
         public:
@@ -592,7 +568,7 @@ namespace eliz
 
             bsc::JSON::Object toJSON() {
                 bsc::JSON::Object obj;
-                obj.setKey("type", new bsc::JSON::String("AssignExpr"));
+                obj.setKey("type", new bsc::JSON::String("CallExpr"));
                 obj.setKey("caller", new bsc::JSON::Object(caller->toJSON()));
 
                 bsc::JSON::Array* arguments = new bsc::JSON::Array;
@@ -601,7 +577,6 @@ namespace eliz
                 }
 
                 obj.setKey("args", arguments);
-
 
                 return obj;   
             }
@@ -643,7 +618,11 @@ namespace eliz
             bsc::JSON::Object toJSON() {
                 bsc::JSON::Object obj;
                 obj.setKey("type", new bsc::JSON::String("ReturnStmt"));
-                obj.setKey("value", new bsc::JSON::Object(value->toJSON()));
+
+                if (value)
+                    obj.setKey("value", new bsc::JSON::Object(value->toJSON()));
+                else
+                    obj.setKey("value", new bsc::JSON::String("<none>"));
 
                 return obj;
             }
@@ -836,8 +815,9 @@ namespace eliz
 
         class ContinueStmt : public Stmt {
         public:
-            ContinueStmt() {
+            ContinueStmt(Loc location = Loc()) {
                 tag = CONTINUE_STMT;
+                loc = location;
             }
 
             bsc::JSON::Object toJSON() {
@@ -850,8 +830,9 @@ namespace eliz
 
         class BreakStmt : public Stmt {
         public:
-            BreakStmt() {
+            BreakStmt(Loc location = Loc()) {
                 tag = BREAK_STMT;
+                loc = location;
             }
 
             bsc::JSON::Object toJSON() {
@@ -867,29 +848,28 @@ namespace eliz
             Type* ty = nullptr;
 
         public:
-            SizeofExpr(Type *ty = nullptr): ty(ty) {
+            SizeofExpr(Type *ty = nullptr, Loc location = Loc()): ty(ty) {
                 tag = SIZEOF_EXPR;
+                loc = location;
             }
 
             bsc::JSON::Object toJSON() {
                 bsc::JSON::Object obj;
                 obj.setKey("type", new bsc::JSON::String("SizeofExpr"));
+                obj.setKey("value", new bsc::JSON::String(ty->toString()));
 
                 return obj;
             }
         };
 
 
-        // class StructLiteralExpr : public Expr
-        // {
+        // class StructLiteralExpr : public Expr {
         // public:
-        //     EType *struct_type;
-        //     std::map<std::string, Expr *> fields;
+        //     Type* struct_type;
+        //     std::map<std::string, Expr*> fields;
         //     bool is_unnamed = false;
-        //     bool is_cast = false;
-        //     bool is_const = false;
 
-        //     StructLiteralExpr(EType *Type, std::map<std::string, Expr *> Fields, bool isUnnamed = false, bool isCast = false, bool isConst = false, NodePos pos = NodePos())
+        //     StructLiteralExpr(Type* Type, std::map<std::string, Expr *> Fields, bool isUnnamed = false, bool isCast = false, bool isConst = false, NodePos pos = NodePos())
         //         : struct_type(Type), fields(Fields), is_unnamed(isUnnamed), is_cast(isCast), is_const(isConst)
         //     {
         //         tag = STRUCT_LITERAL_EXPR;
@@ -908,8 +888,9 @@ namespace eliz
 
         class NullExpr : public Expr {
         public:
-            NullExpr() {
+            NullExpr(Loc location = Loc()) {
                 tag = NULL_EXPR;
+                loc = location;
             }
 
             bsc::JSON::Object toJSON() {
@@ -1002,4 +983,12 @@ namespace eliz
             }
         };
     }
+
+    // List of statements that does not end with a semicolon
+    static const std::vector<ast::Stmt::StmtNodeKind> TerminatorLessStatements {
+        ast::Stmt::FUNC_DEF_STMT,
+        ast::Stmt::IF_STMT,
+        ast::Stmt::BLOCK_STMT,
+        ast::Stmt::WHILE_STMT
+    };
 }
