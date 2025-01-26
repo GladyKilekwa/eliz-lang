@@ -1,6 +1,6 @@
 
-funct @Vec<(i32, String)> main(argc, argv) {
-    var@i64 str_size = str.c_size();
-    var@i64 mem_to_alloc = str_size * 2;
-    var@*i8 alloc_mem = malloc(mem_to_alloc);
+funct @i32 main(argc @i32, argv @**u8) {
+    var @i32 d = "Hello!";
+
+    return 0;
 }

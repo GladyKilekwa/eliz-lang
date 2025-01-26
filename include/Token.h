@@ -63,6 +63,7 @@ namespace eliz {
             {"DEFER", "defer", Keyword},
             {"PUBLIC", "public", Keyword},
             {"PRIVATE", "private", Keyword},
+            {"LOCAL", "local", Keyword},
             /* Arithmetic tokens */
             {"OR", "||", Operator},
             {"AND", "&&", Operator},
@@ -74,7 +75,7 @@ namespace eliz {
             {"GRT", ">", Operator},
             {"INCR", "++", Operator},
             {"DECR", "--", Operator},
-            {"POW", "**", Operator},
+            // {"POW", "**", Operator},
             {"PLUS_EQ", "+=", Operator},
             {"MINUS_EQ", "-=", Operator},
             {"MUL_EQ", "*=", Operator},
@@ -119,8 +120,7 @@ namespace eliz {
         std::string value;
         Loc pos;
 
-        Token(TokenType token_type, std::string val, std::string name_, Loc pos_)
-        {
+        Token(TokenType token_type, std::string val, std::string name_, Loc pos_ = Loc()) {
             type_ = token_type;
             value = val;
             name = name_;

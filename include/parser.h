@@ -4,8 +4,7 @@
 #include "Lexer.h"
 #include "AST.h"
 
-namespace eliz
-{
+namespace eliz {
     class Parser {
     private:
         TokenStream* _tok_stream;
@@ -126,12 +125,16 @@ namespace eliz
                 if (curr().name == StatementTerminator && curr().type_ != EOFile)
                     advance();
 
-                //! Now optional semi-colon
-                // else
-                // {
-                //     Exception(ExceptionType::SyntaxException, false, "Expected a ';' before '" + _tok_iter->value + "', right after '" + previous().value + "'", previous().pos.file, previous().pos.line, previous().pos.end, previous().pos.end + 1, ";").log();
-                //     exit(EXIT_FAILURE);
-                // }
+                // Remove this `else` block if you want optional semicolons
+                else
+                {
+                    Loc expected_position = previous().pos;
+                    expected_position.col_start = expected_position.col_end;
+                    expected_position.col_end++;
+
+                    Exception(ExceptionType::SyntaxException, ExceptionKind::Error, "Expected a ';' before '" + _tok_iter->value + "', right after '" + previous().value + "'", expected_position, ";").log();
+                    exit(EXIT_FAILURE);
+                }
             }
         }
 
@@ -173,8 +176,8 @@ namespace eliz
             else if (curr().name == "BREAK")
                 res = parse_break_stmt();
 
-            // else if (curr().name == "MODULE")
-            //     res = parse_module_decl();
+            else if (curr().name == "MODULE")
+                res = parse_module_decl();
 
             else if (curr().name == "DEFER")
                 res = parse_defer_stmt();
@@ -186,6 +189,13 @@ namespace eliz
                 res = parse_expr();
 
             debug("END OF parse_stmt()");
+            return res;
+        }
+        
+        ast::Stmt* parse_module_decl() {
+            Loc pos = eat(TokenType::Keyword).pos;
+            auto res = new ast::ModuleDeclStmt(new ast::IdentifierExpr(eat(TokenType::Identifier).value));
+
             return res;
         }
 
@@ -223,7 +233,7 @@ namespace eliz
                 eat("}", "Expected a `}` after the block");
             }
             else {
-                eat(":", "Expected a `{` or `:` before the block");
+                eat(":", "Expected a `{`, `:` or `;`");
                 auto s = parse_stmt();
                 res.push_back(s);
                 eat_stmt_terminator(s);
@@ -244,7 +254,15 @@ namespace eliz
 
         ast::Stmt* parse_import_stmt() {
             auto pos = eat(TokenType::Keyword).pos;
-            ast::ImportStmt* res = new ast::ImportStmt(eat(TokenType::String).value);
+            ast::ImportStmt* res = new ast::ImportStmt;
+
+            if (curr().name == "LOCAL") {
+                res->local = true;
+                advance();
+            }
+
+            res->path = eat(TokenType::String).value;
+
 
             pos.col_end = previous().pos.col_end;
             pos.line_end = previous().pos.line_end;
@@ -313,19 +331,19 @@ namespace eliz
 
             while (curr().name != "R_CBRA" && curr().type_ != EOFile) {
                 currTy.first = eat(TokenType::Identifier).value;
-                eat("@", "Need a type for the structure member");
+                eat("@", "Expected a `@` for the field type", (curr().name == "COLON" ? "@" : ""));
                 currTy.second = parse_type();
                 res->fields.push_back(currTy);
 
-                while (curr().value == ",") {
+                while (curr().name == "COMMA") {
                     eat(TokenType::Symbol);
                     currTy.first = eat(TokenType::Identifier).value;
-                    eat("@", "Need a type for the structure member");
+                    eat("@", "Expected a type for the struct field");
                     currTy.second = parse_type();
                     res->fields.push_back(currTy);
                 }
             }
-            eat("}", "Expected '}' after structure declaration");
+            eat("}", "Expected `}` after structure definition");
             res->is_opaque = false;
             
             pos.col_end = previous().pos.col_end;
@@ -400,7 +418,7 @@ namespace eliz
 
                     } while (advance().name == "COMMA");
                 }
-                eat(")", "Expected a `)`");
+                eat(")", "Expected a `)`, `@` or `,`");
 
                 pos.line_end = previous().pos.line_end;
                 pos.col_end = previous().pos.col_end;
@@ -570,10 +588,9 @@ namespace eliz
             return left;
         }
 
-        Token merge(std::vector<Token> tks) {
+        Token merge(std::vector<Token> tks = {}) {
 
-            if (tks.empty())
-            {
+            if (tks.empty()) {
                 tks.push_back(curr());
                 tks.push_back(next());
             }
@@ -613,15 +630,15 @@ namespace eliz
 
             // if (/*Right Shift*/ curr().value == ">" && next().value == ">")
 
-            while (curr().name == "BW_LSHIFT" || merge({}).value == ">>")
-            {
+            while (curr().name == "BW_LSHIFT" || merge().value == ">>") {
                 Token op;
 
                 if (curr().name == "BW_LSHIFT")
                     op = advance();
+
                 else
                 {
-                    op = merge({});
+                    op = merge();
                     op.name = "BW_RSHIFT";
                     advance();
                     advance();
@@ -637,8 +654,7 @@ namespace eliz
         ast::Expr* parse_additive_expr() {
             ast::Expr* left = parse_multiplicative_expr();
 
-            while (curr().value == "+" || curr().value == "-")
-            {
+            while (curr().name == "PLUS" || curr().name == "MINUS") {
                 Token op = advance();
                 ast::Expr* right = parse_multiplicative_expr();
                 left = new ast::BinaryExpr(
@@ -652,23 +668,9 @@ namespace eliz
         ast::Expr* parse_multiplicative_expr() {
             ast::Expr* left = parse_sizeof_expr();
 
-            while (curr().name == "MUL" || curr().name == "DIV" || curr().name == "MOD")
-            {
+            while (curr().name == "MUL" || curr().name == "DIV" || curr().name == "MOD") {
                 Token op = advance();
                 ast::Expr* right = parse_sizeof_expr();
-                // Division by zero checking at parsing
-                if ((op.name == "DIV" || op.name == "MOD") && right->tag == ast::Stmt::NUMERIC_LITERAL_EXPR) {
-                    if (bsc::getDerivedFromBase<ast::Stmt, ast::NumericLiteralExpr>(right)->value == 0.0) {
-                        Exception(
-                            ExceptionType::SyntaxException,
-                            ExceptionKind::Error,
-                            "Attempt to divide by zero",
-                            right->loc
-                        )
-                        .log()
-                        .abort();
-                    }
-                }
                 left = new ast::BinaryExpr(left, op, right);
             }
 
@@ -729,9 +731,9 @@ namespace eliz
         }
 
         ast::Expr* parse_call_member_expr() {
-            // debug("ast::Expr* parse_call_member_expr()");
+            debug("ast::Expr* parse_call_member_expr()");
             ast::Expr* member = parse_member_expr();
-            std::vector<ast::Type *> generics;
+            std::vector<ast::Type*> generics;
 
             if (member->tag != ast::Stmt::MEMBER_EXPR && member->tag != ast::Stmt::SCOPE_ACCESS_EXPR && member->tag != ast::Stmt::IDENTIFIER_EXPR && member->tag != ast::Stmt::STRING_LITERAL_EXPR)
                 return member;
@@ -740,33 +742,34 @@ namespace eliz
             // builder.build().unwrap()
 
             // Generic type parameters parsing
-            if (not_str(curr()) && curr().value == "!" && next().value == "<")
-            {
-                eat(TokenType::Symbol);
-                eat(TokenType::Operator);
-                do
-                {
+            if (curr().name == "BANG" && next().value == "LOW") {
+                advance();
+                advance();
+
+                do {
                     generics.push_back(parse_type());
-                    if (curr().value != ">")
+                    if (curr().name != "GRT")
                         eat(",", "Expected a ',' or '>' after the generic parameter");
-                } while (curr().value != ">");
+                } while (curr().name != "GRT");
                 eat(">", "Expected a '>' after generic parameters");
             }
 
-            while (curr().value == "(" && not_str(curr())) {
+            while (curr().name == "L_PAR") {
                 member = parse_call_expr(member, generics);
             }
 
             return member;
         }
 
-        ast::Expr* parse_call_expr(ast::Expr* caller, std::vector<ast::Type*> generics = {}) {
-            // debug("ast::Expr* parse_call_expr(ast::Expr* caller)");
-            ast::Expr* call_exp = new ast::CallExpr(
+        ast::Expr* parse_call_expr(ast::Expr* caller, std::vector<ast::Type*> generics) {
+            debug("ast::Expr* parse_call_expr(ast::Expr* caller)");
+            auto call_exp = new ast::CallExpr(
                 caller,
                 generics,
                 parse_args()
             );
+
+            std::cout << "FUNC ARGS SIZE: " << call_exp->args.size() << "\n";
 
             Loc pos = caller->loc;
 
@@ -786,9 +789,9 @@ namespace eliz
             Loc pos = left->loc;
 
             while (curr().name == "SCOPE") {
-                eat(TokenType::Operator);
+                Token op = advance();
                 auto right = parse_primary_expr();
-                left = new ast::ScopeAccessExpr(left, right);
+                left = new ast::ScopeAccessExpr(left, right, op);
                 pos.col_end = right->loc.col_end;
                 pos.line_end = right->loc.line_end;
                 left->setLoc(pos);
@@ -1076,24 +1079,28 @@ namespace eliz
         // }
 
         std::vector<ast::Expr*> parse_args() {
-            eat("(", "Expected a '('");
+            eat("(", "Expected a `(`");
             std::vector<ast::Expr*> args;
 
-            if (curr().value != ")")
-                parse_args_list();
+            if (curr().name != "R_PAR")
+                args = parse_args_list();
 
-            eat(")", "Expected a `)`", ")");
+            eat(")", "Expected a `)`");
             return args;
         }
 
         std::vector<ast::Expr*> parse_args_list() {
             std::vector<ast::Expr*> args;
-            args.push_back(parse_expr());
 
-            while (curr().name == "COMMA") {
-                eat(TokenType::Symbol);
+            do {
                 args.push_back(parse_expr());
-            }
+
+                if (curr().name != "COMMA")
+                    break;
+
+                // Eat `;`
+                advance();
+            } while (!is_eof());
 
             return args;
         }
@@ -1138,7 +1145,8 @@ namespace eliz
                     Exception(
                         ExceptionType::SyntaxException,
                         ExceptionKind::Error,
-                        "Expected a type for the array"
+                        "Expected a type for the array",
+                        curr().pos
                     )
                     .log()
                     .abort();

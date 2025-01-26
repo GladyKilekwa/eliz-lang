@@ -3,22 +3,14 @@
 #include <cstdlib>
 #include <iterator>
 #include <string>
-
+#include <algorithm>
+#include <set>
+#include "include/basic.hpp"
 
 int main() {
-    // std::vector<int> v { 1, 3, 12, 54, 98 };
-    std::string v ("Bonjour!");
-
-    auto i = v.begin();
-    auto e = v.end();
-
-    i--; e++;
-
-    std::cout << std::boolalpha;
-    
-    std::cout << (i == v.end()) << "\n";
-    std::cout << (e == v.end()) << "\n";
-
+    const int* ptr = new int(10);
+    std::cout << "Pointer: " << std::hex << ptr << std::endl;
+    delete ptr;
     return 0;
 }
 

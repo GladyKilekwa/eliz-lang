@@ -146,7 +146,7 @@ namespace eliz
                             _help_message +
                             '\n'
                         ).c_str(),
-                        color
+                        _CYAN
                     );
 
             } else if (line_num == _loc.line_end) {

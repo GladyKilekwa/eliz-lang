@@ -188,7 +188,7 @@ namespace eliz {
                 // Statements
                 VAR_DECL_STMT,
                 FUNC_DEF_STMT,
-                FUNC_PROTO_STMT,
+                FUNC_DECL_STMT,
                 IF_STMT,
                 RETURN_STMT,
                 WHILE_STMT,
@@ -445,8 +445,12 @@ namespace eliz {
                 obj.setKey("const", new bsc::JSON::Boolean(is_constant));
                 obj.setKey("global", new bsc::JSON::Boolean(is_global));
                 obj.setKey("name", new bsc::JSON::String(identifier));
-                obj.setKey("var-type", new bsc::JSON::String(type->toString()));
-                obj.setKey("value", new bsc::JSON::Object(value->toJSON()));
+                obj.setKey("var-type", new bsc::JSON::String(type ? type->toString() : "<unknown>"));
+
+                if (value)
+                    obj.setKey("value", new bsc::JSON::Object(value->toJSON()));
+                else
+                    obj.setKey("value", new bsc::JSON::String("<unknown>"));
 
                 return obj;
             }
@@ -470,7 +474,7 @@ namespace eliz {
                return_type(return_type),
                is_variadic(is_variadic)
             {
-                tag = FUNC_PROTO_STMT;
+                tag = FUNC_DECL_STMT;
             }
 
             bsc::JSON::Object toJSON() {
@@ -479,7 +483,7 @@ namespace eliz {
                 obj.setKey("type", new bsc::JSON::String("FuncDecl"));
                 obj.setKey("name", new bsc::JSON::String(name->symbol));
                 obj.setKey("variadic", new bsc::JSON::Boolean(is_variadic));
-                obj.setKey("return-type", new bsc::JSON::String(return_type->toString()));
+                obj.setKey("return-type", new bsc::JSON::String(return_type ? return_type->toString() : "<unknown>"));
                 auto params = new bsc::JSON::Array;
 
                 for (auto p: parameters) {
@@ -558,10 +562,10 @@ namespace eliz {
             std::vector<Expr*> args;
 
         public:
-            CallExpr(Expr* caller = nullptr, std::vector<Type*> generic_args = {}, std::vector<Expr*> args = {})
-                : caller(caller),
-                  args(args),
-                  generic_args(generic_args)
+            CallExpr(Expr* _caller = nullptr, std::vector<Type*> _generic_args = {}, std::vector<Expr*> _args = {})
+                : caller(_caller),
+                  args(_args),
+                  generic_args(_generic_args)
             {
                 tag = CALL_EXPR;
             }
@@ -672,11 +676,17 @@ namespace eliz {
                 bsc::JSON::Object obj;
                 obj.setKey("type", new bsc::JSON::String("StructDeclStmt"));
                 obj.setKey("opaque", new bsc::JSON::Boolean(is_opaque));
-                obj.setKey("generic-params", new bsc::JSON::Array(
+                obj.setKey("generic-parameters", new bsc::JSON::Array(
                     bsc::transformTo<std::string, bsc::JSON::JSONValue*> (generic_params, [](std::string p) {
                         return new bsc::JSON::String(p);
                     })
                 ));
+                
+                auto members = new bsc::JSON::Array;
+                for (auto f: fields) {
+                    members->insert(new bsc::JSON::String(f.first));
+                }
+                obj.setKey("fields", members);
 
                 return obj;
             }
@@ -763,10 +773,11 @@ namespace eliz {
 
         class ImportStmt : public Stmt {
         public:
+            bool local = false;
             fs::path path;
 
         public:
-            ImportStmt(fs::path path = "")
+            ImportStmt(fs::path path = "", bool local = false)
                 : path(path)
             {
                 tag = IMPORT_STMT;
@@ -775,7 +786,8 @@ namespace eliz {
             bsc::JSON::Object toJSON() {
                 bsc::JSON::Object obj;
                 obj.setKey("type", new bsc::JSON::String("ImportStmt"));
-                obj.setKey("path", new bsc::JSON::String(path));
+                obj.setKey("path", new bsc::JSON::String(path.string()));
+                obj.setKey("local", new bsc::JSON::Boolean(local));
 
                 return obj;
             }
@@ -783,11 +795,21 @@ namespace eliz {
 
         class ScopeAccessExpr : public BinaryExpr {
         public:
-            ScopeAccessExpr(Expr* LHS = nullptr, Expr* RHS = nullptr) {
+            ScopeAccessExpr(Expr* _lhs = nullptr, Expr* _rhs = nullptr, Token _op = Token(TokenType::Operator, "::", "SCOPE")) {
                 tag = SCOPE_ACCESS_EXPR;
 
-                lhs = LHS;
-                rhs = RHS;
+                lhs = _lhs;
+                rhs = _rhs;
+                op = _op;
+            }
+
+            bsc::JSON::Object toJSON() {
+                bsc::JSON::Object obj;
+                obj.setKey("type", new bsc::JSON::String("ScopeAccessExpr"));
+                obj.setKey("lhs", new bsc::JSON::Object(lhs->toJSON()));
+                obj.setKey("rhs", new bsc::JSON::Object(rhs->toJSON()));
+
+                return obj;
             }
         };
 

@@ -135,8 +135,7 @@ namespace eliz
             {"false", THLTokenType::THL_KEYWORD_1},
             {"module", THLTokenType::THL_KEYWORD_1},
             {"global", THLTokenType::THL_KEYWORD_1},
-            {"public", THLTokenType::THL_KEYWORD_1},
-            {"private", THLTokenType::THL_KEYWORD_1},
+            {"local", THLTokenType::THL_KEYWORD_1},
 
             {"return", THLTokenType::THL_KEYWORD_2},
             {"if", THLTokenType::THL_KEYWORD_2},

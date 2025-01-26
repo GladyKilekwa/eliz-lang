@@ -279,7 +279,7 @@ public:
                                             Exception(
                                                 ExceptionType::LexicalException,
                                                 ExceptionKind::Error,
-                                                "Invalid syntax for a hexadecimal number",
+                                                "Invalid syntax for a hexadecimal value",
                                                 pos
                                             ).log();
                                             return std::nullopt;
@@ -307,7 +307,7 @@ public:
                                             Exception(
                                                 ExceptionType::LexicalException,
                                                 ExceptionKind::Error,
-                                                "Invalid syntax for a binary number",
+                                                "Invalid syntax for a binary value",
                                                 pos
                                             ).log();
                                             return std::nullopt;
@@ -339,7 +339,7 @@ public:
                                             Exception(
                                                 ExceptionType::LexicalException,
                                                 ExceptionKind::Error,
-                                                "Invalid syntax for decimal number",
+                                                "Invalid syntax for decimal value",
                                                 pos
                                             ).log();
                                             return std::nullopt;

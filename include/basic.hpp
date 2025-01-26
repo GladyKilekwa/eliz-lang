@@ -604,8 +604,8 @@ namespace bsc
         return (!s.empty() ? isVowel(s.front()) : false);
     }
 
-    std::string getCurrentTimeAsStr(bool withSecs = true)
-    {
+    // Return a string containing the current time in the HH:MM:SS form
+    std::string getCurrentTimeAsStr(bool withSecs = true) {
         time_t now = time(NULL);
         tm *local_time = localtime(&now);
         std::stringstream ss;
@@ -618,10 +618,8 @@ namespace bsc
         return ss.str();
     }
 
-    // Return a string containing the current date
-    // in the DD/MM/YYY form
-    std::string getCurrentDateAsStr()
-    {
+    // Return a string containing the current date in the DD/MM/YYY form
+    const std::string getCurrentDateAsStr() {
         time_t now = time(NULL);
         tm *local_time = localtime(&now);
         std::stringstream ss;
@@ -940,6 +938,28 @@ namespace bsc
                 }
 
                 mMainObj->setKey(Key, Value);
+                return *this;
+            }
+
+            JSONFile &setKey(std::string Key, int Value)
+            {
+                if (mMainObj == nullptr)
+                {
+                    throw std::domain_error("bsc::JSON (JSONFile): Failed to insert key. [MAIN_OBJ_NULL]");
+                }
+
+                mMainObj->setKey(Key, new Number(Value));
+                return *this;
+            }
+
+            JSONFile &setKey(std::string Key, std::string Value)
+            {
+                if (mMainObj == nullptr)
+                {
+                    throw std::domain_error("bsc::JSON (JSONFile): Failed to insert key. [MAIN_OBJ_NULL]");
+                }
+
+                mMainObj->setKey(Key, new String(Value));
                 return *this;
             }
 
@@ -1276,8 +1296,8 @@ namespace bsc
                 {
                     advance();
                     indent++;
-                    ss << "[\n"
-                       << get_indent();
+                    ss << "[";
+                    ss << '\n' << get_indent();
                     skip_spaces();
                     continue;
                 }

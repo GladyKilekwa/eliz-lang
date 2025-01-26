@@ -7,9 +7,10 @@
 #include "Lexer.h"
 #include "AST.h"
 #include "Parser.h"
+#include "IR/Generator.h"
+#include "llvm/Codegen.h"
 
-namespace eliz
-{
+namespace eliz {
     enum class CompilationOutputType {
         Executable,
         ObjectFile,
@@ -17,21 +18,28 @@ namespace eliz
         LLVMIR
     };
 
+    class Package;
+
     class Module {
     private:
         std::string _name;
         fs::path _path;
-        ast::Program* _ast;
+        ast::Program* _ast = nullptr;
+        std::map<std::string, Module*> _imported_modules;
+        Package* _parent_pkg = nullptr;
+
 
     public:
         Module(
             std::string name,
             fs::path path,
-            ast::Program *AST = nullptr
+            ast::Program *AST = nullptr,
+            Package* parent_package = nullptr
         )
             : _name(name),
               _path(path),
-              _ast(AST)
+              _ast(AST),
+              _parent_pkg(parent_package)
         {}
 
         Module& setAST(ast::Program* AST) {
@@ -51,8 +59,17 @@ namespace eliz
             return _name;
         }
 
-        inline Module& setName(std::string name) {
+        Module& setName(std::string name) {
             _name = name;
+            return *this;
+        }
+
+        inline Package* getParentPackage() {
+            return _parent_pkg;
+        }
+
+        Module& setParentPackage(Package* pkg) {
+            _parent_pkg = pkg;
             return *this;
         }
 
@@ -63,8 +80,7 @@ namespace eliz
 
             std::optional<std::string> codeOpt = bsc::readF(file);
 
-            if (!codeOpt.has_value())
-            {
+            if (!codeOpt.has_value()) {
                 Exception(
                     ExceptionType::UnhandledException,
                     ExceptionKind::Error,
@@ -134,6 +150,24 @@ namespace eliz
             DEBUG << bsc::JSON::format(_ast->toJSON().toString()) << "\n";
             std::ofstream("tree.json") << bsc::JSON::format(_ast->toJSON().toString()) << "\n";
 
+            ir::IRGenerator irgen;
+            std::ostringstream irout;
+
+            DEBUG << "[1] Here in IR generation\n";
+            ir::IRModule* irmodule = irgen.compileToIR(_ast, _name);
+            DEBUG << "[2] Here in IR generation\n";
+            irmodule->print(irout);
+            DEBUG << "[3] Here in IR generation\n";
+            std::cout << irout.str() << std::endl;
+            DEBUG << "[4] Here in IR generation\n";
+
+            std::ofstream("eliz_ir.ll") << irout.str() << "\n";
+
+            codegen::LLVMGenerator llvmgen (_name);
+            llvmgen.compile(irmodule);
+            llvmgen.write();
+
+
             return 0;
         }
 
@@ -141,8 +175,7 @@ namespace eliz
             return _name + " (module) @ " + fs::canonical(_path).generic_string();
         }
 
-        static Module* create(std::string ModName, fs::path ModPath = fs::path())
-        {
+        static Module* create(std::string ModName, fs::path ModPath = fs::path()) {
             if (ModPath.empty())
                 ModPath = ModName + ".elz";
 
@@ -254,14 +287,15 @@ namespace eliz
                 std::ofstream(modulePath) << Content << "\n";
             }
 
-            Module *mod = new Module(ModuleName, modulePath);
+            Module* mod = new Module(ModuleName, modulePath);
             addModule(mod);
+            mod->setParentPackage(this);
 
             return mod;
         }
 
         int deleteModule(std::string ModuleName) {
-            Module *mod = getModule(ModuleName);
+            Module* mod = getModule(ModuleName);
 
             if (!mod)
                 return -1;
@@ -317,7 +351,7 @@ namespace eliz
         }
 
         inline std::string getOutputFile() {
-            return _output_file;
+            return _output_file.string();
         }
 
         inline fs::path getPath() {
@@ -389,10 +423,11 @@ namespace eliz
                 return nullptr;
             }
 
-            Module *mainMod = new Module("main", fs::path("src/main.elz"));
-            Package *pkg = new Package(PackageName, PackageName);
+            Module* mainMod = new Module("main", fs::path("src/main.elz"));
+            Package* pkg = new Package(PackageName, PackageName);
 
             pkg->addModule(mainMod);
+            mainMod->setParentPackage(pkg);
 
             return pkg;
         }
@@ -487,7 +522,8 @@ namespace eliz
                 {
                     DEBUG << "* " << subf << "\n";
                     pkg->addModule(
-                        new Module(subf.path().stem().string(), subf.path()));
+                        new Module(subf.path().stem().string(), subf.path(), nullptr, pkg)
+                    );
                 }
             }
 

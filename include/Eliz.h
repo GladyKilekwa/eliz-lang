@@ -74,6 +74,35 @@ namespace fs = std::filesystem;
 #include <string>
 #include <sstream>
 
+#ifndef _LLVM_LIB
+#define _LLVM_LIB
+    /* The LLVM library */
+    #include <llvm/IR/IRBuilder.h> 
+    #include <llvm/IR/LLVMContext.h> 
+    #include <llvm/IR/Module.h> 
+    #include <llvm/IR/Verifier.h> 
+    #include <llvm/IR/Function.h> 
+    #include <llvm/IR/Type.h> 
+    #include <llvm/IR/BasicBlock.h> 
+    #include <llvm/IR/Instructions.h> 
+    #include <llvm/IR/DerivedTypes.h> 
+    #include <llvm/IR/Constants.h> 
+    #include <llvm/IR/GlobalVariable.h> 
+    #include <llvm/IR/PassManager.h> 
+    #include <llvm/IR/LegacyPassManager.h> 
+    #include <llvm/ADT/STLExtras.h> 
+    #include <llvm/ADT/APFloat.h> 
+    #include <llvm/MC/TargetRegistry.h> 
+    #include <llvm/Support/TargetSelect.h> 
+    #include <llvm/Support/raw_ostream.h> 
+    #include <llvm/Support/FileSystem.h> 
+    #include <llvm/Support/Host.h> 
+    #include <llvm/Target/TargetMachine.h> 
+    #include <llvm/Target/TargetOptions.h> 
+    #include <llvm/Transforms/InstCombine/InstCombine.h> 
+    #include <llvm/Transforms/Scalar/GVN.h>
+#endif // _LLVM_LIB
+
 /* Globals */
 std::stringstream __canceled_output;
 const const char* __LOREM_IPSUM =

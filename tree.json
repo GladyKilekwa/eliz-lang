@@ -7,7 +7,7 @@
                 "type": "FuncDecl",
                 "name": "main",
                 "variadic": false,
-                "return-type": "Vec<(i32, String)>",
+                "return-type": "i32",
                 "parameters": [
                     "argc",
                     "argv"
@@ -16,64 +16,32 @@
             "body": [
                 {
                     "type": "VarDecl",
-                    "name": "str_size",
+                    "name": "d",
                     "const": false,
                     "global": false,
-                    "var-type": "i64",
+                    "var-type": "i32",
                     "value": {
-                        "type": "CallExpr",
-                        "caller": {
-                            "type": "MemberExpr",
-                            "object": {
-                                "type": "IdentifierExpr",
-                                "symbol": "str"
-                            },
-                            "property": {
-                                "type": "IdentifierExpr",
-                                "symbol": "c_size"
-                            } 
-                        },
-                        "args": [
-                            
-                        ] 
+                        "type": "StringLiteral",
+                        "content": "Hello!"
                     } 
                 },
                 {
-                    "type": "VarDecl",
-                    "name": "mem_to_alloc",
-                    "const": false,
-                    "global": false,
-                    "var-type": "i64",
+                    "type": "ReturnStmt",
                     "value": {
-                        "type": "BinaryExpr",
-                        "lhs": {
-                            "type": "IdentifierExpr",
-                            "symbol": "str_size"
-                        },
-                        "operator": "*",
-                        "rhs": {
-                            "type": "NumericLiteral",
-                            "value": 2 
-                        } 
-                    } 
-                },
-                {
-                    "type": "VarDecl",
-                    "name": "alloc_mem",
-                    "const": false,
-                    "global": false,
-                    "var-type": "*i8",
-                    "value": {
-                        "type": "CallExpr",
-                        "caller": {
-                            "type": "IdentifierExpr",
-                            "symbol": "malloc"
-                        },
-                        "args": [
-                            
-                        ] 
+                        "type": "NumericLiteral",
+                        "value": 0 
                     } 
                 } 
+            ] 
+        },
+        {
+            "type": "FuncDecl",
+            "name": "main",
+            "variadic": false,
+            "return-type": "i32",
+            "parameters": [
+                "argc",
+                "argv"
             ] 
         } 
     ] 

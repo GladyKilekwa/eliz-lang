@@ -33,7 +33,7 @@
 
 #include "../include/Eliz.h"
 
-/* LLVM library */
+/* The LLVM library */
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -126,7 +126,7 @@ std::map<std::pair<std::string, std::string>, std::string> CL_OPTIONS{
 std::map<std::string, std::string> CL_CMD{
     {"build", "Build a module/file or a package (usage: eliz build <package-directory>)"},
     {"run", "Run a module/file or a package (usage: eliz run <package-directory>)"},
-    {"new", "Create a new eliz package (usage: eliz new <package-name>)"},
+    {"new", "Create a new eliz package (usage: eliz new <mod|pkg> <name>)"},
     {"fmt", "Format a file (usage: eliz fmt <file>)"},
     {"dump", "Dump the content of a file with Eliz syntax highlighting (usage: eliz dump <file> [line] [line-end])"}};
 
@@ -405,7 +405,7 @@ int handle_args(std::vector<std::string> argv)
                 std::cout << "\n";
             }
             else {
-                eliz::printHL(bsc::readF(filename).value());
+                eliz::printHL(bsc::readF(filename.string()).value());
             }
 
             std::cout << std::endl;
