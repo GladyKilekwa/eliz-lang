@@ -1,0 +1,15 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // Debug the compiler. Needs the CodeLLDB extension. Put its arguments in "args".
+            "name": "Debug eliz",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/debug/eliz",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "build"
+        }
+    ]
+}

@@ -1,14 +1,8 @@
 {
-	"folders":
-	[
-		{
-			"path": "."
-		}
-	],
-	"settings": {
-		"cmake.generator": "Unix Makefiles",
-		"C_Cpp.configurationWarnings": "disabled",
-		"C_Cpp.default.cppStandard": "c++23",
-		"C_Cpp.default.cStandard": "c23"
-	}
+    "folders": [
+        {
+            "path": "."
+        }
+    ],
+    "settings": {}
 }

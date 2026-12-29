@@ -1,0 +1,28 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build",
+            "type": "shell",
+            "command": "./build.sh",
+            "windows": { "command": "bash ./build.sh" },
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "test",
+            "type": "shell",
+            "command": "./build.sh test",
+            "windows": { "command": "bash ./build.sh test" },
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "run current file",
+            "type": "shell",
+            "command": "./build.sh run ${file}",
+            "windows": { "command": "bash ./build.sh run ${file}" },
+            "problemMatcher": []
+        }
+    ]
+}

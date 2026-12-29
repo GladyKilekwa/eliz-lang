@@ -1,18 +1,30 @@
 # Eliz
 
-Eliz is a programming language implemented in C++. This repository is being restarted from scratch.
+Eliz is a programming language. The compiler is written in C++23 with LLVM 23.
 
-## Layout
+## Building
 
-| Folder | What it holds |
-| --- | --- |
-| [`legacy/`](legacy/) | The original compiler (C++, generating LLVM IR with LLVM 14), its `ESL` standard library and docs site. Kept for recognition only; it is no longer developed, and the full history is in git. |
-| [`editors/vscode/`](editors/vscode/) | The VS Code extension for `.elz`, `.eliz` and `.melz` files. |
-
-New work goes at the top level.
-
-To build the old compiler (macOS, needs `brew install llvm@14`):
+| Platform | Once | Then |
+| --- | --- | --- |
+| macOS | `./build.sh setup` (Homebrew: llvm, cmake, ninja) | `./build.sh` |
+| Linux | `./build.sh setup` (apt.llvm.org on Debian/Ubuntu; pacman, dnf) | `./build.sh` |
+| Windows | Install [MSYS2](https://www.msys2.org), open **MSYS2 CLANG64**, `./build.sh setup` | `./build.sh` |
 
 ```sh
-cd legacy && bash build.sh
+./build.sh                    # debug build -> build/debug/eliz
+./build.sh release            # optimized   -> build/release/eliz
+./build.sh run FILE [ARGS]    # build, then: eliz run FILE ARGS
+./build.sh test               # every tests/**/*.elz: `eliz run` on it must exit with 0
+./build.sh clean
 ```
+
+`build.sh` only wraps CMake (`cmake --preset debug && cmake --build --preset debug`); VS Code's CMake Tools uses the same presets. Every `.cpp` file under `src/` is built automatically.
+
+## Editor
+
+The **clangd** extension gives C++ completion and errors, from `build/debug/compile_commands.json` (written by the first build). `.clang-format` holds the code style. **CodeLLDB** debugs the compiler (Run and Debug → "Debug eliz").
+
+## Other folders
+
+- `editors/vscode/`: the VS Code extension.
+- `legacy/`: the original compiler, kept for reference; its history is in git.

@@ -1,0 +1,5 @@
+# clangd (C++ completion and errors in the editor) reads the flags CMake used.
+CompileFlags:
+  CompilationDatabase: build/debug
+Diagnostics:
+  UnusedIncludes: Strict
