@@ -48,6 +48,25 @@ if(NOT LLVM_VERSION_MAJOR EQUAL ELIZ_LLVM_VERSION)
 endif()
 message(STATUS "Using LLVM ${LLVM_PACKAGE_VERSION} from ${LLVM_DIR}")
 
+# ---- Libraries ------------------------------------------------------------------------
+# Downloaded on the first configure (into build/<preset>/_deps), nothing to install.
+# To update one: change the version in the URL and its SHA256 (`shasum -a 256 <file>`).
+include(FetchContent)
+
+# toml++: reading and writing TOML files.   #include <toml++/toml.hpp>
+FetchContent_Declare(tomlplusplus
+    URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.5.2.tar.gz
+    URL_HASH SHA256=d1fda591467cdf06f61ccf977cafca726c23a383445cbf3c41c1ba2457d6af17
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+# nlohmann/json: reading and writing JSON.  #include <nlohmann/json.hpp>
+FetchContent_Declare(nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+FetchContent_MakeAvailable(tomlplusplus nlohmann_json)
+
 # ---- The compiler ---------------------------------------------------------------------
 file(GLOB_RECURSE ELIZ_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 add_executable(eliz ${ELIZ_SOURCES})
@@ -60,6 +79,8 @@ target_compile_definitions(eliz PRIVATE
     ELIZ_VERSION="${PROJECT_VERSION}"
     ELIZ_LLVM_BIN_DIR="${LLVM_TOOLS_BINARY_DIR}"
 )
+
+target_link_libraries(eliz PRIVATE tomlplusplus::tomlplusplus nlohmann_json::nlohmann_json)
 
 if(LLVM_LINK_LLVM_DYLIB)
     target_link_libraries(eliz PRIVATE LLVM)
