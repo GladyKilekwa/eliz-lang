@@ -1,4 +1,8 @@
+# Everything not needed at run time stays out of the packaged .vsix
+src/**
+out/**/*.map
+examples/**
 .vscode/**
-.vscode-test/**
-.gitignore
-vsc-extension-quickstart.md
+node_modules/**
+tsconfig.json
+**/*.vsix

@@ -1,0 +1,160 @@
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { ATTRIBUTES, BUILTIN_TYPES, KEYWORDS, Word } from '../language';
+import { Kind } from '../parser';
+import { chainBefore, Found, isSelf, origin, Scope } from '../resolve';
+import { ElizIndex } from '../workspace';
+import { describe, markdown } from './format';
+
+const K = vscode.CompletionItemKind;
+const KIND: Record<Kind, vscode.CompletionItemKind> = {
+    function: K.Function,
+    method: K.Method,
+    struct: K.Struct,
+    field: K.Field,
+    alias: K.TypeParameter,
+    variable: K.Variable,
+    constant: K.Constant,
+    parameter: K.Variable,
+    module: K.Module,
+};
+
+/** Keywords that have a snippet in snippets/eliz.json: the snippet already offers them. */
+const SNIPPET_KEYWORDS = new Set(['funct', 'struct', 'if', 'while', 'defer', 'import', 'alias', 'module']);
+
+export const TRIGGERS = ['.', '@', ':', '"', '/', '#'];
+
+export class CompletionProvider implements vscode.CompletionItemProvider {
+    constructor(private index: ElizIndex) {}
+
+    provideCompletionItems(doc: vscode.TextDocument, pos: vscode.Position, _t: vscode.CancellationToken, ctx: vscode.CompletionContext) {
+        const file = this.index.get(doc.uri.fsPath);
+        if (!file) return undefined;
+        const offset = doc.offsetAt(pos);
+        const lineStart = doc.offsetAt(new vscode.Position(pos.line, 0));
+        const line = doc.getText().slice(lineStart, offset);
+        const code = file.code.slice(lineStart, offset);
+
+        // import "ESL/|"  and  import ESL::|
+        const quoted = /\bimport\s+"([^"]*)$/.exec(line);
+        if (quoted) return this.modules(doc, pos, quoted[1], '/');
+        const bare = /\bimport\s+((?:[A-Za-z_]\w*\s*::\s*)*\w*)$/.exec(code);
+        if (bare) return this.modules(doc, pos, bare[1], '::');
+
+        if (inCommentOrString(doc.getText(), file.code, lineStart, offset)) return undefined;
+        if (ctx.triggerCharacter === '"' || ctx.triggerCharacter === '/') return undefined;
+
+        const scope = new Scope(this.index, doc.uri.fsPath, offset);
+
+        if (/#\s*[\[(][^)\]]*$/.test(code) && !/:\s*\w*$/.test(code)) return ATTRIBUTES.map((w) => word(w, K.Property));
+
+        if (isTypePosition(code)) return this.types(scope);
+
+        const owner = /([A-Za-z_]\w*)\s*::\s*\w*$/.exec(code);
+        if (owner) return scope.members(owner[1]).filter((f) => f.sym.kind === 'method').map((f) => this.item(f, scope, false));
+        if (ctx.triggerCharacter === ':') return undefined;
+
+        const dot = /\.\s*\w*$/.exec(code);
+        if (dot) {
+            if (/\d\.\s*\w*$/.test(code)) return undefined;
+            const chain = chainBefore(file.code, offset - dot[0].length);
+            const type = chain ? scope.exprType(chain) : undefined;
+            if (!type) return undefined;
+            return scope
+                .members(type)
+                .filter((f) => f.sym.kind === 'field' || isSelf(f.sym))
+                .map((f) => this.item(f, scope, true));
+        }
+        if (ctx.triggerCharacter === '.' || ctx.triggerCharacter === '@' || ctx.triggerCharacter === '#') return undefined;
+
+        const seen = new Set<string>();
+        const items: vscode.CompletionItem[] = [];
+        for (const f of scope.all()) {
+            if (f.sym.owner || f.sym.kind === 'module' || seen.has(f.sym.name)) continue;
+            seen.add(f.sym.name);
+            items.push(this.item(f, scope, false));
+        }
+        for (const w of KEYWORDS) if (!SNIPPET_KEYWORDS.has(w.name)) items.push(word(w, K.Keyword, '3'));
+        return items;
+    }
+
+    private item(f: Found, scope: Scope, viaDot: boolean): vscode.CompletionItem {
+        const s = f.sym;
+        const params = (s.params ?? []).slice(viaDot && isSelf(s) ? 1 : 0);
+        const isFn = s.kind === 'function' || s.kind === 'method';
+        const label: vscode.CompletionItemLabel = { label: s.name };
+        if (isFn) label.detail = `(${params.map((p) => p.name + (p.type ? ' @' + p.type : '')).join(', ')})`;
+        const type = isFn ? s.type : s.kind === 'struct' || s.kind === 'alias' ? undefined : scope.typeOf(f);
+        const from = origin(f);
+        label.description = [type && '@' + type, from].filter(Boolean).join('  ');
+
+        const item = new vscode.CompletionItem(label, KIND[s.kind]);
+        item.detail = describe(f, scope);
+        item.documentation = markdown(f, scope);
+        item.sortText = (s.scope ? '0' : f.here ? '1' : '2') + s.name;
+        if (isFn) {
+            item.insertText = new vscode.SnippetString(`${s.name}(${params.length ? '$0' : ''})`);
+            if (params.length) item.command = { command: 'editor.action.triggerParameterHints', title: 'Show parameters' };
+        }
+        return item;
+    }
+
+    private types(scope: Scope): vscode.CompletionItem[] {
+        const items = BUILTIN_TYPES.map((w) => word(w, K.Keyword, '1'));
+        const seen = new Set<string>();
+        for (const f of scope.all()) {
+            if ((f.sym.kind !== 'struct' && f.sym.kind !== 'alias') || seen.has(f.sym.name)) continue;
+            seen.add(f.sym.name);
+            items.push(this.item(f, scope, false));
+        }
+        return items;
+    }
+
+    private modules(doc: vscode.TextDocument, pos: vscode.Position, typed: string, sep: string): vscode.CompletionItem[] {
+        // Replace the whole path typed so far, so `ESL/I` becomes `ESL/IO` and not `ESL/ESL/IO`.
+        const range = new vscode.Range(pos.translate(0, -typed.length), pos);
+        return this.index.modules(doc.uri.fsPath).map((m) => {
+            const text = m.split('/').join(sep);
+            const item = new vscode.CompletionItem({ label: text, description: path.basename(m) }, K.Module);
+            item.range = range;
+            return item;
+        });
+    }
+}
+
+function word(w: Word, kind: vscode.CompletionItemKind, sort = '1'): vscode.CompletionItem {
+    const item = new vscode.CompletionItem(w.name, kind);
+    item.documentation = new vscode.MarkdownString(w.doc);
+    item.sortText = sort + w.name;
+    return item;
+}
+
+/** After `@`, inside a tuple type `@(bool, |`, or after `alias name `. */
+function isTypePosition(code: string): boolean {
+    if (/@\s*[*&]*\s*\w*$/.test(code)) return true;
+    if (/\balias\s+\w+\s+[*&]*\w*$/.test(code)) return true;
+    const open = code.lastIndexOf('@(');
+    return open >= 0 && /[(,]\s*[*&]*\w*$/.test(code) && depth(code.slice(open + 1)) > 0;
+}
+
+function depth(s: string): number {
+    let d = 0;
+    for (const c of s) d += c === '(' ? 1 : c === ')' ? -1 : 0;
+    return d;
+}
+
+/** True when the cursor is in a comment or a string: the scanner blanked what is before it. */
+function inCommentOrString(text: string, code: string, lineStart: number, offset: number): boolean {
+    let k = offset - 1;
+    while (k >= lineStart && /\s/.test(text[k])) k--;
+    if (k < lineStart) return false;
+    if (code[k] !== ' ') return text[k] === '"' && isOpeningQuote(code, lineStart, k);
+    return true;
+}
+
+/** Whether the quote at `k` opens a string (an odd number of quotes up to it on the line). */
+function isOpeningQuote(code: string, lineStart: number, k: number): boolean {
+    let n = 0;
+    for (let i = lineStart; i <= k; i++) if (code[i] === '"') n++;
+    return n % 2 === 1;
+}

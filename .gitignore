@@ -11,3 +11,7 @@ build/
 
 # macOS
 .DS_Store
+
+# VS Code extension (editors/vscode): dependencies and compiled output
+node_modules/
+editors/vscode/out/

@@ -1,0 +1,82 @@
+{
+    "main": {
+        "prefix": "main",
+        "description": "The program's entry point",
+        "body": ["funct @i32 main(argc @i32, argv @**i8) {", "\t$0", "\treturn 0;", "}"]
+    },
+    "funct": {
+        "prefix": "funct",
+        "description": "Function",
+        "body": ["funct @${1:void} ${2:name}($3) {", "\t$0", "}"]
+    },
+    "method": {
+        "prefix": "method",
+        "description": "Method on a type, called as value.name()",
+        "body": ["funct @${1:void} ${2:Type}::${3:name}(self @${2:Type}$4) {", "\t$0", "}"]
+    },
+    "extern": {
+        "prefix": "extern",
+        "description": "Function declared here and defined elsewhere (C or another file)",
+        "body": ["funct @${1:void} ${2:name}($3);"]
+    },
+    "struct": {
+        "prefix": "struct",
+        "description": "Structure",
+        "body": ["struct ${1:Name} {", "\t${2:field} @${3:i32}$0", "}"]
+    },
+    "var": {
+        "prefix": "var",
+        "description": "Variable",
+        "body": ["var @${1:i32} ${2:name} = $0"]
+    },
+    "const": {
+        "prefix": "const",
+        "description": "Constant",
+        "body": ["const @${1:i32} ${2:NAME} = $0"]
+    },
+    "global": {
+        "prefix": "global",
+        "description": "Global variable",
+        "body": ["global var @${1:i32} ${2:name} = $0"]
+    },
+    "if": {
+        "prefix": "if",
+        "description": "if block",
+        "body": ["if ${1:condition} {", "\t$0", "}"]
+    },
+    "ifelse": {
+        "prefix": "ifelse",
+        "description": "if / else block",
+        "body": ["if ${1:condition} {", "\t$2", "} else {", "\t$0", "}"]
+    },
+    "while": {
+        "prefix": "while",
+        "description": "while loop",
+        "body": ["while ${1:condition} {", "\t$0", "}"]
+    },
+    "defer": {
+        "prefix": "defer",
+        "description": "Run a block when the function returns",
+        "body": ["defer {", "\t$0", "}"]
+    },
+    "import": {
+        "prefix": "import",
+        "description": "Import a file",
+        "body": ["import \"${1:ESL/IO}\""]
+    },
+    "alias": {
+        "prefix": "alias",
+        "description": "Type alias",
+        "body": ["alias ${1:name} ${2:i32};"]
+    },
+    "module": {
+        "prefix": "module",
+        "description": "Module name for this file",
+        "body": ["module ${1:${TM_FILENAME_BASE/(.*)/${1:/capitalize}/}};"]
+    },
+    "println": {
+        "prefix": "println",
+        "description": "Print a line (ESL/IO)",
+        "body": ["Println(\"$1\"$2);"]
+    }
+}

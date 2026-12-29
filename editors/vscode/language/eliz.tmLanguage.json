@@ -1,0 +1,327 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "Eliz",
+	"scopeName": "source.eliz",
+	"fileTypes": ["elz", "eliz", "melz"],
+	"patterns": [{ "include": "#statements" }],
+	"repository": {
+		"statements": {
+			"patterns": [
+				{ "include": "#comments" },
+				{ "include": "#attribute" },
+				{ "include": "#import" },
+				{ "include": "#module" },
+				{ "include": "#alias" },
+				{ "include": "#struct" },
+				{ "include": "#function-declaration" },
+				{ "include": "#variable-declaration" },
+				{ "include": "#keywords" },
+				{ "include": "#type-annotation" },
+				{ "include": "#strings" },
+				{ "include": "#numbers" },
+				{ "include": "#method-call" },
+				{ "include": "#namespace" },
+				{ "include": "#function-call" },
+				{ "include": "#member" },
+				{ "include": "#typed-name" },
+				{ "include": "#operators" },
+				{ "include": "#punctuation" },
+				{ "include": "#identifier" }
+			]
+		},
+
+		"comments": {
+			"patterns": [
+				{
+					"name": "comment.block.eliz",
+					"begin": "/\\*",
+					"end": "\\*/",
+					"captures": { "0": { "name": "punctuation.definition.comment.eliz" } },
+					"patterns": [{ "include": "#comment-tags" }]
+				},
+				{
+					"name": "comment.line.double-slash.eliz",
+					"begin": "//",
+					"end": "$",
+					"beginCaptures": { "0": { "name": "punctuation.definition.comment.eliz" } },
+					"patterns": [{ "include": "#comment-tags" }]
+				}
+			]
+		},
+		"comment-tags": {
+			"match": "\\b(TODO|FIXME|NOTE|HACK|XXX)\\b",
+			"name": "keyword.other.todo.eliz"
+		},
+
+		"attribute": {
+			"name": "meta.attribute.eliz",
+			"begin": "(#)\\s*([\\[(])",
+			"end": "[\\])]",
+			"beginCaptures": {
+				"1": { "name": "punctuation.definition.attribute.eliz" },
+				"2": { "name": "punctuation.section.attribute.begin.eliz" }
+			},
+			"endCaptures": { "0": { "name": "punctuation.section.attribute.end.eliz" } },
+			"patterns": [
+				{ "include": "#keywords" },
+				{ "match": "\\b[A-Za-z_]\\w*(?=\\s*(:|;|[\\])]))", "name": "entity.other.attribute-name.eliz" },
+				{ "match": ":", "name": "punctuation.separator.key-value.eliz" },
+				{ "match": ";", "name": "punctuation.separator.eliz" },
+				{ "include": "#type-annotation" }
+			]
+		},
+
+		"import": {
+			"match": "\\b(import)\\b\\s*(?:((\")[^\"]*(\"))|([A-Za-z_]\\w*(?:\\s*::\\s*[A-Za-z_]\\w*)*))?",
+			"captures": {
+				"1": { "name": "keyword.control.import.eliz" },
+				"2": { "name": "string.quoted.double.import.eliz" },
+				"3": { "name": "punctuation.definition.string.begin.eliz" },
+				"4": { "name": "punctuation.definition.string.end.eliz" },
+				"5": { "name": "entity.name.namespace.eliz" }
+			}
+		},
+
+		"module": {
+			"match": "\\b(module)\\s+([A-Za-z_]\\w*)",
+			"captures": {
+				"1": { "name": "storage.type.module.eliz" },
+				"2": { "name": "entity.name.namespace.eliz" }
+			}
+		},
+
+		"alias": {
+			"begin": "\\b(alias)\\s+([A-Za-z_]\\w*)",
+			"end": "(?=;|$|//)",
+			"beginCaptures": {
+				"1": { "name": "storage.type.alias.eliz" },
+				"2": { "name": "entity.name.type.alias.eliz" }
+			},
+			"patterns": [{ "include": "#type-body" }]
+		},
+
+		"struct": {
+			"match": "\\b(struct)\\s+([A-Za-z_]\\w*)",
+			"captures": {
+				"1": { "name": "storage.type.struct.eliz" },
+				"2": { "name": "entity.name.type.struct.eliz" }
+			}
+		},
+
+		"function-declaration": {
+			"comment": "funct @i32 name, funct @void Type::name. Tuple return types fall back to the general rules.",
+			"match": "\\b(funct)\\b\\s*(?:(@)\\s*([*&]*)\\s*([A-Za-z_]\\w*))?\\s+(?:([*&]*)([A-Za-z_]\\w*)\\s*(::)\\s*)?([A-Za-z_]\\w*)(?=\\s*[({;]|\\s*$)",
+			"captures": {
+				"1": { "name": "storage.type.function.eliz" },
+				"2": { "name": "punctuation.definition.type.eliz" },
+				"3": { "name": "storage.modifier.pointer.eliz" },
+				"4": { "patterns": [{ "include": "#type-name" }] },
+				"5": { "name": "storage.modifier.pointer.eliz" },
+				"6": { "patterns": [{ "include": "#type-name" }] },
+				"7": { "name": "punctuation.separator.namespace.eliz" },
+				"8": { "name": "entity.name.function.eliz" }
+			}
+		},
+
+		"variable-declaration": {
+			"patterns": [
+				{
+					"match": "\\b(const)\\b\\s*(?:(@)\\s*([*&]*)\\s*([A-Za-z_]\\w*))?\\s+([A-Za-z_]\\w*)",
+					"captures": {
+						"1": { "name": "storage.type.eliz" },
+						"2": { "name": "punctuation.definition.type.eliz" },
+						"3": { "name": "storage.modifier.pointer.eliz" },
+						"4": { "patterns": [{ "include": "#type-name" }] },
+						"5": { "name": "variable.other.constant.eliz" }
+					}
+				},
+				{
+					"match": "\\b(var)\\b\\s*(?:(@)\\s*([*&]*)\\s*([A-Za-z_]\\w*))?\\s+([A-Za-z_]\\w*)",
+					"captures": {
+						"1": { "name": "storage.type.eliz" },
+						"2": { "name": "punctuation.definition.type.eliz" },
+						"3": { "name": "storage.modifier.pointer.eliz" },
+						"4": { "patterns": [{ "include": "#type-name" }] },
+						"5": { "name": "variable.other.readwrite.declaration.eliz" }
+					}
+				}
+			]
+		},
+
+		"keywords": {
+			"patterns": [
+				{ "match": "\\b(if|else|while|for|do|switch|case|return|break|continue|defer)\\b", "name": "keyword.control.eliz" },
+				{ "match": "\\b(funct|var|const|struct|alias|module|type)\\b", "name": "storage.type.eliz" },
+				{ "match": "\\b(global|variadic|public|private|local)\\b", "name": "storage.modifier.eliz" },
+				{ "match": "\\b(true|false)\\b", "name": "constant.language.boolean.eliz" },
+				{ "match": "\\bnull\\b", "name": "constant.language.null.eliz" },
+				{ "match": "\\bsizeof\\b", "name": "keyword.operator.sizeof.eliz" },
+				{ "match": "\\bself\\b", "name": "variable.language.self.eliz" }
+			]
+		},
+
+		"type-annotation": {
+			"patterns": [
+				{
+					"name": "meta.type.tuple.eliz",
+					"begin": "(@)\\s*([*&]*)\\s*(\\()",
+					"end": "\\)",
+					"beginCaptures": {
+						"1": { "name": "punctuation.definition.type.eliz" },
+						"2": { "name": "storage.modifier.pointer.eliz" },
+						"3": { "name": "punctuation.definition.type.tuple.begin.eliz" }
+					},
+					"endCaptures": { "0": { "name": "punctuation.definition.type.tuple.end.eliz" } },
+					"patterns": [{ "include": "#type-body" }]
+				},
+				{
+					"match": "(@)\\s*([*&]*)\\s*([A-Za-z_]\\w*)",
+					"captures": {
+						"1": { "name": "punctuation.definition.type.eliz" },
+						"2": { "name": "storage.modifier.pointer.eliz" },
+						"3": { "patterns": [{ "include": "#type-name" }] }
+					}
+				}
+			]
+		},
+		"type-body": {
+			"patterns": [
+				{
+					"begin": "\\(",
+					"end": "\\)",
+					"captures": { "0": { "name": "punctuation.definition.type.tuple.eliz" } },
+					"patterns": [{ "include": "#type-body" }]
+				},
+				{ "match": "[*&]", "name": "storage.modifier.pointer.eliz" },
+				{ "match": ",", "name": "punctuation.separator.comma.eliz" },
+				{ "match": "\\[\\s*\\d*\\s*\\]", "name": "storage.modifier.array.eliz" },
+				{ "include": "#type-name" }
+			]
+		},
+		"type-name": {
+			"patterns": [
+				{ "match": "\\b(void|bool|i1|i8|i16|i32|i64|float|double)\\b", "name": "support.type.primitive.eliz" },
+				{ "match": "\\b(str|size_t)\\b", "name": "support.type.eliz" },
+				{ "match": "\\b[A-Za-z_]\\w*\\b", "name": "entity.name.type.eliz" }
+			]
+		},
+
+		"strings": {
+			"patterns": [
+				{
+					"name": "string.quoted.double.eliz",
+					"begin": "\"",
+					"end": "\"|$",
+					"beginCaptures": { "0": { "name": "punctuation.definition.string.begin.eliz" } },
+					"endCaptures": { "0": { "name": "punctuation.definition.string.end.eliz" } },
+					"patterns": [
+						{ "include": "#escapes" },
+						{ "match": "\\{[dsfpcx]?\\}", "name": "constant.other.placeholder.eliz" },
+						{ "match": "%[-+ #0]*(?:\\d+|\\*)?(?:\\.(?:\\d+|\\*))?(?:hh|h|ll|l|z)?[diouxXeEfFgGcspn%]", "name": "constant.other.placeholder.eliz" }
+					]
+				},
+				{
+					"name": "string.quoted.single.eliz",
+					"match": "(')(\\\\.|[^'\\\\])(')",
+					"captures": {
+						"1": { "name": "punctuation.definition.string.begin.eliz" },
+						"2": { "patterns": [{ "include": "#escapes" }] },
+						"3": { "name": "punctuation.definition.string.end.eliz" }
+					}
+				}
+			]
+		},
+		"escapes": {
+			"match": "\\\\(?:[nrt0\\\\'\"ab fv]|x[0-9a-fA-F]{2}|.)",
+			"name": "constant.character.escape.eliz"
+		},
+
+		"numbers": {
+			"patterns": [
+				{ "match": "\\b0[xX][0-9a-fA-F_]+\\b", "name": "constant.numeric.hex.eliz" },
+				{ "match": "\\b0[bB][01_]+\\b", "name": "constant.numeric.binary.eliz" },
+				{ "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?\\b", "name": "constant.numeric.float.eliz" },
+				{ "match": "\\b\\d[\\d_]*(?:[eE][+-]?\\d+)?\\b", "name": "constant.numeric.integer.eliz" }
+			]
+		},
+
+		"method-call": {
+			"comment": "String::new( and i32::toString(",
+			"match": "([*&]*)\\b([A-Za-z_]\\w*)\\s*(::)\\s*([A-Za-z_]\\w*)(?=\\s*\\()",
+			"captures": {
+				"1": { "name": "storage.modifier.pointer.eliz" },
+				"2": { "patterns": [{ "include": "#type-name" }] },
+				"3": { "name": "punctuation.separator.namespace.eliz" },
+				"4": { "name": "entity.name.function.eliz" }
+			}
+		},
+		"namespace": {
+			"match": "\\b([A-Za-z_]\\w*)\\s*(::)",
+			"captures": {
+				"1": { "name": "entity.name.namespace.eliz" },
+				"2": { "name": "punctuation.separator.namespace.eliz" }
+			}
+		},
+		"function-call": {
+			"match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+			"name": "entity.name.function.eliz"
+		},
+		"member": {
+			"patterns": [
+				{
+					"match": "(\\.)\\s*([A-Za-z_]\\w*)(?=\\s*\\()",
+					"captures": {
+						"1": { "name": "punctuation.accessor.eliz" },
+						"2": { "name": "entity.name.function.member.eliz" }
+					}
+				},
+				{
+					"match": "(\\.)\\s*([A-Za-z_]\\w*)",
+					"captures": {
+						"1": { "name": "punctuation.accessor.eliz" },
+						"2": { "name": "variable.other.property.eliz" }
+					}
+				}
+			]
+		},
+		"typed-name": {
+			"comment": "Parameters and struct fields: `name @type`",
+			"match": "(&?)\\b([A-Za-z_]\\w*)(?=\\s*@)",
+			"captures": {
+				"1": { "name": "storage.modifier.reference.eliz" },
+				"2": { "name": "variable.parameter.eliz" }
+			}
+		},
+
+		"operators": {
+			"patterns": [
+				{ "match": "\\.\\.\\.", "name": "keyword.operator.variadic.eliz" },
+				{ "match": "->", "name": "keyword.operator.arrow.eliz" },
+				{ "match": "==|!=|<=|>=|<(?!<)|>(?!>)", "name": "keyword.operator.comparison.eliz" },
+				{ "match": "&&|\\|\\||!", "name": "keyword.operator.logical.eliz" },
+				{ "match": "\\+\\+|--", "name": "keyword.operator.increment.eliz" },
+				{ "match": "[+\\-*/]=", "name": "keyword.operator.assignment.compound.eliz" },
+				{ "match": "<<|>>|~|\\^|\\||&", "name": "keyword.operator.bitwise.eliz" },
+				{ "match": "[+\\-*/%]", "name": "keyword.operator.arithmetic.eliz" },
+				{ "match": "=", "name": "keyword.operator.assignment.eliz" }
+			]
+		},
+		"punctuation": {
+			"patterns": [
+				{ "match": ";", "name": "punctuation.terminator.statement.eliz" },
+				{ "match": ",", "name": "punctuation.separator.comma.eliz" },
+				{ "match": ":", "name": "punctuation.separator.key-value.eliz" },
+				{ "match": "\\{", "name": "punctuation.section.block.begin.eliz" },
+				{ "match": "\\}", "name": "punctuation.section.block.end.eliz" },
+				{ "match": "\\(", "name": "punctuation.section.parens.begin.eliz" },
+				{ "match": "\\)", "name": "punctuation.section.parens.end.eliz" },
+				{ "match": "\\[", "name": "punctuation.section.brackets.begin.eliz" },
+				{ "match": "\\]", "name": "punctuation.section.brackets.end.eliz" }
+			]
+		},
+		"identifier": {
+			"match": "\\b[A-Za-z_]\\w*\\b",
+			"name": "variable.other.eliz"
+		}
+	}
+}
