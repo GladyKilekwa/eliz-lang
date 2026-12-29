@@ -1,8 +1,0 @@
-// This file is part of the Eliz programming language
-//             HYCO-CORP 2023
-
-
-// C Functions
-funct @void free(_ptr@*i8);
-funct @*i8  memcpy(_dest@*i8, _src@*i8, _n@i32);
-funct @*i8  realloc(_ptr@*i8, _size@i64);

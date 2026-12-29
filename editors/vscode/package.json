@@ -1,0 +1,26 @@
+{
+  "name": "eliz",
+  "displayName": "Eliz",
+  "description": "The official language support for the Eliz programming language",
+  "publisher": "Hyco-Corp",
+  "version": "0.0.5",
+  "engines": {
+    "vscode": "^1.81.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [{
+      "id": "eliz",
+      "aliases": ["eliz", "eliz"],
+      "extensions": [".elz",".eliz",".melz"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "eliz",
+      "scopeName": "source.eliz",
+      "path": "./syntaxes/eliz.tmLanguage.json"
+    }]
+  }
+}

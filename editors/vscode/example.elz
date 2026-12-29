@@ -1,0 +1,7 @@
+import "ESL/IO";
+
+funct main(argv @*i8)
+{
+    var@*i8 text = "Hello, world!";
+    Println(text);
+}

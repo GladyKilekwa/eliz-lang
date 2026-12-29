@@ -1,7 +1,0 @@
-/mnt/d/Codes/C-C++/eliz-lang/eliz/build/CMakeFiles/eliz.dir
-/mnt/d/Codes/C-C++/eliz-lang/eliz/build/CMakeFiles/edit_cache.dir
-/mnt/d/Codes/C-C++/eliz-lang/eliz/build/CMakeFiles/rebuild_cache.dir
-/mnt/d/Codes/C-C++/eliz-lang/eliz/build/src/CMakeFiles/edit_cache.dir
-/mnt/d/Codes/C-C++/eliz-lang/eliz/build/src/CMakeFiles/rebuild_cache.dir
-/mnt/d/Codes/C-C++/eliz-lang/eliz/build/include/CMakeFiles/edit_cache.dir
-/mnt/d/Codes/C-C++/eliz-lang/eliz/build/include/CMakeFiles/rebuild_cache.dir

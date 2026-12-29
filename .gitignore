@@ -1,0 +1,13 @@
+# Build output
+build/
+*.o
+*.obj
+
+# clangd index (VS Code / clangd regenerates it)
+.cache/
+
+# Packaged VS Code extension builds (rebuild with `vsce package`)
+*.vsix
+
+# macOS
+.DS_Store

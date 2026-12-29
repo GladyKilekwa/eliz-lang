@@ -1,0 +1,9 @@
+
+import "ESL/IO";
+
+funct @i32 main(a) {
+    var s = "Hello!";
+    printf("%s", s);
+
+    return 0;
+}
