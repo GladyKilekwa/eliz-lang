@@ -24,18 +24,18 @@ platform() {
 setup() {
     case "$(platform)" in
         macos)
-            brew install llvm cmake ninja
+            brew install llvm cmake ninja ccache
             ;;
         linux)
             if command -v apt-get >/dev/null; then
                 # LLVM's own packages (apt.llvm.org); distribution packages are often older.
                 curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/llvm.sh
                 sudo bash /tmp/llvm.sh "$LLVM_VERSION"
-                sudo apt-get install -y "llvm-$LLVM_VERSION-dev" "libpolly-$LLVM_VERSION-dev" cmake ninja-build zlib1g-dev libzstd-dev
+                sudo apt-get install -y "llvm-$LLVM_VERSION-dev" "libpolly-$LLVM_VERSION-dev" cmake ninja-build ccache zlib1g-dev libzstd-dev
             elif command -v pacman >/dev/null; then
-                sudo pacman -S --needed llvm clang cmake ninja
+                sudo pacman -S --needed llvm clang cmake ninja ccache
             elif command -v dnf >/dev/null; then
-                sudo dnf install -y llvm-devel clang cmake ninja-build
+                sudo dnf install -y llvm-devel clang cmake ninja-build ccache
             else
                 echo "Install LLVM $LLVM_VERSION (with its development files), clang, CMake and Ninja with your package manager." >&2
                 exit 1
@@ -46,7 +46,7 @@ setup() {
                 echo "Open the \"MSYS2 CLANG64\" shell and run this again." >&2
                 exit 1
             fi
-            pacman -S --needed mingw-w64-clang-x86_64-{clang,llvm,lld,cmake,ninja}
+            pacman -S --needed mingw-w64-clang-x86_64-{clang,llvm,lld,cmake,ninja,ccache}
             ;;
         *)
             echo "Unknown platform: $(uname -s)" >&2

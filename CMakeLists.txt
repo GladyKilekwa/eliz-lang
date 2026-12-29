@@ -5,8 +5,12 @@ cmake_minimum_required(VERSION 3.21)
 if(APPLE AND NOT CMAKE_CXX_COMPILER AND NOT DEFINED ENV{CXX} AND EXISTS /usr/bin/clang++)
     set(CMAKE_CXX_COMPILER /usr/bin/clang++)
 endif()
+if(APPLE AND NOT CMAKE_C_COMPILER AND NOT DEFINED ENV{CC} AND EXISTS /usr/bin/clang)
+    set(CMAKE_C_COMPILER /usr/bin/clang)
+endif()
 
-project(eliz VERSION 0.1.0 LANGUAGES CXX)
+# C is enabled only because LLVM's CMake package checks for C headers.
+project(eliz VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,6 +70,45 @@ endif()
 
 if(NOT LLVM_ENABLE_RTTI)
     target_compile_options(eliz PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>)
+endif()
+
+# ---- Faster builds --------------------------------------------------------------------
+# Precompiled header: LLVM's headers are large and slow to parse. They are parsed once
+# into a precompiled header, which every .cpp file then loads instead. Add headers that
+# many files include; remove ones that become rare.
+option(ELIZ_PCH "Precompile the common LLVM and standard headers" ON)
+if(ELIZ_PCH)
+    target_precompile_headers(eliz PRIVATE
+        <llvm/IR/IRBuilder.h>
+        <llvm/IR/LLVMContext.h>
+        <llvm/IR/Module.h>
+        <llvm/IR/Verifier.h>
+        <llvm/ADT/SmallVector.h>
+        <llvm/ADT/StringRef.h>
+        <llvm/Support/raw_ostream.h>
+        <memory>
+        <optional>
+        <string>
+        <string_view>
+        <unordered_map>
+        <variant>
+        <vector>
+    )
+endif()
+
+# ccache: when a file and its flags have not changed, reuse the earlier result, even after
+# ./build.sh clean or in another build folder. Used when installed.
+option(ELIZ_CCACHE "Use ccache when it is installed" ON)
+if(ELIZ_CCACHE)
+    find_program(CCACHE ccache)
+endif()
+if(ELIZ_CCACHE AND CCACHE)
+    # The settings let ccache work together with the precompiled header.
+    set_target_properties(eliz PROPERTIES CXX_COMPILER_LAUNCHER
+        "${CCACHE};sloppiness=pch_defines,time_macros,include_file_mtime,include_file_ctime")
+    if(ELIZ_PCH AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(eliz PRIVATE -Xclang -fno-pch-timestamp)
+    endif()
 endif()
 
 if(MSVC)
