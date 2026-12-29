@@ -1,5 +1,7 @@
 # clangd (C++ completion and errors in the editor) reads the flags CMake used.
 CompileFlags:
   CompilationDatabase: build/debug
+  # clangd can't read a precompiled header made by another compiler.
+  Remove: [-include-pch, -include, -fno-pch-timestamp, -Winvalid-pch]
 Diagnostics:
   UnusedIncludes: Strict

@@ -3,10 +3,14 @@
     // Microsoft's C/C++ IntelliSense is turned off here so the two don't both report.
     "C_Cpp.intelliSenseEngine": "disabled",
     "clangd.arguments": ["--header-insertion=never"],
+    // The clangd on PATH is llvm@14's (for legacy/), which rejects C++23.
+    "clangd.path": "/opt/homebrew/opt/llvm/bin/clangd",
 
     // CMake Tools: build with the presets in CMakePresets.json (Debug / Release).
     "cmake.useCMakePresets": "always",
     "cmake.configureOnOpen": true,
+    // CMakeLists.txt already globs src/.
+    "cmake.modifyLists.addNewSourceFiles": "no",
 
     "files.associations": { "*.ll": "llvm", "*.S": "gas" },
     "files.exclude": { "**/.git": false },
