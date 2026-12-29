@@ -1,0 +1,37 @@
+// Structures and methods
+import "ESL/IO"
+
+struct Point {
+    x @i32,
+    y @i32
+}
+
+// A method: Type::name, with `self` first
+funct @i32 Point::sum(self @Point) {
+    return self.x + self.y
+}
+
+// `&self` changes the value the method is called on
+funct Point::move(&self @Point, dx @i32, dy @i32) {
+    self.x += dx
+    self.y += dy
+}
+
+// A function on the type itself, called as Point::origin()
+funct @Point Point::origin() {
+    return @Point { x: 0, y: 0 }
+}
+
+// Declared but not defined: only usable through pointers
+struct Handle;
+
+funct @i32 main() {
+    var @Point a = {1, 2}                 // in field order
+    var b = @Point { x: 3, y: 4 }         // by name
+    var c = @Point(5, 6)                  // in order, with the type
+    var o = Point::origin()
+
+    a.move(10, 10)
+    Println("{d} {d} {d} {d}", a.sum(), b.sum(), c.sum(), o.sum())
+    return 0
+}

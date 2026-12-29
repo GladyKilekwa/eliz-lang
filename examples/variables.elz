@@ -1,0 +1,25 @@
+// Variables, constants, types and literals
+import "ESL/IO"
+
+global var @i32 counter = 0          // global variables must be typed
+const @double PI = 3.141_592         // constants must have a value
+
+funct @i32 main() {
+    var @i32 a = 42                  // typed
+    var b = 7                        // inferred
+    var @i64 big = @i64(1_000_000)   // cast with @type(value)
+    var @bool ready = true
+    var @i8 letter = 'E'
+    var @*i8 name = "Eliz"           // C-style string
+
+    var hex = 0xFF                   // 255
+    var bin = 0b1010                 // 10
+    var dec = 0d99                   // 99
+
+    a += b                           // also -=, *=, /=
+    counter = a * 2
+
+    Println("{d} {d} {d}", hex, bin, dec)
+    Println("{s} {d} {f}", name, counter, PI)
+    return 0
+}

@@ -1,0 +1,28 @@
+// Pointers, arrays and tuples
+import "ESL/IO"
+
+funct swap(a @*i32, b @*i32) {
+    var tmp = *a
+    *a = *b
+    *b = tmp
+}
+
+// A tuple: several values in one
+funct @(i32, i32) divmod(a @i32, b @i32) {
+    return @(i32, i32)(a / b, a % b)
+}
+
+funct @i32 main() {
+    var @i32 x = 1
+    var @i32 y = 2
+    swap(&x, &y)                          // & takes the address
+    Println("{d} {d}", x, y)              // 2 1
+
+    var @[4]i32 numbers = {10, 20, 30, 40}
+    numbers[0] = 5
+    Println("{d}", numbers[0] + numbers[3])
+
+    var @**i8 args = null                 // pointer to pointer
+    Println("{d} bytes", sizeof @i64)
+    return 0
+}

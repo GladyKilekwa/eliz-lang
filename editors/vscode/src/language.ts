@@ -53,7 +53,7 @@ export const BUILTIN_TYPES: Word[] = [
 /** Function attributes, written `#(name: value)` before a declaration, or `#[...]` for the whole file. */
 export const ATTRIBUTES: Word[] = [
     { name: 'entry', doc: 'Marks the program\'s entry point: `#(entry: true)`.' },
-    { name: 'default_ret_type', doc: 'The return type used when a function declares none: `#[default_ret_type: @i32]`.' },
+    { name: 'default_ret_type', doc: 'The return type used when a function declares none: `#[default_ret_type: i32]`.' },
 ];
 
 export const FILE_EXTENSIONS = ['.elz'];

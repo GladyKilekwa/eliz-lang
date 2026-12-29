@@ -1,0 +1,21 @@
+// Generic structures and functions
+import "ESL/IO"
+
+struct Pair<A, B> {
+    first @A,
+    second @B
+}
+
+funct<T> @T max(a @T, b @T) {
+    return if (a > b) a else b
+}
+
+funct @i32 main() {
+    var @Pair<i32, double> p = {1, 2.5}
+
+    // `!<...>` gives the type arguments of a call
+    var m = max!<i32>(3, 9)
+
+    Println("{d} {f} {d}", p.first, p.second, m)
+    return 0
+}
