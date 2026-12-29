@@ -56,7 +56,7 @@ export const ATTRIBUTES: Word[] = [
     { name: 'default_ret_type', doc: 'The return type used when a function declares none: `#[default_ret_type: @i32]`.' },
 ];
 
-export const FILE_EXTENSIONS = ['.elz', '.eliz', '.melz'];
+export const FILE_EXTENSIONS = ['.elz'];
 
 /** Folder searched for imports, next to a file or in any folder above it. */
 export const IMPORT_FOLDER = 'import';

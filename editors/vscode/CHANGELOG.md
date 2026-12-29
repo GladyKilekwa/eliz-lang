@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Only `.elz` files are Eliz files; `.eliz` and `.melz` are no longer recognized.
+
 ## 0.1.0
 
 - Rewrote syntax highlighting with standard scopes, so every color theme colors Eliz fully. Fixed struct and module names, numbers, block comments and string placeholders.

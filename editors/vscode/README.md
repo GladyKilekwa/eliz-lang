@@ -1,6 +1,6 @@
 # Eliz for VS Code
 
-Language support for Eliz, a programming language in development, and its files (`.elz`, `.eliz`, `.melz`). The extension follows the language as it changes.
+Language support for Eliz, a programming language in development, and its `.elz` files. The extension follows the language as it changes.
 
 ## Features
 

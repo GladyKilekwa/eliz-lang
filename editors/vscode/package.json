@@ -28,9 +28,7 @@
                     "eliz"
                 ],
                 "extensions": [
-                    ".elz",
-                    ".eliz",
-                    ".melz"
+                    ".elz"
                 ],
                 "configuration": "./language/language-configuration.json",
                 "icon": {
