@@ -1,0 +1,176 @@
+#pragma once
+
+#include "ast/Decl.h"
+#include "support/Diagnostic.h"
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace eliz::sema {
+    // A type as the checker understands it, unlike ast::TypeExpr, which is a type as written.
+    // `@Point` in two places is two TypeExprs but one Type.
+    struct Type {
+        enum class Kind {
+            Error, // given to anything that failed to check, so it causes no further errors
+            Void,
+            Bool,
+            Integer,
+            Float,
+            Rune,
+            Str,
+            Pointer,
+            Array,
+            Slice,
+            Tuple,
+            Struct,
+            Function,
+        };
+
+        const Kind kind;
+
+        virtual ~Type() = default;
+
+    protected:
+        explicit Type(Kind kind) : kind(kind) {}
+    };
+
+    // Error, Void, Bool, Rune and Str: nothing more to them than their kind.
+    struct BasicType : Type {
+        explicit BasicType(Kind kind) : Type(kind) {}
+    };
+
+    struct IntegerType : Type { // any width from 1 to 128 bits: i32, u8, also i24 or u7
+        static constexpr auto Kind = Type::Kind::Integer;
+        unsigned bits;
+        bool is_signed;
+
+        IntegerType(unsigned bits, bool is_signed) : Type(Kind), bits(bits), is_signed(is_signed) {}
+    };
+
+    struct FloatType : Type { // f32, f64
+        static constexpr auto Kind = Type::Kind::Float;
+        unsigned bits;
+
+        explicit FloatType(unsigned bits) : Type(Kind), bits(bits) {}
+    };
+
+    struct PointerType : Type { // *T
+        static constexpr auto Kind = Type::Kind::Pointer;
+        const Type *pointee;
+
+        explicit PointerType(const Type *pointee) : Type(Kind), pointee(pointee) {}
+    };
+
+    struct ArrayType : Type { // [4]T
+        static constexpr auto Kind = Type::Kind::Array;
+        const Type *element;
+        std::uint64_t length;
+
+        ArrayType(const Type *element, std::uint64_t length) : Type(Kind), element(element), length(length) {}
+    };
+
+    struct SliceType : Type { // []T
+        static constexpr auto Kind = Type::Kind::Slice;
+        const Type *element;
+
+        explicit SliceType(const Type *element) : Type(Kind), element(element) {}
+    };
+
+    struct TupleType : Type { // (A, B)
+        static constexpr auto Kind = Type::Kind::Tuple;
+        std::vector<const Type *> elements;
+
+        explicit TupleType(std::vector<const Type *> elements) : Type(Kind), elements(std::move(elements)) {}
+    };
+
+    struct FunctionType : Type {
+        static constexpr auto Kind = Type::Kind::Function;
+        std::vector<const Type *> params;
+        const Type *result; // the void type when nothing is returned
+        bool is_c_variadic;
+
+        FunctionType(std::vector<const Type *> params, const Type *result, bool is_c_variadic)
+            : Type(Kind), params(std::move(params)), result(result), is_c_variadic(is_c_variadic) {}
+    };
+
+    // One per struct declaration: two structs with the same fields are still different types.
+    struct StructType : Type {
+        struct Field {
+            std::string_view name;
+            const Type *type;
+            bool is_pub;
+            SourceLocation location;
+        };
+
+        static constexpr auto Kind = Type::Kind::Struct;
+        const ast::StructDecl &decl;
+        std::vector<Field> fields; // filled in after the struct is created, once field types are known
+
+        explicit StructType(const ast::StructDecl &decl) : Type(Kind), decl(decl) {}
+    };
+
+    // Creates and owns every type. Asking for the same type twice gives the same object back, so
+    // two types are equal exactly when their pointers are: a == b, no deep comparison.
+    class TypeContext {
+    public:
+        TypeContext();
+        TypeContext(const TypeContext &) = delete; // every Type pointer points into this object
+        TypeContext &operator=(const TypeContext &) = delete;
+
+        const Type *error() const { return error_; }
+        const Type *void_type() const { return void_; }
+        const Type *bool_type() const { return bool_; }
+        const Type *rune() const { return rune_; }
+        const Type *str() const { return str_; }
+
+        // LLVM can't divide integers wider than this on most targets
+        static constexpr unsigned max_integer_bits = 128;
+
+        // A type that can be written by name alone: i32, u7, f64, bool, rune, str. Null for any
+        // other name, including i0 or i200.
+        const Type *builtin(std::string_view name);
+
+        const IntegerType *integer(unsigned bits, bool is_signed); // bits must be 1 to max_integer_bits
+
+        const PointerType *pointer_to(const Type *pointee);
+        const ArrayType *array_of(const Type *element, std::uint64_t length);
+        const SliceType *slice_of(const Type *element);
+        const TupleType *tuple_of(std::vector<const Type *> elements);
+        const FunctionType *function(std::vector<const Type *> params, const Type *result, bool is_c_variadic);
+        StructType *new_struct(const ast::StructDecl &decl);
+
+    private:
+        // Takes ownership and hands back a plain pointer for the caller to keep.
+        template <typename T>
+        T *keep(std::unique_ptr<T> type) {
+            T *raw = type.get();
+            owned_.push_back(std::move(type));
+            return raw;
+        }
+
+        std::vector<std::unique_ptr<Type>> owned_;
+
+        const Type *error_;
+        const Type *void_;
+        const Type *bool_;
+        const Type *rune_;
+        const Type *str_;
+        std::map<std::string, const Type *, std::less<>> builtins_; // the named ones that aren't integers
+
+        // what was already made, by what it was made from
+        std::map<std::pair<unsigned, bool>, const IntegerType *> integers_;
+        std::map<const Type *, const PointerType *> pointers_;
+        std::map<std::pair<const Type *, std::uint64_t>, const ArrayType *> arrays_;
+        std::map<const Type *, const SliceType *> slices_;
+        std::map<std::vector<const Type *>, const TupleType *> tuples_;
+        std::map<std::tuple<std::vector<const Type *>, const Type *, bool>, const FunctionType *> functions_;
+    };
+
+    // The type as you'd write it after @: i32, *u8, [4]i32, (i32, f64), Point.
+    std::string to_string(const Type &type);
+} // namespace eliz::sema
