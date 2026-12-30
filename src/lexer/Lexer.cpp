@@ -7,7 +7,9 @@ namespace eliz {
     namespace {
         const std::unordered_map<std::string_view, TokenKind> keywords{
             {"module", TokenKind::Module},     {"import", TokenKind::Import}, {"alias", TokenKind::Alias},
-            {"struct", TokenKind::Struct},     {"global", TokenKind::Global}, {"var", TokenKind::Var},
+            {"struct", TokenKind::Struct},     {"extend", TokenKind::Extend}, {"interface", TokenKind::Interface},
+            {"pub", TokenKind::Pub},           {"as", TokenKind::As},         {"global", TokenKind::Global},
+            {"var", TokenKind::Var},
             {"const", TokenKind::Const},       {"funct", TokenKind::Funct},   {"return", TokenKind::Return},
             {"if", TokenKind::If},             {"else", TokenKind::Else},     {"while", TokenKind::While},
             {"break", TokenKind::Break},       {"continue", TokenKind::Continue}, {"defer", TokenKind::Defer},

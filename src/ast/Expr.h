@@ -1,0 +1,163 @@
+#pragma once
+
+#include "ast/Node.h"
+#include "ast/Type.h"
+#include "lexer/Token.h"
+#include "support/Diagnostic.h"
+#include <string_view>
+#include <vector>
+
+namespace eliz::ast {
+    struct Expr {
+        enum class Kind {
+            Integer, Float, String, Char, Bool, Null,
+            Name, Unary, Binary, Call, Member, Index,
+            If, Tuple, Construct, InitList, Sizeof,
+        };
+
+        const Kind kind;
+        SourceLocation location;
+
+        virtual ~Expr() = default;
+
+    protected:
+        Expr(Kind kind, SourceLocation location) : kind(kind), location(location) {}
+    };
+
+    // ---- Literals (text is the token's text; the checker works out the value) ----
+    struct IntegerExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Integer;
+        std::string_view text;
+
+        explicit IntegerExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct FloatExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Float;
+        std::string_view text;
+
+        explicit FloatExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct StringExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::String;
+        std::string_view text;
+
+        explicit StringExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct CharExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Char;
+        std::string_view text;
+
+        explicit CharExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct BoolExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Bool;
+        bool value = false;
+
+        explicit BoolExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct NullExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Null;
+
+        explicit NullExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    // ---- Names and operators ----------------------------------------------------
+    struct NameExpr : Expr { // x, Point::origin, max!<i32>
+        static constexpr auto Kind = Expr::Kind::Name;
+        std::vector<std::string_view> path;
+        std::vector<Ptr<TypeExpr>> generic_args;
+
+        explicit NameExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct UnaryExpr : Expr { // -x  !x  ~x  *p  &x
+        static constexpr auto Kind = Expr::Kind::Unary;
+        TokenKind op;
+        Ptr<Expr> operand;
+
+        explicit UnaryExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct BinaryExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Binary;
+        TokenKind op;
+        Ptr<Expr> lhs;
+        Ptr<Expr> rhs;
+
+        explicit BinaryExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct CallExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Call;
+        Ptr<Expr> callee;
+        std::vector<Ptr<Expr>> args;
+
+        explicit CallExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct MemberExpr : Expr { // p.x
+        static constexpr auto Kind = Expr::Kind::Member;
+        Ptr<Expr> object;
+        std::string_view member;
+
+        explicit MemberExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct IndexExpr : Expr { // a[i]
+        static constexpr auto Kind = Expr::Kind::Index;
+        Ptr<Expr> object;
+        Ptr<Expr> index;
+
+        explicit IndexExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct IfExpr : Expr { // if c { a } else { b }
+        static constexpr auto Kind = Expr::Kind::If;
+        Ptr<Expr> condition;
+        Ptr<Expr> then_value;
+        Ptr<Expr> else_value; // another IfExpr for else if
+
+        explicit IfExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct TupleExpr : Expr { // (a / b, a % b)
+        static constexpr auto Kind = Expr::Kind::Tuple;
+        std::vector<Ptr<Expr>> elements;
+
+        explicit TupleExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    // ---- Typed values ---------------------------------------------------------------
+    struct ConstructExpr : Expr { // @i64(0)  @Point(5, 6)
+        static constexpr auto Kind = Expr::Kind::Construct;
+        Ptr<TypeExpr> type;
+        std::vector<Ptr<Expr>> args;
+
+        explicit ConstructExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct InitListExpr : Expr { // {1, 2}  @Point { x: 3, y: 4 }
+        struct Element {
+            std::string_view field; // empty when not named
+            Ptr<Expr> value;
+        };
+
+        static constexpr auto Kind = Expr::Kind::InitList;
+        Ptr<TypeExpr> type; // null when written without one
+        std::vector<Element> elements;
+
+        explicit InitListExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct SizeofExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Sizeof;
+        Ptr<TypeExpr> type;
+
+        explicit SizeofExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+} // namespace eliz::ast

@@ -12,6 +12,10 @@ namespace eliz {
             case TokenKind::Import: return "Import";
             case TokenKind::Alias: return "Alias";
             case TokenKind::Struct: return "Struct";
+            case TokenKind::Extend: return "Extend";
+            case TokenKind::Interface: return "Interface";
+            case TokenKind::Pub: return "Pub";
+            case TokenKind::As: return "As";
             case TokenKind::Global: return "Global";
             case TokenKind::Var: return "Var";
             case TokenKind::Const: return "Const";
