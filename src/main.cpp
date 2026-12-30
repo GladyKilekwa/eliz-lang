@@ -10,6 +10,7 @@
 #include <ranges>
 #include <vector>
 
+#include "lexer/Lexer.h"
 #include "support/Console.h"
 #include "support/String.h"
 #include "support/Diagnostic.h"
@@ -99,7 +100,17 @@ int handle_args(int argc, char *argv[]) {
                 diags.error(std::format("No such file: '{}'", buildFile.string()));
                 return 1;
             }
-            std::println("{}\n", eliz::read_file(buildFile));
+
+            auto file_contents = eliz::read_file(buildFile);
+            std::println("{}\n", file_contents);
+
+            // compilation process or whatever
+            const std::string file_name = buildFile.string(); // tokens point into it, so it must outlive them
+            eliz::Lexer lexer(file_contents, file_name, diags);
+            auto tokens = lexer.tokenise();
+            std::for_each(tokens.begin(), tokens.end(), [&](eliz::Token t) {
+                eliz::console::print(std::format("Tk ({}:{}:{}): {}     [{}]\n", t.location.file, t.location.line, t.location.column, t.text, eliz::to_string(t.kind)), eliz::Colour::Blue);
+            });
             break;
         }
 
