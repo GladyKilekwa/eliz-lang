@@ -75,6 +75,7 @@ namespace eliz {
             // parse
             eliz::Parser parser(tokens, diags);
             const auto ast = parser.parse_file();
+            diags.flush(); // this file's lexer and parser messages, in source order
             if (options.dump_ast) ast::dump(ast, file.name);
             // check types
             // generate LLVM IR

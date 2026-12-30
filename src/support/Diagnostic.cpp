@@ -1,11 +1,30 @@
 #include "support/Diagnostic.h"
 #include "support/Console.h"
 
+#include <algorithm>
 #include <format>
 #include <print>
+#include <tuple>
 namespace eliz {
 
     void Diagnostics::report(Diagnostic diagnostic) {
+        if (diagnostic.severity == Severity::Error) error_count_++;
+        if (diagnostic.severity == Severity::Warning) warning_count_++;
+        pending_.push_back(std::move(diagnostic));
+    }
+
+    // The messages arrive out of order; sorting puts them back in the order of the source.
+    void Diagnostics::flush() {
+        std::stable_sort(pending_.begin(), pending_.end(), [](const Diagnostic &a, const Diagnostic &b) {
+            if (!a.location || !b.location) return !a.location && b.location; // ones without a place come first
+            return std::tie(a.location->file, a.location->line, a.location->column) <
+                   std::tie(b.location->file, b.location->line, b.location->column);
+        });
+        for (const auto &diagnostic : pending_) print(diagnostic);
+        pending_.clear();
+    }
+
+    void Diagnostics::print(const Diagnostic &diagnostic) {
         switch (diagnostic.severity) {
             case Severity::Error:
                 if (diagnostic.location)
@@ -17,7 +36,6 @@ namespace eliz {
                 else {
                     console::print(Stream::Err, std::format("\n[err] Eliz: {} \n", diagnostic.message), Colour::Red);
                 }
-                error_count_++;
                 break;
             case Severity::Warning:
                 if (diagnostic.location)
@@ -29,8 +47,6 @@ namespace eliz {
                 else {
                     console::print(Stream::Err, std::format("\n[warn] Eliz: {} \n", diagnostic.message), Colour::Yellow);
                 }
-
-                warning_count_++;
                 break;
             default:
                 break;
