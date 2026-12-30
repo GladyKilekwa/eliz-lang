@@ -35,7 +35,7 @@ namespace eliz {
                     options.program_args.insert(options.program_args.end(), std::next(i), args.end());
                     break;
                 } else {
-                    diags.warning(std::format("Unknown flag '--{}'", source_arg));
+                    diags.warning(std::format("Unknown flag '{}'", source_arg));
                 }
             } else if (arg.starts_with("-")) {
                 // something here
