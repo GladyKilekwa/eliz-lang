@@ -2,6 +2,7 @@
 
 import * as vscode from 'vscode';
 import { KEYWORDS } from '../language';
+import { paramText } from '../parser';
 import { chainBefore, Found, isSelf, Scope } from '../resolve';
 import { ElizIndex } from '../workspace';
 
@@ -30,7 +31,9 @@ export class SignatureProvider implements vscode.SignatureHelpProvider {
         if (code[k] !== '(') return undefined;
 
         const before = code.slice(Math.max(0, k - 300), k);
-        const callee = /([A-Za-z_]\w*)\s*$/.exec(before);
+        // max!<i64>(: the callee is before the type arguments
+        const generic = /!\s*<[^<>()]*>\s*$/.exec(before);
+        const callee = /([A-Za-z_]\w*)\s*$/.exec(generic ? before.slice(0, generic.index) : before);
         if (!callee || KEYWORDS.some((w) => w.name === callee[1])) return undefined;
         const nameStart = k - (before.length - callee.index);
         const pre = code.slice(Math.max(0, nameStart - 300), nameStart);
@@ -41,14 +44,14 @@ export class SignatureProvider implements vscode.SignatureHelpProvider {
         let viaDot = false;
         const owner = /([A-Za-z_]\w*)\s*::\s*$/.exec(pre);
         const dot = /\.\s*$/.exec(pre);
-        if (owner) fn = scope.member(owner[1], callee[1], 'method');
+        if (owner) fn = scope.follow(scope.qualified(owner[1], callee[1]));
         else if (dot) {
             const chain = chainBefore(code, nameStart - dot[0].length);
             const type = chain ? scope.exprType(chain) : undefined;
             fn = type ? scope.member(type, callee[1], 'method') : undefined;
             viaDot = true;
-        } else fn = scope.lookup(callee[1], ['function']);
-        if (!fn) return undefined;
+        } else fn = scope.callable(callee[1]);
+        if (!fn || (fn.sym.kind !== 'function' && fn.sym.kind !== 'method')) return undefined;
 
         const s = fn.sym;
         const params = (s.params ?? []).slice(viaDot && isSelf(s) ? 1 : 0);
@@ -56,7 +59,7 @@ export class SignatureProvider implements vscode.SignatureHelpProvider {
         const infos: vscode.ParameterInformation[] = [];
         params.forEach((p, i) => {
             if (i) label += ', ';
-            const text = `${p.byRef ? '&' : ''}${p.name}${p.type ? ' @' + p.type : ''}`;
+            const text = paramText(p);
             infos.push(new vscode.ParameterInformation([label.length, label.length + text.length]));
             label += text;
         });

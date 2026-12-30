@@ -4,23 +4,23 @@ Language support for Eliz, a programming language in development, and its `.elz`
 
 ## Features
 
-- **Syntax highlighting** that works with any color theme: keywords, types (`@i32`, `@*i8`, tuples), functions and methods (`String::new`), parameters and fields, strings with `{d}` / `%s` placeholders and escapes, numbers, attributes (`#(entry: true)`).
+- **Syntax highlighting** that works with any color theme: keywords, types (`@i32`, `@*u8`, `@[4]i32`, `@Pair<i32, f64>`, tuples), functions and methods, `extend` and `interface` blocks, qualified names (`IO::println`), parameters and fields, strings with `{d}` / `%s` placeholders and escapes, runes, numbers, attributes (`#(entry)`).
 - **Autocomplete**
   - functions, variables, structs and aliases from the file and everything it imports
-  - after `@`: built-in types, structs and aliases
-  - after `value.`: the fields and methods of the value's type, inferred from its declaration (`var s = String::get("hi")` makes `s.` list `String`'s methods)
-  - after `Type::`: the type's methods
+  - after `@`: built-in types, structs, interfaces and aliases
+  - after `value.`: the fields and methods of the value's type, inferred from its declaration (`var p = Point::origin()` makes `p.` list `Point`'s fields and methods)
+  - after `Type::` or `Module::`: the type's functions, or the module's declarations
   - inside `import "…"`: the files you can import
 - **Hover** shows a declaration and the `//` comments above it.
 - **Parameter hints** while typing a call's arguments.
 - **Go to definition** (F12, or Cmd/Ctrl+click), also into imported files. Import paths are links.
-- **Outline**, breadcrumbs and Go to Symbol (Cmd/Ctrl+Shift+O).
-- **Snippets**: `main`, `funct`, `method`, `struct`, `if`, `ifelse`, `while`, `defer`, `var`, `const`, `global`, `import`, `println`, and more.
+- **Outline**, breadcrumbs and Go to Symbol (Cmd/Ctrl+Shift+O), with fields under their struct and methods under their `extend` block or interface.
+- **Snippets**: `main`, `funct`, `struct`, `extend`, `implement`, `interface`, `if`, `ifelse`, `while`, `defer`, `var`, `const`, `global`, `import`, `println`, and more.
 - **Warnings** for imports that cannot be found.
 
 ## Imports
 
-An import such as `import "ESL/IO"` or `import ESL::IO` is looked up in:
+An import such as `import "ESL/IO"` is looked up in:
 
 1. the importing file's folder,
 2. an `import` folder next to the file, or in any folder above it up to the workspace folder,

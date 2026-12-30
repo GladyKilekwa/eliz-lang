@@ -3,7 +3,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BUILTIN_TYPES, KEYWORDS, Word } from './language';
-import { ElizSymbol, Kind, normalizeType, ParsedFile, readType } from './parser';
+import { ElizSymbol, Kind, matchClose, normalizeType, ParsedFile, readType } from './parser';
 import { ElizIndex, Loaded } from './workspace';
 
 export interface Found {
@@ -15,14 +15,14 @@ export interface Found {
 }
 
 const VALUE_KINDS: Kind[] = ['variable', 'constant', 'parameter'];
-const TYPE_KINDS: Kind[] = ['struct', 'alias'];
+const TYPE_KINDS: Kind[] = ['struct', 'interface', 'alias'];
 
 /** Everything visible from one offset of one file. */
 export class Scope {
     readonly files: Loaded[];
     private cached?: Found[];
 
-    constructor(index: ElizIndex, readonly fsPath: string, readonly offset: number) {
+    constructor(private index: ElizIndex, readonly fsPath: string, readonly offset: number) {
         this.files = index.visible(fsPath);
     }
 
@@ -51,13 +51,15 @@ export class Scope {
         return matches.find((f) => f.sym.span && f.sym.span[1] > f.sym.offset + f.sym.name.length + 2) ?? matches[0];
     }
 
-    /** Follows aliases: `str` becomes `*i8`. */
+    /** Follows aliases and drops generic arguments and module names: `int` becomes `i32`, `Geometry::Point` becomes `Vec2`. */
     canonical(type: string): string {
         let t = normalizeType(type).replace(/^&/, '');
         for (let n = 0; n < 8; n++) {
-            const alias = this.lookup(t, ['alias']);
-            if (!alias?.sym.type || alias.sym.type === t) break;
-            t = alias.sym.type;
+            const name = t.replace(/<[\s\S]*>$/, '').replace(/^(?:\w+::)+/, '');
+            if (!/^[A-Za-z_]\w*$/.test(name)) return t;
+            const found = this.lookup(name, TYPE_KINDS);
+            if (found?.sym.kind !== 'alias' || !found.sym.type) return name;
+            t = found.sym.type.replace(/^&/, '');
         }
         return t;
     }
@@ -73,35 +75,88 @@ export class Scope {
         return all.find((f) => f.sym.kind === 'method' && f.sym.span && f.sym.span[1] > f.sym.offset + name.length + 2) ?? all[0];
     }
 
+    /** The imported file a module name stands for: `io` after `import "ESL/IO" as io`, or a module's own name. */
+    moduleFile(name: string): Loaded | undefined {
+        const here = this.files[0];
+        const renamed = here?.file.imports.find((imp) => imp.as === name);
+        if (renamed) {
+            const target = this.index.resolve(this.fsPath, renamed.path);
+            return this.files.find((f) => f.fsPath === target);
+        }
+        return this.files.find((f, i) => i > 0 && moduleName(f) === name);
+    }
+
+    /** The top-level declarations of a module. */
+    moduleSymbols(name: string): Found[] {
+        const f = this.moduleFile(name);
+        if (!f) return [];
+        return f.file.symbols.filter((s) => !s.scope && !s.owner && s.kind !== 'module').map((sym) => ({ sym, fsPath: f.fsPath, file: f.file, here: false }));
+    }
+
+    /** `Owner::name`: a function of a type (`Point::origin`) or a declaration of a module (`IO::println`). */
+    qualified(owner: string, name: string, kind?: 'method' | 'field'): Found | undefined {
+        return this.member(owner, name, kind) ?? this.moduleSymbols(owner).find((f) => f.sym.name === name);
+    }
+
+    /** What an alias of a name stands for (`alias print = IO::println`), else the symbol itself. */
+    follow(f: Found | undefined, depth = 0): Found | undefined {
+        if (!f || f.sym.kind !== 'alias' || !f.sym.target || depth > 8) return f;
+        const parts = f.sym.target.split('::');
+        const name = parts.pop()!;
+        const next = parts.length ? this.qualified(parts.join('::'), name) : this.lookup(name);
+        return next && next.sym !== f.sym ? this.follow(next, depth + 1) : f;
+    }
+
+    /** A function called by name, through aliases. */
+    callable(name: string): Found | undefined {
+        return this.follow(this.lookup(name, ['function', 'alias']));
+    }
+
     typeOf(f: Found, depth = 0): string | undefined {
-        if (f.sym.kind === 'struct' || f.sym.kind === 'alias') return f.sym.name;
-        if (f.sym.type) return f.sym.type.replace(/^&/, '');
+        if (f.sym.kind === 'struct' || f.sym.kind === 'alias' || f.sym.kind === 'interface') return f.sym.name;
+        const type = f.sym.bound ?? f.sym.type;
+        if (type) return type.replace(/^&/, '');
         if (f.sym.init) return this.exprType(f.sym.init, depth + 1);
         return undefined;
     }
 
-    /** The type of a simple expression: literals, casts, variables, calls, `a.b().c[0]`. */
+    /** The type of a simple expression: literals, conversions, struct literals, variables, calls, `a.b().c[0]`. */
     exprType(expr: string, depth = 0): string | undefined {
         if (depth > 8) return undefined;
         const s = expr.trim();
-        if (s.startsWith('"')) return '*i8';
-        if (s.startsWith('\'')) return 'i8';
-        if (/^-?\d[\d_]*\.\d/.test(s)) return 'double';
+        if (s.startsWith('"')) return 'str';
+        if (s.startsWith('\'')) return 'rune';
+        if (/^-?\d[\d_]*\.\d/.test(s)) return 'f64';
         if (/^-?\d/.test(s)) return 'i32';
         if (/^(true|false)\b/.test(s)) return 'bool';
-        if (s.startsWith('@')) return readType(s, 1)?.text;
-
+        if (s.startsWith('@')) {
+            // @i64(0), @Point { x: 0 }, then maybe .method()
+            const t = readType(s, 1);
+            if (!t) return undefined;
+            let rest = s.slice(t.end).trimStart();
+            if (rest[0] === '(' || rest[0] === '{') {
+                const close = matchClose(rest, 0);
+                if (close < 0) return t.text;
+                rest = rest.slice(close + 1).trim();
+            }
+            if (!rest) return t.text;
+            if (rest[0] !== '.') return undefined;
+            const segments = splitChain(rest.slice(1));
+            return segments ? this.chainType(segments, t.text, depth) : undefined;
+        }
         const segments = splitChain(s);
-        if (!segments) return undefined;
-        let type: string | undefined;
+        return segments ? this.chainType(segments, undefined, depth) : undefined;
+    }
+
+    private chainType(segments: string[], type: string | undefined, depth: number): string | undefined {
         for (let i = 0; i < segments.length; i++) {
-            const m = /^([A-Za-z_]\w*)(?:\s*::\s*([A-Za-z_]\w*))?\s*(\([\s\S]*\))?\s*((?:\[[^\]]*\]\s*)*)$/.exec(segments[i]);
+            const m = /^([A-Za-z_]\w*)(?:\s*::\s*([A-Za-z_]\w*))?\s*(?:!\s*<([^()]*)>)?\s*(\([\s\S]*\))?\s*((?:\[[^\]]*\]\s*)*)$/.exec(segments[i]);
             if (!m) return undefined;
-            const [, first, second, call, index] = m;
+            const [, first, second, args, call, index] = m;
             let found: Found | undefined;
-            if (i === 0) {
-                if (second) found = this.member(first, second, call ? 'method' : undefined);
-                else if (call) found = this.lookup(first, ['function']);
+            if (i === 0 && !type) {
+                if (second) found = this.follow(this.qualified(first, second, call ? 'method' : undefined));
+                else if (call) found = this.callable(first);
                 else found = this.lookup(first, VALUE_KINDS);
             } else if (type) {
                 if (second) return undefined;
@@ -109,10 +164,48 @@ export class Scope {
             }
             type = found ? this.typeOf(found, depth + 1) : undefined;
             if (!type) return undefined;
-            for (let n = (index.match(/\[/g) ?? []).length; n > 0; n--) type = this.canonical(type).replace(/^\*/, '');
+            if (args && found?.sym.generics) type = substitute(type, found.sym.generics, args);
+            for (let n = (index.match(/\[/g) ?? []).length; n > 0; n--) type = elementOf(this.canonical(type));
         }
         return type;
     }
+}
+
+/** `T` becomes `i64` in the return type of `max!<i64>(...)`. */
+function substitute(type: string, generics: string, args: string): string {
+    const names = generics.split(',').map((g) => g.split(':')[0].trim());
+    const values = splitTopLevel(args);
+    return type.replace(/[A-Za-z_]\w*/g, (w) => {
+        const k = names.indexOf(w);
+        return k >= 0 && values[k] ? values[k] : w;
+    });
+}
+
+/** Splits `i32, Pair<i32, f64>` at the commas outside brackets. */
+function splitTopLevel(s: string): string[] {
+    const out: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let k = 0; k <= s.length; k++) {
+        const c = s[k];
+        if (k === s.length || (c === ',' && depth === 0)) {
+            out.push(normalizeType(s.slice(start, k)).trim());
+            start = k + 1;
+        } else if (c === '<' || c === '(' || c === '[') depth++;
+        else if (c === '>' || c === ')' || c === ']') depth--;
+    }
+    return out;
+}
+
+/** What indexing gives: `i32` for `*i32`, `[4]i32` and `[]i32`, a byte for `str`. */
+function elementOf(type: string): string {
+    if (type === 'str') return 'u8';
+    return type.replace(/^(\*|\[[^\]]*\])/, '');
+}
+
+/** A module's name: its `module` line, else its file name. */
+function moduleName(f: Loaded): string {
+    return f.file.symbols.find((s) => s.kind === 'module')?.name ?? path.basename(f.fsPath).replace(/\.\w+$/, '');
 }
 
 /** Splits `a.b(x.y).c` into `a`, `b(x.y)`, `c`. Undefined when brackets do not balance. */
@@ -137,7 +230,7 @@ function splitChain(s: string): string[] | undefined {
 
 function matchOpen(code: string, i: number): number {
     const close = code[i];
-    const open = close === ')' ? '(' : '[';
+    const open = close === ')' ? '(' : close === ']' ? '[' : close === '}' ? '{' : '<';
     let depth = 0;
     for (let k = i; k >= 0; k--) {
         if (code[k] === close) depth++;
@@ -146,7 +239,7 @@ function matchOpen(code: string, i: number): number {
     return -1;
 }
 
-/** The expression ending just before `end` (where a `.` is): `self.data()` in `self.data().`. */
+/** The expression ending just before `end` (where a `.` is): `self.data()` in `self.data().`, `@Vec { x: 1.0 }` in `@Vec { x: 1.0 }.`. */
 export function chainBefore(code: string, end: number): string | undefined {
     const back = (k: number) => {
         while (k > 0 && (code[k - 1] === ' ' || code[k - 1] === '\t')) k--;
@@ -155,10 +248,18 @@ export function chainBefore(code: string, end: number): string | undefined {
     let i = end;
     for (;;) {
         let k = back(i);
-        while (code[k - 1] === ')' || code[k - 1] === ']') {
-            const open = matchOpen(code, k - 1);
-            if (open < 0) return undefined;
-            k = back(open);
+        for (;;) {
+            const c = code[k - 1];
+            if (c === ')' || c === ']' || c === '}') {
+                const open = matchOpen(code, k - 1);
+                if (open < 0) return undefined;
+                k = back(open);
+            } else if (c === '>') {
+                // max!<i64>(...)
+                const open = matchOpen(code, k - 1);
+                if (open < 1 || code[back(open) - 1] !== '!') return undefined;
+                k = back(back(open) - 1);
+            } else break;
         }
         let s = k;
         while (s > 0 && /\w/.test(code[s - 1])) s--;
@@ -167,6 +268,7 @@ export function chainBefore(code: string, end: number): string | undefined {
         const p = back(i);
         if (code[p - 1] === '.') i = p - 1;
         else if (code[p - 1] === ':' && code[p - 2] === ':') i = p - 2;
+        else if (code[p - 1] === '@') return code.slice(p - 1, end).trim();
         else return code.slice(i, end).trim();
     }
 }
@@ -202,7 +304,7 @@ export function symbolAt(index: ElizIndex, doc: vscode.TextDocument, pos: vscode
     const before = code.slice(Math.max(0, start - 300), start);
     const after = code.slice(end, end + 50);
     const scope = new Scope(index, doc.uri.fsPath, start);
-    const isCall = /^\s*\(/.test(after);
+    const isCall = /^\s*(\(|!\s*<)/.test(after);
     const result = (found?: Found): At | undefined => {
         if (found) return { range, found, scope };
         const type = BUILTIN_TYPES.find((w) => w.name === name);
@@ -213,7 +315,7 @@ export function symbolAt(index: ElizIndex, doc: vscode.TextDocument, pos: vscode
     };
 
     const owner = /([A-Za-z_]\w*)\s*::\s*$/.exec(before);
-    if (owner) return result(scope.member(owner[1], name));
+    if (owner) return result(scope.qualified(owner[1], name));
 
     const dot = /\.\s*$/.exec(before);
     if (dot) {
@@ -222,7 +324,7 @@ export function symbolAt(index: ElizIndex, doc: vscode.TextDocument, pos: vscode
         return result(type ? scope.member(type, name, isCall ? 'method' : 'field') ?? scope.member(type, name) : undefined);
     }
 
-    if (/@\s*[*&]*\s*$/.test(before) || /^\s*::/.test(after)) return result(scope.lookup(name, TYPE_KINDS));
+    if (/@\s*(?:[*&]|\[\w*\])*\s*$/.test(before) || /^\s*::/.test(after)) return result(scope.lookup(name, TYPE_KINDS));
 
-    return result(scope.lookup(name, isCall ? ['function'] : undefined) ?? scope.lookup(name));
+    return result(scope.lookup(name, isCall ? ['function', 'alias'] : undefined) ?? scope.lookup(name));
 }

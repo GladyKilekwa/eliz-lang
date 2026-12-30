@@ -64,6 +64,7 @@ const SYMBOL_KIND: Record<Kind, vscode.SymbolKind> = {
     function: S.Function,
     method: S.Method,
     struct: S.Struct,
+    interface: S.Interface,
     field: S.Field,
     alias: S.TypeParameter,
     variable: S.Variable,
@@ -72,32 +73,39 @@ const SYMBOL_KIND: Record<Kind, vscode.SymbolKind> = {
     module: S.Module,
 };
 
-/** The outline, breadcrumbs and Go to Symbol (Cmd+Shift+O). */
+/** The outline, breadcrumbs and Go to Symbol (Cmd+Shift+O). Fields sit under their struct, methods under their `extend` block or interface. */
 export class OutlineProvider implements vscode.DocumentSymbolProvider {
     constructor(private index: ElizIndex) {}
 
     provideDocumentSymbols(doc: vscode.TextDocument) {
         const file = this.index.get(doc.uri.fsPath);
         if (!file) return [];
-        const make = (s: ElizSymbol, name: string, detail: string) => {
+        const make = (s: ElizSymbol) => {
             const span = s.span ?? [s.offset, s.offset + s.name.length];
             const full = rangeOf(file, Math.min(span[0], s.offset), Math.max(span[1], s.offset + s.name.length));
-            return new vscode.DocumentSymbol(name, detail, SYMBOL_KIND[s.kind], full, rangeOf(file, s.offset, s.offset + s.name.length));
+            const detail = s.kind === 'alias' && s.target ? s.target : s.type ? '@' + s.type : '';
+            return new vscode.DocumentSymbol(s.name, detail, SYMBOL_KIND[s.kind], full, rangeOf(file, s.offset, s.offset + s.name.length));
         };
-        const out: vscode.DocumentSymbol[] = [];
+        const top: [number, vscode.DocumentSymbol][] = [];
+        const containers: { span: [number, number]; sym: vscode.DocumentSymbol }[] = [];
         const structs = new Map<string, vscode.DocumentSymbol>();
         for (const s of file.symbols) {
-            if (s.scope || s.kind === 'field') continue;
-            const name = s.owner ? `${s.owner}::${s.name}` : s.name;
-            const detail = s.kind === 'function' || s.kind === 'method' ? (s.type ? '@' + s.type : '') : s.type ? '@' + s.type : '';
-            const sym = make(s, name, detail);
+            if (s.scope || s.kind === 'field' || s.kind === 'method') continue;
+            const sym = make(s);
             if (s.kind === 'struct') structs.set(s.name, sym);
-            out.push(sym);
+            if (s.kind === 'interface' && s.span) containers.push({ span: s.span, sym });
+            top.push([s.offset, sym]);
+        }
+        for (const e of file.extends) {
+            const label = `extend ${e.type}${e.iface ? `: ${e.iface}` : ''}`;
+            const sym = new vscode.DocumentSymbol(label, '', S.Object, rangeOf(file, e.span[0], e.span[1]), rangeOf(file, e.offset, e.offset + e.type.length));
+            containers.push({ span: e.span, sym });
+            top.push([e.offset, sym]);
         }
         for (const s of file.symbols) {
-            if (s.kind !== 'field' || !s.owner) continue;
-            structs.get(s.owner)?.children.push(make(s, s.name, s.type ? '@' + s.type : ''));
+            if (s.kind === 'field' && s.owner) structs.get(s.owner)?.children.push(make(s));
+            else if (s.kind === 'method') containers.find((c) => c.span[0] <= s.offset && s.offset < c.span[1])?.sym.children.push(make(s));
         }
-        return out;
+        return top.sort((a, b) => a[0] - b[0]).map(([, sym]) => sym);
     }
 }

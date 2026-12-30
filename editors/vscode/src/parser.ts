@@ -1,14 +1,16 @@
 // A light scanner for Eliz source. It is not the compiler's parser: it only finds
-// declarations (functions, methods, structs, fields, aliases, variables, imports)
-// well enough for completion, hover, go to definition and the outline, and it
-// never fails on code that is half typed.
+// declarations (functions, methods, structs, fields, interfaces, extend blocks, aliases,
+// variables, imports) well enough for completion, hover, go to definition and the
+// outline, and it never fails on code that is half typed.
 
-export type Kind = 'function' | 'method' | 'struct' | 'field' | 'alias' | 'variable' | 'constant' | 'parameter' | 'module';
+export type Kind = 'function' | 'method' | 'struct' | 'interface' | 'field' | 'alias' | 'variable' | 'constant' | 'parameter' | 'module';
 
 export interface Param {
     name: string;
     type?: string;
     byRef: boolean;
+    /** `nums ...@i32`: `type` is the element type. */
+    variadic?: boolean;
     offset: number;
 }
 
@@ -17,13 +19,23 @@ export interface ElizSymbol {
     kind: Kind;
     /** Offset of the name in the file. */
     offset: number;
-    /** Methods: the type before `::`. Fields: their struct. */
+    /** Methods: the type of their `extend` block, or their interface. Fields: their struct. */
     owner?: string;
+    /** Methods: `extend Circle: Shape` or `interface Shape`, the block they are in. */
+    within?: string;
     /** Variables, fields, parameters: their type. Functions: the return type. Aliases: the aliased type. */
     type?: string;
+    /** Parameters whose type names a generic parameter: the type with its constraint, `Shape` for `@T`. */
+    bound?: string;
+    /** Aliases of a name rather than a type: `IO::println` in `alias print = IO::println`. */
+    target?: string;
+    /** Generic parameters as written between `<` and `>`: `T: Shape`. */
+    generics?: string;
+    pub?: boolean;
     /** A variable declared without a type: its initial value, to infer the type from. */
     init?: string;
     params?: Param[];
+    /** A bare `...` at the end: any arguments, unchecked (C functions only). */
     variadic?: boolean;
     doc?: string;
     /** Variables and parameters inside a function: the offsets of its body. */
@@ -34,13 +46,25 @@ export interface ElizSymbol {
 
 export interface Import {
     path: string;
+    /** `import "ESL/IO" as io`: the new name. */
+    as?: string;
     offset: number;
     length: number;
+}
+
+/** An `extend Type { ... }` or `extend Type: Interface { ... }` block. */
+export interface Extend {
+    type: string;
+    iface?: string;
+    /** Offset of the type's name. */
+    offset: number;
+    span: [number, number];
 }
 
 export interface ParsedFile {
     symbols: ElizSymbol[];
     imports: Import[];
+    extends: Extend[];
     /** The source with comments and string contents blanked out, offsets unchanged. */
     code: string;
     lineStarts: number[];
@@ -104,30 +128,60 @@ export function matchClose(s: string, i: number): number {
     return -1;
 }
 
-/** Reads a type written after `@`: `i32`, `*i8`, `**i8`, `(bool, String)`, `i32[4]`. */
+/** The offset of the `>` closing the `<` at `i`, or -1 when a line or statement ends first. */
+export function matchAngle(s: string, i: number): number {
+    let depth = 0;
+    for (let k = i; k < s.length; k++) {
+        const c = s[k];
+        if (c === '<') depth++;
+        else if (c === '>' && --depth === 0) return k;
+        else if (c === ';' || c === '{' || c === '}' || c === '=' || c === '\n') return -1;
+    }
+    return -1;
+}
+
+/** Reads a type written after `@`: `i32`, `**u8`, `[4]i32`, `[]i32`, `(i32, i32)`, `Geometry::Vec2`, `Pair<i32, f64>`. */
 export function readType(s: string, i: number): { text: string; end: number } | undefined {
     i = skipWs(s, i);
     const start = i;
-    while (s[i] === '*' || s[i] === '&') i++;
+    for (;;) {
+        if (s[i] === '*' || s[i] === '&') i++;
+        else if (s[i] === '[') {
+            const close = matchClose(s, i);
+            if (close < 0) return undefined;
+            i = close + 1;
+        } else break;
+        i = skipWs(s, i);
+    }
     if (s[i] === '(') {
         const close = matchClose(s, i);
         if (close < 0) return undefined;
         i = close + 1;
     } else {
-        const id = readIdent(s, i);
+        let id = readIdent(s, i);
         if (!id) return undefined;
         i = id[1];
-    }
-    const j = skipWs(s, i);
-    if (s[j] === '[') {
-        const close = matchClose(s, j);
-        if (close > 0) i = close + 1;
+        for (;;) {
+            const j = skipWs(s, i);
+            if (!s.startsWith('::', j)) break;
+            id = readIdent(s, skipWs(s, j + 2));
+            if (!id) break;
+            i = id[1];
+        }
+        const j = skipWs(s, i);
+        if (s[j] === '<') {
+            const close = matchAngle(s, j);
+            if (close > 0) i = close + 1;
+        }
     }
     return { text: normalizeType(s.slice(start, i)), end: i };
 }
 
 export function normalizeType(t: string): string {
-    return t.replace(/\s+/g, ' ').replace(/\s*([*&(),\[\]])\s*/g, '$1').replace(/,/g, ', ');
+    return t
+        .replace(/\s+/g, ' ')
+        .replace(/\s*(::|[*&(),\[\]<>])\s*/g, '$1')
+        .replace(/,/g, ', ');
 }
 
 function lineStartOf(text: string, offset: number): number {
@@ -151,6 +205,8 @@ function docAbove(text: string, offset: number, name?: string): string | undefin
         if (line === '') {
             if (++blanks > 1) break;
             lines.unshift('');
+        } else if (/^\/\/\s*-{2,}.*-{2,}$/.test(line)) {
+            break; // a section divider: // ---- Types ----
         } else if (line.startsWith('//')) {
             blanks = 0;
             lines.unshift(line.replace(/^\/\/\s?/, ''));
@@ -178,7 +234,7 @@ function docTrailing(text: string, code: string, offset: number): string | undef
     return undefined;
 }
 
-/** Splits `a @i32, &self @String` into parameters, keeping their offsets. */
+/** Splits `self, a @i32, nums ...@i32, ...` into parameters, keeping their offsets. */
 function parseParams(code: string, from: number, to: number): { params: Param[]; dots: boolean } {
     const params: Param[] = [];
     let dots = false;
@@ -190,8 +246,8 @@ function parseParams(code: string, from: number, to: number): { params: Param[];
         if (k === to || (c === ',' && depth === 0)) {
             pieces.push([start, k]);
             start = k + 1;
-        } else if (c === '(' || c === '[') depth++;
-        else if (c === ')' || c === ']') depth--;
+        } else if (c === '(' || c === '[' || c === '<') depth++;
+        else if (c === ')' || c === ']' || c === '>') depth--;
     }
     for (const [a, b] of pieces) {
         const piece = code.slice(a, b);
@@ -199,11 +255,11 @@ function parseParams(code: string, from: number, to: number): { params: Param[];
             dots = true;
             continue;
         }
-        const m = /^(\s*)(&?)\s*([A-Za-z_]\w*)\s*(@)?/.exec(piece);
+        const m = /^(\s*)(&?)\s*([A-Za-z_]\w*)\s*(\.\.\.)?\s*(@)?/.exec(piece);
         if (!m) continue;
         const nameAt = a + piece.indexOf(m[3], m[1].length);
-        const type = m[4] ? readType(code, a + m[0].length)?.text : undefined;
-        params.push({ name: m[3], type, byRef: m[2] === '&', offset: nameAt });
+        const type = m[5] ? readType(code, a + m[0].length)?.text : undefined;
+        params.push({ name: m[3], type, byRef: m[2] === '&', variadic: !!m[4], offset: nameAt });
     }
     return { params, dots };
 }
@@ -222,10 +278,37 @@ function statementEnd(code: string, i: number): number {
     return code.length;
 }
 
+/** `T: Shape, U` as a map from each generic parameter to its constraint, if it has one. */
+function constraints(generics: string | undefined): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const part of generics?.split(',') ?? []) {
+        const m = /^\s*([A-Za-z_]\w*)\s*(?::\s*(\S+))?/.exec(part);
+        if (m && m[2]) out.set(m[1], m[2]);
+    }
+    return out;
+}
+
+/** Reads `<...>` at `i` (after spaces): its text and the offset after it. */
+function readGenerics(code: string, i: number): { text?: string; end: number } {
+    const j = skipWs(code, i);
+    if (code[j] !== '<') return { end: i };
+    const close = matchAngle(code, j);
+    if (close < 0) return { end: i };
+    return { text: normalizeType(code.slice(j + 1, close)).trim(), end: close + 1 };
+}
+
+
+/** Where a declaration starting at `at` begins, counting a `pub` before it. */
+const declStartOf = (code: string, at: number) => {
+    const m = /\bpub[ \t]+$/.exec(code.slice(Math.max(0, at - 20), at));
+    return m ? at - (m[0].length) : at;
+};
+
 export function parse(text: string): ParsedFile {
     const code = mask(text);
     const symbols: ElizSymbol[] = [];
     const imports: Import[] = [];
+    const extendBlocks: Extend[] = [];
     const bodies: [number, number][] = [];
 
     const lineStarts = [0];
@@ -233,74 +316,128 @@ export function parse(text: string): ParsedFile {
 
     for (const m of code.matchAll(/\bimport\b[ \t]*/g)) {
         const at = m.index + m[0].length;
-        if (text[at] === '"') {
-            const end = text.indexOf('"', at + 1);
-            const eol = text.indexOf('\n', at);
-            if (end > at && (eol < 0 || end < eol)) imports.push({ path: text.slice(at + 1, end), offset: at + 1, length: end - at - 1 });
-        } else {
-            const id = /^[A-Za-z_]\w*(?:[ \t]*::[ \t]*[A-Za-z_]\w*)*/.exec(code.slice(at, at + 200));
-            if (id) imports.push({ path: id[0].replace(/\s*::\s*/g, '/'), offset: at, length: id[0].length });
-        }
+        if (text[at] !== '"') continue;
+        const end = text.indexOf('"', at + 1);
+        const eol = text.indexOf('\n', at);
+        if (end < at || (eol >= 0 && end > eol)) continue;
+        const as = /^[ \t]+as[ \t]+([A-Za-z_]\w*)/.exec(code.slice(end + 1, end + 100));
+        imports.push({ path: text.slice(at + 1, end), as: as?.[1], offset: at + 1, length: end - at - 1 });
     }
 
-    for (const m of code.matchAll(/\bfunct\b/g)) {
-        const declStart = m.index;
-        let i = declStart + 5;
-        let ret: string | undefined;
-        let j = skipWs(code, i);
-        if (code[j] === '@') {
-            const t = readType(code, j + 1);
-            if (t) {
-                ret = t.text;
-                i = t.end;
+    // Blocks that own methods: `extend Type { ... }` and `interface Name { ... }`.
+    const owners: { owner: string; within: string; body: [number, number] }[] = [];
+
+    for (const m of code.matchAll(/\bextend\b/g)) {
+        const t = readType(code, m.index + 6);
+        if (!t) continue;
+        let i = skipWs(code, t.end);
+        let iface: string | undefined;
+        if (code[i] === ':' && code[i + 1] !== ':') {
+            const it = readType(code, i + 1);
+            if (it) {
+                iface = it.text;
+                i = skipWs(code, it.end);
             }
         }
-        j = skipWs(code, i);
-        let k = j;
-        while (code[k] === '*' || code[k] === '&') k++;
-        const first = readIdent(code, k);
-        if (!first) continue;
-        let name = first[0];
-        let nameAt = k;
-        let owner: string | undefined;
-        let after = skipWs(code, first[1]);
-        if (code.startsWith('::', after)) {
-            const second = readIdent(code, skipWs(code, after + 2));
-            if (!second) continue;
-            owner = code.slice(j, first[1]);
-            name = second[0];
-            nameAt = second[1] - name.length;
-            after = skipWs(code, second[1]);
+        const typeAt = skipWs(code, m.index + 6);
+        let end = i;
+        if (code[i] === '{') {
+            const close = matchClose(code, i);
+            end = close < 0 ? code.length : close + 1;
+            owners.push({ owner: t.text, within: `extend ${t.text}${iface ? `: ${iface}` : ''}`, body: [i, end] });
         }
+        extendBlocks.push({ type: t.text, iface, offset: typeAt, span: [lineStartOf(text, m.index), end] });
+    }
+
+    for (const m of code.matchAll(/\binterface\s+([A-Za-z_]\w*)/g)) {
+        const g = readGenerics(code, m.index + m[0].length);
+        const open = skipWs(code, g.end);
+        let end = open;
+        if (code[open] === '{') {
+            const close = matchClose(code, open);
+            end = close < 0 ? code.length : close + 1;
+            owners.push({ owner: m[1], within: `interface ${m[1]}`, body: [open, end] });
+        }
+        const start = declStartOf(code, m.index);
+        symbols.push({
+            name: m[1],
+            kind: 'interface',
+            offset: m.index + m[0].length - m[1].length,
+            generics: g.text,
+            pub: start !== m.index,
+            doc: docAbove(text, start, m[1]),
+            span: [lineStartOf(text, start), end],
+        });
+    }
+
+    const ownerOf = (offset: number) => {
+        let best: (typeof owners)[number] | undefined;
+        for (const o of owners) if (o.body[0] < offset && offset < o.body[1] && (!best || o.body[0] > best.body[0])) best = o;
+        return best;
+    };
+
+    for (const m of code.matchAll(/\bfunct\b/g)) {
+        const declStart = declStartOf(code, m.index);
+        const g = readGenerics(code, m.index + 5);
+        const j = skipWs(code, g.end);
+        const id = readIdent(code, j);
+        if (!id) continue;
+        const name = id[0];
+        const nameAt = j;
+        let after = skipWs(code, id[1]);
         let params: Param[] = [];
         let dots = false;
         if (code[after] === '(') {
             const close = matchClose(code, after);
             if (close < 0) continue;
             ({ params, dots } = parseParams(code, after + 1, close));
-            after = skipWs(code, close + 1);
+            after = close + 1;
         }
+        let ret: string | undefined;
+        let k = after;
+        while (code[k] === ' ' || code[k] === '\t') k++;
+        if (code[k] === '@') {
+            const t = readType(code, k + 1);
+            if (t) {
+                ret = t.text;
+                after = t.end;
+            }
+        }
+        after = skipWs(code, after);
         let end = after;
         let body: [number, number] | undefined;
         if (code[after] === '{') {
             const close = matchClose(code, after);
             body = [after, close < 0 ? code.length : close];
-            bodies.push(body);
             end = body[1] + 1;
-        }
+        } else if (code[after] === '=' && code[after + 1] !== '=') {
+            body = [after, statementEnd(code, after + 1)];
+            end = body[1];
+        } else if (code[after] === ';') end = after + 1;
+        if (body) bodies.push(body);
+        const block = ownerOf(m.index);
         symbols.push({
             name,
-            kind: owner ? 'method' : 'function',
+            kind: block ? 'method' : 'function',
             offset: nameAt,
-            owner,
+            owner: block?.owner,
+            within: block?.within,
             type: ret,
+            generics: g.text,
+            pub: declStart !== m.index,
             params,
             variadic: dots,
             doc: docAbove(text, declStart, name),
             span: [lineStartOf(text, declStart), end],
         });
+        const bounds = constraints(g.text);
+        const bind = (t: string) => t.replace(/[A-Za-z_]\w*/g, (w) => bounds.get(w) ?? w);
         for (const p of params) {
-            symbols.push({ name: p.name, kind: 'parameter', offset: p.offset, type: p.type, scope: [declStart, body ? body[1] : after] });
+            let type = p.type;
+            if (p.name === 'self' && !type) type = block?.owner;
+            else if (type && p.variadic) type = `[]${type}`;
+            const bound = type && bounds.size ? bind(type) : undefined;
+            symbols.push({ name: p.name, kind: 'parameter', offset: p.offset, type, bound: bound !== type ? bound : undefined, scope: [declStart, body ? body[1] : after] });
         }
     }
 
@@ -310,17 +447,24 @@ export function parse(text: string): ParsedFile {
         return best;
     };
 
-    for (const m of code.matchAll(/\bstruct\s+([A-Za-z_]\w*)\s*\{/g)) {
-        const open = m.index + m[0].length - 1;
-        const close = matchClose(code, open);
-        const bodyEnd = close < 0 ? code.length : close;
-        symbols.push({
+    for (const m of code.matchAll(/\bstruct\s+([A-Za-z_]\w*)/g)) {
+        const g = readGenerics(code, m.index + m[0].length);
+        const open = skipWs(code, g.end);
+        const start = declStartOf(code, m.index);
+        const sym: ElizSymbol = {
             name: m[1],
             kind: 'struct',
-            offset: m.index + m[0].indexOf(m[1], 6),
-            doc: docAbove(text, m.index, m[1]),
-            span: [lineStartOf(text, m.index), bodyEnd + 1],
-        });
+            offset: m.index + m[0].length - m[1].length,
+            generics: g.text,
+            pub: start !== m.index,
+            doc: docAbove(text, start, m[1]),
+            span: [lineStartOf(text, start), open + 1],
+        };
+        symbols.push(sym);
+        if (code[open] !== '{') continue;
+        const close = matchClose(code, open);
+        const bodyEnd = close < 0 ? code.length : close;
+        sym.span![1] = bodyEnd + 1;
         const fields = /([A-Za-z_]\w*)\s*@/g;
         fields.lastIndex = open + 1;
         let f: RegExpExecArray | null;
@@ -331,15 +475,33 @@ export function parse(text: string): ParsedFile {
         }
     }
 
-    for (const m of code.matchAll(/\balias\s+([A-Za-z_]\w*)\s+/g)) {
-        const t = readType(code, m.index + m[0].length);
+    // alias int = @i32, alias print = IO::println
+    for (const m of code.matchAll(/\balias\s+([A-Za-z_]\w*)\s*(=)?[ \t]*/g)) {
+        const at = m.index + m[0].length;
+        let type: string | undefined;
+        let target: string | undefined;
+        let end = at;
+        if (m[2] && code[at] === '@') {
+            const t = readType(code, at + 1);
+            type = t?.text;
+            end = t?.end ?? end;
+        } else if (m[2]) {
+            const n = /^[A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*/.exec(code.slice(at, at + 200));
+            if (n) {
+                target = n[0].replace(/\s+/g, '');
+                end = at + n[0].length;
+            }
+        }
+        const start = declStartOf(code, m.index);
         symbols.push({
             name: m[1],
             kind: 'alias',
             offset: m.index + m[0].indexOf(m[1], 5),
-            type: t?.text,
-            doc: docAbove(text, m.index),
-            span: [m.index, t?.end ?? m.index + m[0].length],
+            type,
+            target,
+            pub: start !== m.index,
+            doc: docAbove(text, start, m[1]),
+            span: [start, end],
         });
     }
 
@@ -347,27 +509,28 @@ export function parse(text: string): ParsedFile {
         symbols.push({ name: m[1], kind: 'module', offset: m.index + m[0].length - m[1].length, span: [m.index, m.index + m[0].length] });
     }
 
-    for (const m of code.matchAll(/\b(var|const)\b/g)) {
-        let i = m.index + m[0].length;
-        let type: string | undefined;
-        const j = skipWs(code, i);
-        if (code[j] === '@') {
-            const t = readType(code, j + 1);
-            if (t) {
-                type = t.text;
-                i = t.end;
-            }
-        }
-        const id = readIdent(code, skipWs(code, i));
+    for (const m of code.matchAll(/\b(var|const|global)\b/g)) {
+        const id = readIdent(code, skipWs(code, m.index + m[0].length));
         if (!id) continue;
         const nameAt = id[1] - id[0].length;
+        let type: string | undefined;
+        let after = id[1];
+        const at = skipWs(code, after);
+        if (code[at] === '@') {
+            const t = readType(code, at + 1);
+            if (t) {
+                type = t.text;
+                after = t.end;
+            }
+        }
         let init: string | undefined;
-        const eq = skipWs(code, id[1]);
+        const eq = skipWs(code, after);
         if (code[eq] === '=' && code[eq + 1] !== '=') {
             const end = statementEnd(code, eq + 1);
             init = text.slice(eq + 1, end).replace(/\/\/.*$|\/\*[\s\S]*?\*\//g, '').trim();
         }
         const scope = scopeOf(m.index);
+        const start = declStartOf(code, m.index);
         symbols.push({
             name: id[0],
             kind: m[1] === 'const' ? 'constant' : 'variable',
@@ -375,13 +538,14 @@ export function parse(text: string): ParsedFile {
             type,
             init,
             scope,
-            doc: scope ? undefined : docAbove(text, m.index, id[0]),
-            span: scope ? undefined : [lineStartOf(text, m.index), statementEnd(code, nameAt)],
+            pub: !scope && start !== m.index,
+            doc: scope ? undefined : docAbove(text, start, id[0]),
+            span: scope ? undefined : [lineStartOf(text, start), statementEnd(code, nameAt)],
         });
     }
 
     symbols.sort((a, b) => a.offset - b.offset);
-    return { symbols, imports, code, lineStarts };
+    return { symbols, imports, extends: extendBlocks, code, lineStarts };
 }
 
 export function positionOf(file: ParsedFile, offset: number): { line: number; character: number } {
@@ -395,32 +559,41 @@ export function positionOf(file: ParsedFile, offset: number): { line: number; ch
     return { line: lo, character: offset - file.lineStarts[lo] };
 }
 
-/** `funct @i32 add(a @i32, b @i32)`, `struct Point`, `var @i32 x` and so on. */
+/** `a @i32`, `&self`, `nums ...@i32`. */
+export function paramText(p: Param): string {
+    return `${p.byRef ? '&' : ''}${p.name}${p.type ? (p.variadic ? ' ...@' : ' @') + p.type : ''}`;
+}
+
+/** `funct add(a @i32, b @i32) @i32`, `struct Point`, `var x @i32` and so on. */
 export function signature(s: ElizSymbol): string {
     const typed = (name: string, type?: string) => (type ? `${name} @${type}` : name);
+    const pub = s.pub ? 'pub ' : '';
+    const generics = s.generics ? `<${s.generics}>` : '';
     switch (s.kind) {
         case 'function':
         case 'method': {
-            const list = (s.params ?? []).map((p) => (p.byRef ? '&' : '') + typed(p.name, p.type));
+            const list = (s.params ?? []).map(paramText);
             if (s.variadic) list.push('...');
-            const params = list.join(', ');
-            const name = s.owner ? `${s.owner}::${s.name}` : s.name;
-            return `funct${s.type ? ` @${s.type}` : ''} ${name}(${params})`;
+            return `${pub}funct${generics} ${s.name}(${list.join(', ')})${s.type ? ` @${s.type}` : ''}`;
         }
         case 'struct':
-            return `struct ${s.name}`;
+            return `${pub}struct ${s.name}${generics}`;
+        case 'interface':
+            return `${pub}interface ${s.name}${generics}`;
         case 'field':
             return typed(s.name, s.type);
         case 'alias':
-            return `alias ${s.name} ${s.type ?? ''}`.trim();
+            return `${pub}alias ${s.name} = ${s.type ? '@' + s.type : s.target ?? ''}`.trim();
         case 'module':
             return `module ${s.name}`;
         case 'parameter':
             return typed(s.name, s.type);
         case 'variable':
         case 'constant': {
-            const word = s.kind === 'constant' ? 'const' : 'var';
-            return `${word}${s.type ? ` @${s.type}` : ''} ${s.name}${!s.type && s.init ? ` = ${s.init.length > 40 ? s.init.slice(0, 40) + '…' : s.init}` : ''}`;
+            // A variable outside any function is a global.
+            const word = s.kind === 'constant' ? 'const' : s.scope ? 'var' : 'global';
+            const value = !s.type && s.init ? ` = ${s.init.length > 40 ? s.init.slice(0, 40) + '…' : s.init}` : '';
+            return `${pub}${word} ${typed(s.name, s.type)}${value}`;
         }
     }
 }

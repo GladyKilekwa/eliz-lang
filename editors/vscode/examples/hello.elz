@@ -1,7 +1,7 @@
-import "ESL/IO";
+import "ESL/IO"
 
-funct main(argv @*i8)
-{
-    var@*i8 text = "Hello, world!";
-    Println(text);
+funct main() @i32 {
+    var text @str = "Hello, world!"
+    IO::println(text)
+    return 0
 }
