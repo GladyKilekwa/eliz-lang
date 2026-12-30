@@ -1,0 +1,25 @@
+#pragma once
+
+#include "support/Diagnostic.h"
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace eliz {
+    enum class Command { None, Build, Run, Help, Version };
+
+    struct Options {
+        Command command = Command::None;
+        std::string help_topic;          // eliz --help build
+        std::vector<std::string> inputs; // the .elz files
+        std::string output;              // -o
+        std::vector<std::string> program_args; // eliz run main.elz -- these
+        bool dump_tokens = false;
+    };
+
+    // nullopt means the arguments were wrong and diags already says why
+    std::optional<Options> parse_options(std::span<char *const> args, Diagnostics &diags);
+    int print_help(std::string_view command, Diagnostics &diags);
+} // namespace eliz
