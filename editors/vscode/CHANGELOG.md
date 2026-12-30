@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Variadic functions use `...` as their last parameter (`funct @void log(fmt @*i8, ...)`); the `variadic` keyword is gone.
 - Only `.elz` files are Eliz files; `.eliz` and `.melz` are no longer recognized.
 
 ## 0.1.0

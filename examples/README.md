@@ -4,7 +4,7 @@
 | --- | --- |
 | `hello.elz` | Hello world |
 | `variables.elz` | Variables, constants, globals, literals, casts |
-| `functions.elz` | Functions, one-line bodies, `if` expressions, declarations, `variadic` |
+| `functions.elz` | Functions, one-line bodies, `if` expressions, declarations, variadic `...` |
 | `structs.elz` | Structures, struct literals, methods, `&self`, opaque structs |
 | `control_flow.elz` | `if`/`else`, `while`, `break`, `continue`, `defer` |
 | `pointers_arrays.elz` | Pointers, `&` and `*`, arrays, tuples, `sizeof` |

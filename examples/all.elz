@@ -53,7 +53,7 @@ funct swap(a @*i32, b @*i32) {
 }
 
 funct @i32 puts(s @*i8);                  // declared only; `;` = no body
-variadic funct @void log(fmt @*i8);       // any number of extra arguments
+funct @void log(fmt @*i8, ...);           // any number of extra arguments
 funct shout(): Println("HEY")             // one-statement body
 
 // ---- Methods -------------------------------------------------------------------

@@ -15,7 +15,6 @@ export const KEYWORDS: Word[] = [
     { name: 'module', doc: 'Names the module this file belongs to: `module Main`.' },
     { name: 'import', doc: 'Imports another Eliz file: `import "ESL/IO"` or `import ESL::IO`.' },
     { name: 'global', doc: 'Makes a variable global: `global var @i32 count = 0`.' },
-    { name: 'variadic', doc: 'Lets a function take any number of extra arguments: `variadic funct @void Println(fmt @*i8)`.' },
     { name: 'public', doc: 'Visible outside its module.' },
     { name: 'private', doc: 'Visible only inside its module.' },
     { name: 'local', doc: 'Visible only inside its file.' },

@@ -152,7 +152,7 @@
 			"patterns": [
 				{ "match": "\\b(if|else|while|for|do|switch|case|return|break|continue|defer)\\b", "name": "keyword.control.eliz" },
 				{ "match": "\\b(funct|var|const|struct|alias|module|type)\\b", "name": "storage.type.eliz" },
-				{ "match": "\\b(global|variadic|public|private|local)\\b", "name": "storage.modifier.eliz" },
+				{ "match": "\\b(global|public|private|local)\\b", "name": "storage.modifier.eliz" },
 				{ "match": "\\b(true|false)\\b", "name": "constant.language.boolean.eliz" },
 				{ "match": "\\bnull\\b", "name": "constant.language.null.eliz" },
 				{ "match": "\\bsizeof\\b", "name": "keyword.operator.sizeof.eliz" },

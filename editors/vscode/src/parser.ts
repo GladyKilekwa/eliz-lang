@@ -245,7 +245,6 @@ export function parse(text: string): ParsedFile {
 
     for (const m of code.matchAll(/\bfunct\b/g)) {
         const declStart = m.index;
-        const variadic = /\bvariadic\s+(?:\w+\s+)*$/.test(code.slice(Math.max(0, declStart - 60), declStart));
         let i = declStart + 5;
         let ret: string | undefined;
         let j = skipWs(code, i);
@@ -296,7 +295,7 @@ export function parse(text: string): ParsedFile {
             owner,
             type: ret,
             params,
-            variadic: variadic || dots,
+            variadic: dots,
             doc: docAbove(text, declStart, name),
             span: [lineStartOf(text, declStart), end],
         });
@@ -402,9 +401,11 @@ export function signature(s: ElizSymbol): string {
     switch (s.kind) {
         case 'function':
         case 'method': {
-            const params = (s.params ?? []).map((p) => (p.byRef ? '&' : '') + typed(p.name, p.type)).join(', ');
+            const list = (s.params ?? []).map((p) => (p.byRef ? '&' : '') + typed(p.name, p.type));
+            if (s.variadic) list.push('...');
+            const params = list.join(', ');
             const name = s.owner ? `${s.owner}::${s.name}` : s.name;
-            return `${s.variadic ? 'variadic ' : ''}funct${s.type ? ` @${s.type}` : ''} ${name}(${params})`;
+            return `funct${s.type ? ` @${s.type}` : ''} ${name}(${params})`;
         }
         case 'struct':
             return `struct ${s.name}`;
