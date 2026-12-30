@@ -24,6 +24,7 @@ namespace eliz::ast {
     // Shared by local variables (VarStmt) and globals (VarDecl).
     struct Variable {
         std::string_view name;
+        SourceLocation name_location;
         Ptr<TypeExpr> type; // null when inferred: var b = 7
         Ptr<Expr> value;   // null when not given
         bool is_const = false;

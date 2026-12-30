@@ -28,6 +28,7 @@ namespace eliz::ast {
         const Kind kind;
         SourceLocation location;
         std::string_view name; // empty for extend
+        SourceLocation name_location;
         bool is_pub = false;
         std::vector<Attribute> attributes;
 
@@ -43,7 +44,8 @@ namespace eliz::ast {
         bool is_self = false;
         bool by_reference = false; // &self
         bool is_variadic = false;  // nums ...@i32, which is a @[]i32 inside the function
-        SourceLocation location;
+        SourceLocation location;   // from the & of &self
+        SourceLocation name_location;
     };
 
     struct FunctionDecl : Decl {

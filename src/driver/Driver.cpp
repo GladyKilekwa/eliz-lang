@@ -3,6 +3,7 @@
 #include "driver/Toolchain.h"
 #include "ast/Dump.h"
 #include "parser/Parser.h"
+#include "sema/Checker.h"
 #include "support/Console.h"
 #include "lexer/Highlight.h"
 #include "lexer/Lexer.h"
@@ -65,6 +66,7 @@ namespace eliz {
             }
             auto &file = file_contents.emplace_back(SourceFile{.path = f, .name = f, .text = eliz::read_file(f)});
             diags.add_source(file.name, file.text);
+            const auto errors_before = diags.error_count();
             // lex
             eliz::Lexer lexer(file.text, file.name, diags);
             auto tokens = lexer.tokenise();
@@ -80,7 +82,12 @@ namespace eliz {
             const auto ast = parser.parse_file();
             diags.flush(); // this file's lexer and parser messages, in source order
             if (options.dump_ast) ast::dump(ast, file.name);
-            // check types
+            // check: only a file that parsed cleanly, or half-parsed code causes bogus errors
+            if (diags.error_count() == errors_before) {
+                sema::Checker checker(diags);
+                checker.check(ast);
+                diags.flush();
+            }
             // generate LLVM IR
             // write the object file
             // link

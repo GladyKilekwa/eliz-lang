@@ -315,6 +315,7 @@ namespace eliz {
         }
         if (!expect(TokenKind::Identifier, "a function name")) return nullptr;
         func->name = name.text;
+        func->name_location = name.location;
 
         if (!expect(TokenKind::LParen, "'(' after the function name")) return nullptr;
         func->params = parse_params(func->is_c_variadic);
@@ -357,6 +358,7 @@ namespace eliz {
         const Token &name = peek();
         if (!expect(TokenKind::Identifier, "a struct name")) return nullptr;
         decl->name = name.text;
+        decl->name_location = name.location;
 
         const auto errors = diags_.error_count();
         decl->generic_params = parse_generic_params();
@@ -401,6 +403,7 @@ namespace eliz {
         const Token &name = peek();
         if (!expect(TokenKind::Identifier, "an interface name")) return nullptr;
         decl->name = name.text;
+        decl->name_location = name.location;
 
         const auto errors = diags_.error_count();
         decl->generic_params = parse_generic_params();
@@ -467,6 +470,7 @@ namespace eliz {
         const Token &name = peek();
         if (!expect(TokenKind::Identifier, "the alias's new name")) return nullptr;
         decl->name = name.text;
+        decl->name_location = name.location;
 
         if (!expect(TokenKind::Eq, "'=' (as in alias int = @i32)")) return nullptr;
 
@@ -493,6 +497,7 @@ namespace eliz {
         decl->variable = parse_variable();
         if (diags_.error_count() > errors) return nullptr;
         decl->name = decl->variable.name;
+        decl->name_location = decl->variable.name_location;
 
         expect_statement_end();
         return decl;
@@ -545,6 +550,7 @@ namespace eliz {
             const Token &name = peek();
             if (!expect(TokenKind::Identifier, "a parameter name")) return params;
             param.name = name.text;
+            param.name_location = name.location;
 
             if (param.name == "self") {
                 param.is_self = true;
@@ -754,6 +760,7 @@ namespace eliz {
         const Token &name = peek();
         if (!expect(TokenKind::Identifier, "a variable name")) return variable;
         variable.name = name.text;
+        variable.name_location = name.location;
 
         if (match(TokenKind::At)) {
             variable.type = parse_type();
