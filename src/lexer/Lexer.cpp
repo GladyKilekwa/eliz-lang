@@ -275,7 +275,13 @@ namespace eliz {
                         const auto keyword = keywords.find(word);
                         add(keyword != keywords.end() ? keyword->second : TokenKind::Identifier, start, where);
                     } else {
-                        diags_.error("unexpected-character", std::format("Unexpected character '{}'", c), span(start, where));
+                        // é is two bytes: take the whole character, so it's one error that shows it
+                        const std::size_t length = utf8_sequence_length(static_cast<unsigned char>(c));
+                        for (std::size_t i = 1; i < length && !at_end(); ++i) advance();
+
+                        const auto character = source_.substr(start, pos_ - start);
+                        diags_.error("unexpected-character", std::format("Unexpected character '{}'", character),
+                                     span(start, where));
                         add(TokenKind::Error, start, where);
                     }
                     break;
