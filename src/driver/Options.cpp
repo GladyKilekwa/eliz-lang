@@ -35,12 +35,12 @@ namespace eliz {
                     options.program_args.insert(options.program_args.end(), std::next(i), args.end());
                     break;
                 } else {
-                    diags.warning(std::format("Unknown flag '{}'", source_arg));
+                    diags.warning("unknown-flag", std::format("Unknown flag '{}'", source_arg));
                 }
             } else if (arg.starts_with("-")) {
                 // something here
 
-                diags.warning(std::format("Unknown flag '{}'", source_arg));
+                diags.warning("unknown-flag", std::format("Unknown flag '{}'", source_arg));
             } else {
 
                 if (options.command == Command::None) {
@@ -53,7 +53,7 @@ namespace eliz {
                     } else if (arg == "help") {
                         options.command = Command::Help;
                     } else {
-                        diags.error(std::format("Unknown command: '{}'", source_arg));
+                        diags.error("unknown-command", std::format("Unknown command: '{}'", source_arg));
                         return std::nullopt;
                     }
                 } else {
@@ -94,7 +94,7 @@ namespace eliz {
             if (it != commands.end())
                 eliz::console::print(std::format("{}: {}\n", it->first, it->second));
             else {
-                diags.error(std::format("Cannot get help for unknown command: '{}'", command));
+                diags.error("unknown-command", std::format("Cannot get help for unknown command: '{}'", command));
                 return 1;
             }
         }

@@ -161,7 +161,7 @@ namespace eliz {
             return true;
         else {
             if (!check(TokenKind::Error)) // the lexer already reported it
-                diags_.error(std::format("Expected {} but found '{}' instead", what, peek().text), peek().location);
+                diags_.error("unexpected-token", std::format("Expected {} but found '{}' instead", what, peek().text), peek().location);
             return false;
         }
     }
@@ -190,7 +190,7 @@ namespace eliz {
 
     void Parser::expect_statement_end() {
         if (match(TokenKind::Semicolon) || at_statement_end() || check(TokenKind::Error)) return;
-        diags_.error(std::format("Expected a new line or ';' but found '{}' instead", peek().text), peek().location);
+        diags_.error("expected-line-end", std::format("Expected a new line or ';' but found '{}' instead", peek().text), peek().location);
     }
 
     // ---- Declarations ----------------------------------------------------------------
@@ -266,7 +266,7 @@ namespace eliz {
                 decl = parse_interface();
                 break;
             case TokenKind::Extend:
-                if (is_pub) diags_.error("'extend' can't be marked 'pub'; mark the functions inside it 'pub' instead", keyword.location);
+                if (is_pub) diags_.error("pub-extend", "'extend' can't be marked 'pub'; mark the functions inside it 'pub' instead", keyword.location);
                 advance();
                 decl = parse_extend();
                 break;
@@ -275,7 +275,7 @@ namespace eliz {
                 decl = parse_alias();
                 break;
             case TokenKind::Var:
-                diags_.error("Use 'global' for a variable outside a function", keyword.location);
+                diags_.error("top-level-var", "Use 'global' for a variable outside a function", keyword.location);
                 [[fallthrough]];
             case TokenKind::Global:
             case TokenKind::Const:
@@ -283,11 +283,11 @@ namespace eliz {
                 decl = parse_var_decl();
                 break;
             case TokenKind::Import:
-                diags_.error("Imports must come before declarations", keyword.location);
+                diags_.error("late-import", "Imports must come before declarations", keyword.location);
                 parse_import();
                 return nullptr;
             default:
-                diags_.error(std::format("Expected a declaration (funct, struct, interface, extend, alias, global or const) "
+                diags_.error("expected-declaration", std::format("Expected a declaration (funct, struct, interface, extend, alias, global or const) "
                                          "but found '{}' instead",
                                          keyword.text),
                              keyword.location);
@@ -310,7 +310,7 @@ namespace eliz {
 
         const Token &name = peek();
         if (check(TokenKind::At)) {
-            diags_.error("The return type goes after the parameters now: funct name(a @i32) @i32", name.location);
+            diags_.error("misplaced-return-type", "The return type goes after the parameters: funct name(a @i32) @i32", name.location);
             return nullptr;
         }
         if (!expect(TokenKind::Identifier, "a function name")) return nullptr;
@@ -343,7 +343,7 @@ namespace eliz {
         }
 
         if (func->is_c_variadic && func->body) {
-            diags_.error(std::format("'{}' has a body, so it can't use a bare '...'; give it a type instead, as in "
+            diags_.error("bare-variadic", std::format("'{}' has a body, so it can't use a bare '...'; give it a type instead, as in "
                                      "args ...@i32",
                                      func->name),
                          name.location);
@@ -386,7 +386,7 @@ namespace eliz {
             decl->fields.push_back(std::move(field));
 
             if (!match(TokenKind::Comma) && !check(TokenKind::RBrace) && !peek().newline_before) {
-                diags_.error(std::format("Expected ',' or a new line but found '{}' instead", peek().text), peek().location);
+                diags_.error("unexpected-token", std::format("Expected ',' or a new line but found '{}' instead", peek().text), peek().location);
                 return nullptr;
             }
         }
@@ -410,7 +410,7 @@ namespace eliz {
 
         for (const auto &function : decl->functions) {
             if (function->body) {
-                diags_.error(std::format("'{}' has a body, but functions in an interface only declare what to implement",
+                diags_.error("interface-body", std::format("'{}' has a body, but functions in an interface only declare what to implement",
                                          function->name),
                              function->location);
             }
@@ -451,7 +451,7 @@ namespace eliz {
                     continue;
                 }
             } else {
-                diags_.error(std::format("Only functions can go in {}; found '{}'", where, peek().text), peek().location);
+                diags_.error("expected-function", std::format("Only functions can go in {}; found '{}'", where, peek().text), peek().location);
             }
 
             synchronise();
@@ -478,7 +478,7 @@ namespace eliz {
             if (!target) return nullptr;
             decl->target.reset(static_cast<ast::NameExpr *>(target.release())); // parse_name always makes a NameExpr
         } else {
-            diags_.error(std::format("Expected a type (@...) or a name but found '{}' instead", peek().text), peek().location);
+            diags_.error("expected-type", std::format("Expected a type (@...) or a name but found '{}' instead", peek().text), peek().location);
             return nullptr;
         }
 
@@ -532,7 +532,7 @@ namespace eliz {
             if (match(TokenKind::Ellipsis)) {
                 is_c_variadic = true;
                 if (!check(TokenKind::RParen)) {
-                    diags_.error("'...' must be the last parameter", previous().location);
+                    diags_.error("variadic-not-last", "'...' must be the last parameter", previous().location);
                     return params;
                 }
                 break;
@@ -549,11 +549,11 @@ namespace eliz {
             if (param.name == "self") {
                 param.is_self = true;
                 if (match(TokenKind::At)) {
-                    diags_.error("'self' has no type: it's always the type being extended", previous().location);
+                    diags_.error("typed-self", "'self' has no type: it's always the type being extended", previous().location);
                     parse_type(); // skip it, so the rest of the list still parses
                 }
             } else {
-                if (param.by_reference) diags_.error("'&' is only for '&self'; use a pointer type such as @*i32", param.location);
+                if (param.by_reference) diags_.error("reference-param", "'&' is only for '&self'; use a pointer type such as @*i32", param.location);
                 param.is_variadic = match(TokenKind::Ellipsis); // nums ...@i32
 
                 if (!expect(TokenKind::At, "'@' and the parameter's type")) return params;
@@ -562,7 +562,7 @@ namespace eliz {
             }
 
             if (!params.empty() && params.back().is_variadic) {
-                diags_.error(std::format("'{}' comes after '{}', but a ... parameter must be the last one", param.name,
+                diags_.error("variadic-not-last", std::format("'{}' comes after '{}', but a ... parameter must be the last one", param.name,
                                          params.back().name),
                              param.location);
             }
@@ -594,7 +594,7 @@ namespace eliz {
                 return parse_block();
 
             case TokenKind::Global:
-                diags_.error("'global' is only allowed at the top level; use 'var' inside a function", first.location);
+                diags_.error("local-global", "'global' is only allowed at the top level; use 'var' inside a function", first.location);
                 [[fallthrough]];
             case TokenKind::Var:
             case TokenKind::Const: {
@@ -765,9 +765,9 @@ namespace eliz {
         }
 
         if (!variable.type && !variable.value) {
-            diags_.error(std::format("'{}' needs a type or a value", name.text), name.location);
+            diags_.error("untyped-variable", std::format("'{}' needs a type or a value", name.text), name.location);
         } else if (variable.is_const && !variable.value) {
-            diags_.error(std::format("The constant '{}' needs a value", name.text), name.location);
+            diags_.error("const-without-value", std::format("The constant '{}' needs a value", name.text), name.location);
         }
         return variable;
     }
@@ -785,7 +785,7 @@ namespace eliz {
             if (precedence < min_precedence || op.newline_before) break;
 
             if (precedence == comparison_precedence && is_comparison(*lhs)) {
-                diags_.error("Comparisons can't be chained; use && to combine them", op.location);
+                diags_.error("chained-comparison", "Comparisons can't be chained; use && to combine them", op.location);
             }
             advance();
 
@@ -925,7 +925,7 @@ namespace eliz {
                 return nullptr;
 
             default:
-                diags_.error(std::format("Expected an expression but found '{}' instead", token.text), at);
+                diags_.error("expected-expression", std::format("Expected an expression but found '{}' instead", token.text), at);
                 return nullptr;
         }
     }
@@ -968,7 +968,7 @@ namespace eliz {
             return parse_init_list(std::move(type));
         }
 
-        diags_.error("A type here must be followed by (...) or {...}, as in @i64(0) or @Point { x: 1 }", peek().location);
+        diags_.error("type-as-value", "A type here must be followed by (...) or {...}, as in @i64(0) or @Point { x: 1 }", peek().location);
         return nullptr;
     }
 
@@ -1073,7 +1073,7 @@ namespace eliz {
 
             const auto value = integer_value(length.text);
             if (!value) {
-                diags_.error(std::format("Array length '{}' is too large", length.text), length.location);
+                diags_.error("array-too-large", std::format("Array length '{}' is too large", length.text), length.location);
                 return nullptr;
             }
             array->length = *value;
@@ -1120,7 +1120,7 @@ namespace eliz {
             return named;
         }
 
-        diags_.error(std::format("Expected a type but found '{}' instead", peek().text), peek().location);
+        diags_.error("expected-type", std::format("Expected a type but found '{}' instead", peek().text), peek().location);
         return nullptr;
     }
 
@@ -1139,7 +1139,7 @@ namespace eliz {
             return true;
         }
 
-        diags_.error(std::format("Expected '>' but found '{}' instead", peek().text), peek().location);
+        diags_.error("unexpected-token", std::format("Expected '>' but found '{}' instead", peek().text), peek().location);
         return false;
     }
 } // namespace eliz

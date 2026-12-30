@@ -95,11 +95,17 @@ namespace eliz {
             }
         };
 
+        // where, stretched to cover everything read since start
+        auto span = [&](std::size_t start, SourceLocation where) {
+            where.length = static_cast<std::uint32_t>(pos_ - start);
+            return where;
+        };
+
         auto add = [&](TokenKind kind, std::size_t start, SourceLocation where) {
             tokens.push_back(Token{
                 .kind = kind,
                 .text = source_.substr(start, pos_ - start),
-                .location = where,
+                .location = span(start, where),
                 .newline_before = newline_before,
             });
             newline_before = false;
@@ -141,13 +147,13 @@ namespace eliz {
 
             const auto text = source_.substr(start, pos_ - start);
             if (!has_digits) {
-                diags_.error(std::format("Expected digits after '{}'", text), where);
+                diags_.error("bad-number", std::format("Expected digits after '{}'", text), span(start, where));
                 add(TokenKind::Error, start, where);
             } else if (bad_digit != '\0') {
-                diags_.error(std::format("Invalid digit '{}' in number '{}'", bad_digit, text), where);
+                diags_.error("bad-number", std::format("Invalid digit '{}' in number '{}'", bad_digit, text), span(start, where));
                 add(TokenKind::Error, start, where);
             } else if (last == '_') {
-                diags_.error(std::format("Number '{}' can't end with '_'", text), where);
+                diags_.error("bad-number", std::format("Number '{}' can't end with '_'", text), span(start, where));
                 add(TokenKind::Error, start, where);
             } else {
                 add(is_float ? TokenKind::Float : TokenKind::Integer, start, where);
@@ -160,6 +166,7 @@ namespace eliz {
             const bool is_char = quote == '\'';
 
             while (!at_end() && peek() != quote && peek() != '\n') {
+                const std::size_t escape_start = pos_;
                 const SourceLocation escape_at{.file = file_, .line = line_, .column = column_};
                 if (advance() != '\\')
                     continue;
@@ -168,11 +175,12 @@ namespace eliz {
                 const char escaped = advance();
                 if (escaped != 'n' && escaped != 't' && escaped != 'r' && escaped != '0' && escaped != '\\' &&
                     escaped != '\'' && escaped != '"')
-                    diags_.error(std::format("Unknown escape '\\{}'", escaped), escape_at);
+                    diags_.error("unknown-escape", std::format("Unknown escape '\\{}'", escaped), span(escape_start, escape_at));
             }
 
             if (peek() != quote) {
-                diags_.error(is_char ? "Missing closing ' in character" : "Missing closing \" in string", where);
+                diags_.error("unclosed-quote", is_char ? "Missing closing ' in character" : "Missing closing \" in string",
+                             span(start, where));
                 add(TokenKind::Error, start, where);
                 return;
             }
@@ -183,8 +191,8 @@ namespace eliz {
                 const bool one_char = (inside.size() == 2 && inside[0] == '\\') ||
                                       (!inside.empty() && inside[0] != '\\' && is_one_code_point(inside));
                 if (!one_char) {
-                    diags_.error(inside.empty() ? "Empty character ''" : "A character holds exactly one character",
-                                 where);
+                    diags_.error("bad-character-literal", inside.empty() ? "Empty character ''" : "A character holds exactly one character",
+                                 span(start, where));
                     add(TokenKind::Error, start, where);
                     return;
                 }
@@ -267,7 +275,7 @@ namespace eliz {
                         const auto keyword = keywords.find(word);
                         add(keyword != keywords.end() ? keyword->second : TokenKind::Identifier, start, where);
                     } else {
-                        diags_.error(std::format("Unexpected character '{}'", c), where);
+                        diags_.error("unexpected-character", std::format("Unexpected character '{}'", c), span(start, where));
                         add(TokenKind::Error, start, where);
                     }
                     break;

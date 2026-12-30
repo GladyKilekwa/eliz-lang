@@ -1,11 +1,32 @@
 #include "support/Diagnostic.h"
 #include "support/Console.h"
+#include "support/Render.h"
 
 #include <algorithm>
 #include <format>
 #include <print>
 #include <tuple>
 namespace eliz {
+    const SourceLocation *Diagnostic::primary_location() const {
+        for (const auto &label : labels)
+            if (label.primary) return &label.location;
+        return nullptr;
+    }
+
+    void Diagnostics::add_source(std::string_view file, std::string_view text) {
+        sources_.insert_or_assign(std::string(file), std::string(text));
+    }
+
+    std::string_view Diagnostics::source(std::string_view file) const {
+        const auto found = sources_.find(file);
+        return found != sources_.end() ? std::string_view(found->second) : std::string_view();
+    }
+
+    void Diagnostics::clear() {
+        pending_.clear();
+        error_count_ = 0;
+        warning_count_ = 0;
+    }
 
     void Diagnostics::report(Diagnostic diagnostic) {
         if (diagnostic.severity == Severity::Error) error_count_++;
@@ -16,47 +37,59 @@ namespace eliz {
     // The messages arrive out of order; sorting puts them back in the order of the source.
     void Diagnostics::flush() {
         std::stable_sort(pending_.begin(), pending_.end(), [](const Diagnostic &a, const Diagnostic &b) {
-            if (!a.location || !b.location) return !a.location && b.location; // ones without a place come first
-            return std::tie(a.location->file, a.location->line, a.location->column) <
-                   std::tie(b.location->file, b.location->line, b.location->column);
+            const auto *at_a = a.primary_location();
+            const auto *at_b = b.primary_location();
+            if (!at_a || !at_b) return !at_a && at_b; // ones without a place come first
+            return std::tie(at_a->file, at_a->line, at_a->column) < std::tie(at_b->file, at_b->line, at_b->column);
         });
         for (const auto &diagnostic : pending_) print(diagnostic);
         pending_.clear();
     }
 
-    void Diagnostics::print(const Diagnostic &diagnostic) {
-        switch (diagnostic.severity) {
-            case Severity::Error:
-                if (diagnostic.location)
-                    console::print(Stream::Err,
-                                   std::format("\n[{}:{}:{}: err] Eliz: {} \n", diagnostic.location->file,
-                                               diagnostic.location->line, diagnostic.location->column,
-                                               diagnostic.message),
-                                   Colour::Red);
-                else {
-                    console::print(Stream::Err, std::format("\n[err] Eliz: {} \n", diagnostic.message), Colour::Red);
-                }
-                break;
-            case Severity::Warning:
-                if (diagnostic.location)
-                    console::print(Stream::Err,
-                                   std::format("\n[{}:{}:{}: warn] Eliz: {} \n", diagnostic.location->file,
-                                               diagnostic.location->line, diagnostic.location->column,
-                                               diagnostic.message),
-                                   Colour::Yellow);
-                else {
-                    console::print(Stream::Err, std::format("\n[warn] Eliz: {} \n", diagnostic.message), Colour::Yellow);
-                }
-                break;
-            default:
-                break;
-        }
-    }
-    void Diagnostics::error(std::string message, std::optional<SourceLocation> at) {
-        Diagnostics::report(Diagnostic{.severity = Severity::Error, .location = at, .message = std::move(message), .notes = {}});
+    void Diagnostics::print(const Diagnostic &diagnostic) const {
+        const auto *at = diagnostic.primary_location();
+        console::print(Stream::Err, render(diagnostic, at ? source(at->file) : std::string_view(), highlighter_) + '\n');
     }
 
-    void Diagnostics::warning(std::string message, std::optional<SourceLocation> at) {
-        Diagnostics::report(Diagnostic{.severity = Severity::Warning, .location = at, .message = std::move(message), .notes = {}});
+    void Diagnostics::print_summary() const {
+        if (error_count_ == 0 && warning_count_ == 0) return;
+
+        const auto count_of = [](std::size_t count, std::string_view word) {
+            const std::string_view plural = count == 1 ? "" : "s";
+            return std::format("{} {}{}", count, word, plural);
+        };
+
+        std::string counts;
+        if (error_count_ > 0) counts = count_of(error_count_, "error");
+        if (warning_count_ > 0) {
+            if (!counts.empty()) counts += ", ";
+            counts += count_of(warning_count_, "warning");
+        }
+
+        std::string summary;
+        Colour colour = Colour::Yellow;
+        if (error_count_ > 0) {
+            summary = "✖ build failed: " + counts;
+            colour = Colour::Red;
+        } else {
+            summary = "▲ built with " + counts;
+        }
+        console::print(Stream::Err, console::colourise(summary, colour, TextStyle::Bold) + '\n');
+    }
+
+    namespace {
+        Diagnostic simple(Severity severity, std::string_view code, std::string message, std::optional<SourceLocation> at) {
+            Diagnostic diagnostic{.severity = severity, .code = code, .message = std::move(message)};
+            if (at) diagnostic.labels.push_back(Label{.location = *at, .primary = true});
+            return diagnostic;
+        }
+    } // namespace
+
+    void Diagnostics::error(std::string_view code, std::string message, std::optional<SourceLocation> at) {
+        report(simple(Severity::Error, code, std::move(message), at));
+    }
+
+    void Diagnostics::warning(std::string_view code, std::string message, std::optional<SourceLocation> at) {
+        report(simple(Severity::Warning, code, std::move(message), at));
     }
 } // namespace eliz

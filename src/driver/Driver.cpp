@@ -4,6 +4,7 @@
 #include "ast/Dump.h"
 #include "parser/Parser.h"
 #include "support/Console.h"
+#include "lexer/Highlight.h"
 #include "lexer/Lexer.h"
 #include "support/File.h"
 #include <deque>
@@ -20,14 +21,14 @@ namespace eliz {
         switch (options.command) {
             case Command::Build: {
                 if (options.inputs.empty()) {
-                    diags.error("Source file(s) not specified");
+                    diags.error("no-input", "Source file(s) not specified");
                     return 1;
                 }
                 
                 return compile(options, diags);
             }
             case Command::Run: {
-                diags.error("'run' command not supported yet");
+                diags.error("not-supported", "'run' command not supported yet");
                 return 1;
             }
             case Command::Help:
@@ -50,18 +51,20 @@ namespace eliz {
     int compile(const Options &options, Diagnostics &diags) {
         // read the files
         std::deque<SourceFile> file_contents;
+        diags.set_highlighter(highlight_line);
 
         for (const auto &f : options.inputs) {
             if (!std::filesystem::exists(f)) {
-                diags.error(std::format("No such file: '{}'", f));
+                diags.error("file-not-found", std::format("No such file: '{}'", f));
                 return 1;
             }
 
             if (!std::filesystem::is_regular_file(f)) {
-                diags.error(std::format("'{}' is not a regular file", f));
+                diags.error("not-a-file", std::format("'{}' is not a regular file", f));
                 return 1;
             }
             auto &file = file_contents.emplace_back(SourceFile{.path = f, .name = f, .text = eliz::read_file(f)});
+            diags.add_source(file.name, file.text);
             // lex
             eliz::Lexer lexer(file.text, file.name, diags);
             auto tokens = lexer.tokenise();
@@ -83,6 +86,7 @@ namespace eliz {
             // link
         }
 
+        diags.print_summary();
         if (diags.has_errors()) return 1;
 
         return 0;
