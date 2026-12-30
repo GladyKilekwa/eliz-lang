@@ -55,6 +55,21 @@ namespace eliz {
             }
         }
 
+        bool starts_statement(TokenKind kind) {
+            switch (kind) {
+                case TokenKind::Var:
+                case TokenKind::Const:
+                case TokenKind::Global:
+                case TokenKind::If:
+                case TokenKind::While:
+                case TokenKind::Return:
+                case TokenKind::Break:
+                case TokenKind::Continue:
+                case TokenKind::Defer: return true;
+                default: return false;
+            }
+        }
+
         bool starts_declaration(TokenKind kind) {
             switch (kind) {
                 case TokenKind::Funct:
@@ -145,7 +160,8 @@ namespace eliz {
         if (match(kind))
             return true;
         else {
-            diags_.error(std::format("Expected {} but found '{}' instead", what, peek().text), peek().location);
+            if (!check(TokenKind::Error)) // the lexer already reported it
+                diags_.error(std::format("Expected {} but found '{}' instead", what, peek().text), peek().location);
             return false;
         }
     }
@@ -173,7 +189,7 @@ namespace eliz {
     }
 
     void Parser::expect_statement_end() {
-        if (match(TokenKind::Semicolon) || at_statement_end()) return;
+        if (match(TokenKind::Semicolon) || at_statement_end() || check(TokenKind::Error)) return;
         diags_.error(std::format("Expected a new line or ';' but found '{}' instead", peek().text), peek().location);
     }
 
@@ -250,7 +266,7 @@ namespace eliz {
                 decl = parse_interface();
                 break;
             case TokenKind::Extend:
-                if (is_pub) diags_.error("'extend' can't be pub; mark the functions inside it pub instead", keyword.location);
+                if (is_pub) diags_.error("'extend' can't be marked 'pub'; mark the functions inside it 'pub' instead", keyword.location);
                 advance();
                 decl = parse_extend();
                 break;
@@ -655,10 +671,17 @@ namespace eliz {
             }
 
             // After an error, skip to the next line (or ';' or '}') and carry on, so
-            // one mistake gives one error. Braces opened on the way are skipped whole.
+            // one mistake gives one error. Braces opened on the way are skipped whole,
+            // including any the broken statement already opened, as in @Point { x 3 }.
             int depth = 0;
+            for (std::size_t i = start; i < pos_; i++) {
+                if (tokens_[i].kind == TokenKind::LBrace) depth++;
+                if (tokens_[i].kind == TokenKind::RBrace) depth--;
+            }
+            depth = std::max(depth, 0);
             while (!check(TokenKind::EndOfFile)) {
                 if (depth == 0 && (check(TokenKind::RBrace) || (pos_ > start && peek().newline_before))) break;
+                if (depth > 0 && peek().newline_before && starts_statement(peek().kind)) break; // a { that never closed
                 if (depth == 0 && match(TokenKind::Semicolon)) break;
                 if (check(TokenKind::LBrace)) depth++;
                 if (check(TokenKind::RBrace)) depth--;
@@ -896,6 +919,10 @@ namespace eliz {
             case TokenKind::LBrace:
                 advance();
                 return parse_init_list(nullptr);
+
+            case TokenKind::Error: // the lexer already reported it
+                advance();
+                return nullptr;
 
             default:
                 diags_.error(std::format("Expected an expression but found '{}' instead", token.text), at);
