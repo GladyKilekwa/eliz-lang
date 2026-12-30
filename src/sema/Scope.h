@@ -1,38 +1,52 @@
 #pragma once
 
+#include "ast/Decl.h"
 #include "support/Diagnostic.h"
+#include <functional>
 #include <string_view>
 #include <unordered_map>
 
 namespace eliz::sema {
+    struct Type;
+
     // Something a name can refer to.
     struct Symbol {
-        enum class Kind { Variable, Parameter, Global, Function, Struct, Interface, Alias };
+        enum class Kind { Variable, Parameter, Global, Function, Struct, Interface, Alias, TypeParameter };
 
         Kind kind;
         std::string_view name;
-        SourceLocation location; // where it was declared
+        SourceLocation location;           // where it was declared
+        const ast::Decl *decl = nullptr; // the declaration, for top-level names
+        const Type *type = nullptr;      // for variables and parameters; others get theirs from decl
+        bool is_const = false;
     };
 
     // The names declared in one block, function or file. Looking a name up tries this scope
     // first, then each enclosing scope outwards.
     class Scope {
     public:
-        explicit Scope(const Scope *parent = nullptr) : parent_(parent) {}
+        // is_lambda_edge: this is a lambda's outermost scope, and names found beyond it belong to
+        // the code around the lambda
+        explicit Scope(const Scope *parent = nullptr, bool is_lambda_edge = false)
+            : parent_(parent), is_lambda_edge_(is_lambda_edge) {}
 
         // Returns the symbol already declared under this name in this scope, or null if the
         // name was free and symbol was added.
         const Symbol *declare(Symbol symbol);
 
-        const Symbol *find(std::string_view name) const; // here or in an enclosing scope; null if none
+        // Here or in an enclosing scope; null if none. outside_lambda, if given, is set to whether
+        // the name was found beyond a lambda's edge.
+        const Symbol *find(std::string_view name, bool *outside_lambda = nullptr) const;
 
         // The visible name most like name, for "did you mean". Null if none is close enough.
-        const Symbol *closest(std::string_view name) const;
+        // If accept is given, only symbols it says yes to are considered.
+        const Symbol *closest(std::string_view name, const std::function<bool(const Symbol &)> &accept = {}) const;
 
         const Scope *parent() const { return parent_; }
 
     private:
         const Scope *parent_;
+        bool is_lambda_edge_;
         std::unordered_map<std::string_view, Symbol> symbols_;
     };
 } // namespace eliz::sema

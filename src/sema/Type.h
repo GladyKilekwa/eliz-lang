@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -92,10 +93,12 @@ namespace eliz::sema {
         static constexpr auto Kind = Type::Kind::Function;
         std::vector<const Type *> params;
         const Type *result; // the void type when nothing is returned
-        bool is_c_variadic;
+        bool is_variadic;   // the last parameter is nums ...@i32: extra arguments become its []i32
+        bool is_c_variadic; // a bare ... at the end, as in C's printf
 
-        FunctionType(std::vector<const Type *> params, const Type *result, bool is_c_variadic)
-            : Type(Kind), params(std::move(params)), result(result), is_c_variadic(is_c_variadic) {}
+        FunctionType(std::vector<const Type *> params, const Type *result, bool is_variadic, bool is_c_variadic)
+            : Type(Kind), params(std::move(params)), result(result), is_variadic(is_variadic),
+              is_c_variadic(is_c_variadic) {}
     };
 
     // One per struct declaration: two structs with the same fields are still different types.
@@ -141,7 +144,8 @@ namespace eliz::sema {
         const ArrayType *array_of(const Type *element, std::uint64_t length);
         const SliceType *slice_of(const Type *element);
         const TupleType *tuple_of(std::vector<const Type *> elements);
-        const FunctionType *function(std::vector<const Type *> params, const Type *result, bool is_c_variadic);
+        const FunctionType *function(std::vector<const Type *> params, const Type *result, bool is_variadic = false,
+                                     bool is_c_variadic = false);
         StructType *new_struct(const ast::StructDecl &decl);
 
     private:
@@ -168,8 +172,18 @@ namespace eliz::sema {
         std::map<std::pair<const Type *, std::uint64_t>, const ArrayType *> arrays_;
         std::map<const Type *, const SliceType *> slices_;
         std::map<std::vector<const Type *>, const TupleType *> tuples_;
-        std::map<std::tuple<std::vector<const Type *>, const Type *, bool>, const FunctionType *> functions_;
+        std::map<std::tuple<std::vector<const Type *>, const Type *, bool, bool>, const FunctionType *> functions_;
     };
+
+    inline bool is_error(const Type *type) { return type->kind == Type::Kind::Error; }
+    inline bool is_void(const Type *type) { return type->kind == Type::Kind::Void; }
+    inline bool is_integer(const Type *type) { return type->kind == Type::Kind::Integer || type->kind == Type::Kind::Rune; }
+    inline bool is_number(const Type *type) { return is_integer(type) || type->kind == Type::Kind::Float; }
+
+    // The width written in an integer type's name: 24 for "i24" or "u24", 0 for "i0", and the
+    // largest number there is for one too big to read. Nullopt when the name isn't i or u followed
+    // by a plain number without leading zeros.
+    std::optional<std::uint64_t> written_integer_width(std::string_view name);
 
     // The type as you'd write it after @: i32, *u8, [4]i32, (i32, f64), Point.
     std::string to_string(const Type &type);

@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <format>
+#include <limits>
 #include <system_error>
 
 namespace eliz::sema {
@@ -19,31 +20,30 @@ namespace eliz::sema {
         builtins_["f64"] = keep(std::make_unique<FloatType>(64));
     }
 
-    namespace {
-        // The width in "i24" or "u7"; 0 if name isn't i or u followed by a plain number.
-        unsigned integer_bits_in(std::string_view name) {
-            if (name.size() < 2) return 0;
-            if (name[0] != 'i' && name[0] != 'u') return 0;
+    std::optional<std::uint64_t> written_integer_width(std::string_view name) {
+        if (name.size() < 2) return std::nullopt;
+        if (name[0] != 'i' && name[0] != 'u') return std::nullopt;
 
-            const std::string_view digits = name.substr(1);
-            if (digits[0] == '0') return 0; // no i0, and no i032 for i32
+        const std::string_view digits = name.substr(1);
+        const bool leading_zero = digits.size() > 1 && digits[0] == '0'; // i032 isn't i32
+        if (leading_zero) return std::nullopt;
+        for (const char c : digits)
+            if (c < '0' || c > '9') return std::nullopt;
 
-            unsigned bits = 0;
-            const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), bits);
-            const bool whole_name_was_a_number = error == std::errc() && end == digits.data() + digits.size();
-            if (!whole_name_was_a_number) return 0;
-            return bits;
-        }
-    } // namespace
+        std::uint64_t width = 0;
+        const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), width);
+        if (error == std::errc::result_out_of_range) return std::numeric_limits<std::uint64_t>::max();
+        return width;
+    }
 
     const Type *TypeContext::builtin(std::string_view name) {
         const auto found = builtins_.find(name);
         if (found != builtins_.end()) return found->second;
 
-        const unsigned bits = integer_bits_in(name);
-        if (bits == 0 || bits > max_integer_bits) return nullptr;
+        const auto width = written_integer_width(name);
+        if (!width || *width == 0 || *width > max_integer_bits) return nullptr;
         const bool is_signed = name[0] == 'i';
-        return integer(bits, is_signed);
+        return integer(static_cast<unsigned>(*width), is_signed);
     }
 
     const IntegerType *TypeContext::integer(unsigned bits, bool is_signed) {
@@ -96,12 +96,13 @@ namespace eliz::sema {
         return made;
     }
 
-    const FunctionType *TypeContext::function(std::vector<const Type *> params, const Type *result, bool is_c_variadic) {
-        const auto key = std::tuple(params, result, is_c_variadic);
+    const FunctionType *TypeContext::function(std::vector<const Type *> params, const Type *result, bool is_variadic,
+                                              bool is_c_variadic) {
+        const auto key = std::tuple(params, result, is_variadic, is_c_variadic);
         const auto found = functions_.find(key);
         if (found != functions_.end()) return found->second;
 
-        const FunctionType *made = keep(std::make_unique<FunctionType>(params, result, is_c_variadic));
+        const FunctionType *made = keep(std::make_unique<FunctionType>(params, result, is_variadic, is_c_variadic));
         functions_[key] = made;
         return made;
     }
@@ -149,7 +150,15 @@ namespace eliz::sema {
                 return std::string(static_cast<const StructType &>(type).decl.name);
             case Type::Kind::Function: {
                 const auto &function = static_cast<const FunctionType &>(type);
-                std::string out = "funct(" + joined(function.params);
+                std::string out = "funct(";
+                for (std::size_t i = 0; i < function.params.size(); ++i) {
+                    if (i > 0) out += ", ";
+                    const bool is_rest = function.is_variadic && i == function.params.size() - 1;
+                    if (is_rest) // written ...i32, held as []i32
+                        out += "..." + to_string(*static_cast<const SliceType *>(function.params[i])->element);
+                    else
+                        out += to_string(*function.params[i]);
+                }
                 if (function.is_c_variadic) out += function.params.empty() ? "..." : ", ...";
                 out += ")";
                 if (function.result->kind != Type::Kind::Void) out += " " + to_string(*function.result);

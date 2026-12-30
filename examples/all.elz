@@ -101,7 +101,7 @@ funct main(argc @i32, argv @**u8) @i32 {
     var hex = 0xFF
     var bin = 0b1010
     var dec = 0d99
-    var nothing = null
+    var nothing @*u8 = null
 
     // Operators
     var math @i32 = (a + b) * 2 - a / b % 3

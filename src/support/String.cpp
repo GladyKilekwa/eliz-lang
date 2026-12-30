@@ -30,4 +30,10 @@ namespace eliz {
         }
         return distance[a.size()][b.size()];
     }
+
+    std::size_t max_typo_distance(std::string_view name) {
+        const std::size_t third = std::max<std::size_t>(1, name.size() / 3);
+        if (third >= name.size()) return 0;
+        return third;
+    }
 }

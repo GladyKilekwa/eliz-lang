@@ -10,19 +10,22 @@ namespace eliz::sema {
         return &position->second; // the earlier one, which stays
     }
 
-    const Symbol *Scope::find(std::string_view name) const {
+    const Symbol *Scope::find(std::string_view name, bool *outside_lambda) const {
+        bool crossed_edge = false;
         for (const Scope *scope = this; scope != nullptr; scope = scope->parent_) {
             const auto found = scope->symbols_.find(name);
-            if (found != scope->symbols_.end()) return &found->second;
+            if (found != scope->symbols_.end()) {
+                if (outside_lambda) *outside_lambda = crossed_edge;
+                return &found->second;
+            }
+            if (scope->is_lambda_edge_) crossed_edge = true;
         }
         return nullptr;
     }
 
-    const Symbol *Scope::closest(std::string_view name) const {
-        // A third of the name may be wrong, at least one character ("dz" -> "dx"), but never all
-        // of it: "a" -> "b" is no hint.
-        const std::size_t max_distance = std::max<std::size_t>(1, name.size() / 3);
-        if (max_distance >= name.size()) return nullptr;
+    const Symbol *Scope::closest(std::string_view name, const std::function<bool(const Symbol &)> &accept) const {
+        const std::size_t max_distance = max_typo_distance(name);
+        if (max_distance == 0) return nullptr;
 
         const Symbol *best = nullptr;
         std::size_t best_distance = max_distance + 1;
@@ -35,6 +38,7 @@ namespace eliz::sema {
             std::size_t best_here_distance = best_distance;
 
             for (const auto &[candidate_name, symbol] : scope->symbols_) {
+                if (accept && !accept(symbol)) continue;
                 const std::size_t distance = edit_distance(name, candidate_name);
                 const bool closer = distance < best_here_distance;
                 const bool same_but_earlier_alphabetically =
