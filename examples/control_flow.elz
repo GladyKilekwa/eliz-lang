@@ -1,33 +1,34 @@
 // if, while, break, continue, defer
 import "ESL/IO"
 
-funct @i32 main() {
-    var @i32 i = 0
+funct main() @i32 {
+    var i @i32 = 0
 
-    // No parentheses needed around conditions
+    // No parentheses around conditions, so the braces are required
     while i < 10 {
         i += 1
         if i == 3 { continue }
         if i == 8 { break }
 
         if i % 2 == 0 {
-            Println("{d} is even", i)
+            IO::println("{d} is even", i)
         } else if i == 5 {
-            Println("five")
+            IO::println("five")
         } else {
-            Println("{d} is odd", i)
+            IO::println("{d} is odd", i)
         }
     }
 
-    // A body can be a single statement, without braces
-    if i > 5 Println("i ended at {d}", i)
+    // Used as an expression, if gives a value
+    var size = if i > 5 { "big" } else { "small" }
+    IO::println("i ended at {d} ({s})", i, size)
 
     // `defer` runs when the function returns, last one first
-    defer Println("printed last")
+    defer IO::println("printed last")
     defer {
-        Println("printed second to last")
+        IO::println("printed second to last")
     }
 
-    Println("printed first")
+    IO::println("printed first")
     return 0
 }

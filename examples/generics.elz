@@ -6,16 +6,16 @@ struct Pair<A, B> {
     second @B
 }
 
-funct<T> @T max(a @T, b @T) {
-    return if (a > b) a else b
+funct<T> max(a @T, b @T) @T {
+    return if a > b { a } else { b }
 }
 
-funct @i32 main() {
-    var @Pair<i32, double> p = {1, 2.5}
+funct main() @i32 {
+    var p @Pair<i32, f64> = {1, 2.5}
 
-    // `!<...>` gives the type arguments of a call
-    var m = max!<i32>(3, 9)
+    var m = max(3, 9)                     // T is worked out from the arguments
+    var n = max!<i64>(3, 9)               // `!<...>` gives it explicitly
 
-    Println("{d} {f} {d}", p.first, p.second, m)
+    IO::println("{d} {f} {d} {d}", p.first, p.second, m, n)
     return 0
 }

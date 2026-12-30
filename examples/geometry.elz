@@ -1,0 +1,16 @@
+// A module for modules.elz to import. Only pub names are visible outside it.
+module Geometry
+
+pub struct Vec2 {
+    pub x @f64,
+    pub y @f64
+}
+
+extend Vec2 {
+    pub funct add(self, other @Vec2) @Vec2 = @Vec2 { x: self.x + other.x, y: self.y + other.y }
+    pub funct length_squared(self) @f64 = self.x * self.x + self.y * self.y
+}
+
+pub alias Point = @Vec2                   // re-exported under a second name
+
+funct helper() @i32 = 42                  // private: importers can't see it

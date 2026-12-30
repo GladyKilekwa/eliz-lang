@@ -1,16 +1,17 @@
 // Variables, constants, types and literals
 import "ESL/IO"
 
-global var @i32 counter = 0          // global variables must be typed
-const @double PI = 3.141_592         // constants must have a value
+global counter @i32 = 0              // a mutable global: global, never var
+const PI @f64 = 3.141_592            // constants must have a value
 
-funct @i32 main() {
-    var @i32 a = 42                  // typed
+funct main() @i32 {
+    var a @i32 = 42                  // typed
     var b = 7                        // inferred
-    var @i64 big = @i64(1_000_000)   // cast with @type(value)
-    var @bool ready = true
-    var @i8 letter = 'E'
-    var @*i8 name = "Eliz"           // C-style string
+    var big @i64 = @i64(1_000_000)   // convert with @type(value)
+    var ready @bool = true
+    var letter @rune = 'é'           // one Unicode character
+    var name @str = "Eliz"           // UTF-8 bytes and a length
+    var first @u8 = name[0]          // indexing a str gives a byte
 
     var hex = 0xFF                   // 255
     var bin = 0b1010                 // 10
@@ -19,7 +20,7 @@ funct @i32 main() {
     a += b                           // also -=, *=, /=
     counter = a * 2
 
-    Println("{d} {d} {d}", hex, bin, dec)
-    Println("{s} {d} {f}", name, counter, PI)
+    IO::println("{d} {d} {d}", hex, bin, dec)
+    IO::println("{s} {d} {f}", name, counter, PI)
     return 0
 }

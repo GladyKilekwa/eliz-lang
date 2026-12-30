@@ -1,18 +1,20 @@
 // Every Eliz feature in one file. Compile it to check the whole compiler at once;
 // the other examples cover one topic each.
 
-#[default_ret_type: i32]                 // file attribute: functions return i32 by default
-
+#(no_prelude)                              // attributes before `module` apply to the whole file
 module Tour
 import "ESL/IO"
-import "ESL/String"
+import "ESL/String" as text
+import "./geometry"
 
 // ---- Types ---------------------------------------------------------------------
-alias str *i8                             // another name for a type
+alias int = @i32                           // another name for a type
+alias Vec = @Geometry::Vec2
+alias print = IO::println                  // ... or for a function
 
 struct Point {
-    x @i32,
-    y @i32
+    pub x @i32,
+    pub y @i32
 }
 
 struct Pair<A, B> {
@@ -20,30 +22,47 @@ struct Pair<A, B> {
     second @B
 }
 
-struct Handle;                            // opaque: only usable through pointers
+struct Handle;                             // opaque: only usable through pointers
+
+interface Shape {
+    funct area(self) @f64
+}
+
+struct Circle { r @f64 }
 
 // ---- Globals -------------------------------------------------------------------
-global var @i32 calls = 0
-const @double PI = 3.141_592
+global calls @i32 = 0                      // mutable globals use global, not var
+const PI @f64 = 3.141_592
 
 // ---- Functions -----------------------------------------------------------------
-funct @i32 add(a @i32, b @i32) {
+funct add(a @i32, b @i32) @i32 {
     calls += 1
     return a + b
 }
 
-funct @i32 square(x @i32) = x * x        // one-line body
+funct square(x @i32) @i32 = x * x          // one-line body
+funct shout() = print("HEY")
 
-funct @i32 factorial(n @i32) {
-    return if (n <= 1) 1 else n * factorial(n - 1)
+funct factorial(n @int) @int {
+    return if n <= 1 { 1 } else { n * factorial(n - 1) }
 }
 
-funct<T> @T max(a @T, b @T) {
-    return if (a > b) a else b
+funct<T> max(a @T, b @T) @T {
+    return if a > b { a } else { b }
 }
 
-funct @(i32, i32) divmod(a @i32, b @i32) {
-    return @(i32, i32)(a / b, a % b)      // tuple
+funct<T: Shape> total_area(shapes ...@T) @f64 {
+    var total @f64 = 0.0
+    var i @u64 = 0
+    while i < shapes.len {
+        total += shapes[i].area()
+        i += 1
+    }
+    return total
+}
+
+funct divmod(a @i32, b @i32) @(i32, i32) {
+    return (a / b, a % b)                  // tuple
 }
 
 funct swap(a @*i32, b @*i32) {
@@ -52,92 +71,94 @@ funct swap(a @*i32, b @*i32) {
     *b = tmp
 }
 
-funct @i32 puts(s @*i8);                  // declared only; `;` = no body
-funct @void log(fmt @*i8, ...);           // any number of extra arguments
-funct shout(): Println("HEY")             // one-statement body
+funct puts(s @*u8) @i32;                   // declared only; `;` = no body
+funct printf(fmt @*u8, ...) @i32;          // C variadic: only without a body
 
 // ---- Methods -------------------------------------------------------------------
-funct @i32 Point::sum(self @Point) {
-    return self.x + self.y
+extend Point {
+    funct origin() @Point = @Point { x: 0, y: 0 }
+    funct sum(self) @i32 = self.x + self.y
+    funct move(&self, dx @i32, dy @i32) {
+        self.x += dx
+        self.y += dy
+    }
 }
 
-funct Point::move(&self @Point, dx @i32, dy @i32) {
-    self.x += dx
-    self.y += dy
-}
-
-funct @Point Point::origin() {
-    return @Point { x: 0, y: 0 }
-}
-
-funct @i64 str::length(self @str) {       // methods on any type, even pointers
-    var @i64 n = @i64(0)
-    while self[n] != null { n += 1 }
-    return n
+extend Circle: Shape {
+    funct area(self) @f64 = PI * self.r * self.r
 }
 
 // ---- Entry point ---------------------------------------------------------------
-#(entry: true)
-funct @i32 main(argc @i32, argv @**i8) {
+#(entry)
+funct main(argc @i32, argv @**u8) @i32 {
     // Literals
-    var @i32 a = 42
+    var a @i32 = 42
     var b = 7
-    var @i64 big = @i64(1_000_000)
-    var @bool yes = true
-    var @i8 letter = '\n'
-    var @str name = "Eliz \"lang\""
+    var big @i64 = @i64(1_000_000)
+    var yes @bool = true
+    var letter @rune = '€'
+    var name @str = "Eliz \"lang\""
     var hex = 0xFF
     var bin = 0b1010
     var dec = 0d99
     var nothing = null
 
     // Operators
-    var @i32 math = (a + b) * 2 - a / b % 3
-    var @bool logic = (a > b && b != 0) || !yes
-    var @i32 bits = (hex & 0x0F) | (bin ^ 0b1) << 2 >> 1
-    var @i32 neg = -a
+    var math @i32 = (a + b) * 2 - a / b % 3
+    var logic @bool = (a > b && b != 0) || !yes
+    var bits @i32 = (hex & 0x0F) | (bin ^ 0b1) << 2 >> 1
+    var neg @i32 = -a
     a += 1
     a -= 1
     a *= 2
     a /= 2
 
-    // Structs
-    var @Point p = {1, 2}
+    // Structs, methods and interfaces
+    var p @Point = {1, 2}
     var q = @Point { x: 3, y: 4 }
     var r = @Point(5, 6)
     p.move(10, 10)
     var total = p.sum() + q.sum() + r.sum() + Point::origin().sum()
+    var area = total_area(@Circle { r: 1.0 }, @Circle { r: 2.0 })
+    var v = @Vec { x: 1.0, y: 2.0 }.add(@Vec { x: 3.0, y: 4.0 })
 
     // Generics and tuples
-    var @Pair<i32, double> pair = {1, 2.5}
-    var bigger = max!<i32>(3, 9)
+    var pair @Pair<i32, f64> = {1, 2.5}
+    var bigger = max(3, 9)
+    var biggest = max!<i64>(3, 9)
     var qr = divmod(17, 5)
 
     // Pointers and arrays
-    var @[4]i32 numbers = {10, 20, 30, 40}
+    var numbers @[4]i32 = {10, 20, 30, 40}
     numbers[0] = 5
     swap(&numbers[0], &numbers[1])
-    var @*Handle handle = null
+    var handle @*Handle = null
     var size = sizeof @i64
 
     // Control flow
-    var @i32 i = 0
+    var i @i32 = 0
     while i < 10 {
         i += 1
         if i == 3 { continue }
         if i == 8 { break }
         if i % 2 == 0 {
-            log("even {d}", i)
+            printf("even %d\n", i)
         } else if i == 5 {
             shout()
-        } else Println("odd {d}", i)
+        } else {
+            print("odd {d}", i)
+        }
     }
 
-    defer Println("done after {d} calls", calls)
+    defer print("done after {d} calls", calls)
+
+    // A line that ends with an operator carries on to the next one
+    var sum = add(2, 3) + square(4) +
+        factorial(5)
 
     // Semicolons are optional; these lines use them
-    Println("{s} has {d} letters", name, name.length());
-    Println("{d} {d} {d} {f}", add(2, 3), square(4), factorial(5), PI);
+    print("{s} has {d} bytes", name, name.len);
+    print("{d} {f} {f}", sum, PI, area);
 
     return 0
 }

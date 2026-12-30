@@ -1,0 +1,16 @@
+// Imports, qualified names, `as` and `alias`
+import "ESL/IO" as io                     // renamed: io::println
+import "./geometry"                       // its names are used as Geometry::...
+
+alias Vec = @Geometry::Vec2               // a shorter name for a type
+alias print = io::println                 // ... or for a function
+alias int = @i32
+
+funct main() @int {
+    var a = @Vec { x: 1.0, y: 2.0 }
+    var b = @Geometry::Point { x: 3.0, y: 4.0 }
+    var c = a.add(b)
+    print("{f} {f} {f}", c.x, c.y, c.length_squared())
+    io::println("done")
+    return 0
+}

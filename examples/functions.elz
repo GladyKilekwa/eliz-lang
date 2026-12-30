@@ -1,37 +1,46 @@
 // Functions
 import "ESL/IO"
 
-// A function with a body
-funct @i32 add(a @i32, b @i32) {
+// The return type comes after the parameters
+funct add(a @i32, b @i32) @i32 {
     return a + b
 }
 
 // A one-line function: `= expression`
-funct @i32 square(x @i32) = x * x
-
-// `if` as an expression
-funct @i32 factorial(n @i32) {
-    return if (n <= 1) 1 else n * factorial(n - 1)
-}
+funct square(x @i32) @i32 = x * x
 
 // No return type: returns nothing
-funct greet(who @*i8) {
-    Println("Hi, {s}!", who)
+funct greet(who @str) {
+    IO::println("Hi, {s}!", who)
 }
 
-// Declared here, defined elsewhere (C or another file).
-// The `;` says there is no body.
-funct @i32 puts(s @*i8);
+// `= expression` also works when the expression returns nothing
+funct shout() = IO::println("HEY")
 
-// Takes any number of extra arguments (`...` must come last)
-funct @void log(fmt @*i8, ...);
+// `if` gives a value when used as an expression
+funct factorial(n @i32) @i32 {
+    return if n <= 1 { 1 } else { n * factorial(n - 1) }
+}
 
-// A one-statement body after `:`
-funct shout(): Println("HEY")
+// Any number of i32 arguments; inside, nums is a @[]i32
+funct sum(nums ...@i32) @i32 {
+    var total = 0
+    var i @u64 = 0
+    while i < nums.len {
+        total += nums[i]
+        i += 1
+    }
+    return total
+}
 
-funct @i32 main() {
+// Declared here, defined in C: `;` means there is no body.
+// A bare `...` (any arguments, unchecked) is only allowed on these.
+funct puts(s @*u8) @i32;
+funct printf(fmt @*u8, ...) @i32;
+
+funct main() @i32 {
     greet("Eliz")
     shout()
-    Println("{d} {d} {d}", add(2, 3), square(4), factorial(5))
+    IO::println("{d} {d} {d} {d}", add(2, 3), square(4), factorial(5), sum(1, 2, 3))
     return 0
 }
