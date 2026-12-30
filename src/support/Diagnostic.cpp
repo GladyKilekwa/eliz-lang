@@ -42,13 +42,23 @@ namespace eliz {
             if (!at_a || !at_b) return !at_a && at_b; // ones without a place come first
             return std::tie(at_a->file, at_a->line, at_a->column) < std::tie(at_b->file, at_b->line, at_b->column);
         });
-        for (const auto &diagnostic : pending_) print(diagnostic);
+        // "2/8" only means something when there's more than one
+        const std::size_t total = pending_.size();
+        for (std::size_t i = 0; i < total; ++i) {
+            std::string counter;
+            if (total > 1) counter = std::format("{}/{}", i + 1, total);
+
+            if (printed_any_) console::print(Stream::Err, "\n\n"); // two blank lines between boxes
+            print(pending_[i], counter);
+            printed_any_ = true;
+        }
         pending_.clear();
     }
 
-    void Diagnostics::print(const Diagnostic &diagnostic) const {
+    void Diagnostics::print(const Diagnostic &diagnostic, std::string_view counter) const {
         const auto *at = diagnostic.primary_location();
-        console::print(Stream::Err, render(diagnostic, at ? source(at->file) : std::string_view(), highlighter_) + '\n');
+        const auto text = at ? source(at->file) : std::string_view();
+        console::print(Stream::Err, render(diagnostic, text, highlighter_, counter));
     }
 
     void Diagnostics::print_summary() const {
@@ -69,11 +79,12 @@ namespace eliz {
         std::string summary;
         Colour colour = Colour::Yellow;
         if (error_count_ > 0) {
-            summary = "✖ build failed: " + counts;
+            summary = std::string(console::supports_unicode() ? "✖" : "x") + " build failed: " + counts;
             colour = Colour::Red;
         } else {
-            summary = "▲ built with " + counts;
+            summary = std::string(console::supports_unicode() ? "▲" : "!") + " built with " + counts;
         }
+        if (printed_any_) console::print(Stream::Err, "\n");
         console::print(Stream::Err, console::colourise(summary, colour, TextStyle::Bold) + '\n');
     }
 

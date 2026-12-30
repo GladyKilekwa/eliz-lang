@@ -80,14 +80,13 @@ namespace eliz {
             // parse
             eliz::Parser parser(tokens, diags);
             const auto ast = parser.parse_file();
-            diags.flush(); // this file's lexer and parser messages, in source order
             if (options.dump_ast) ast::dump(ast, file.name);
             // check: only a file that parsed cleanly, or half-parsed code causes bogus errors
             if (diags.error_count() == errors_before) {
                 sema::Checker checker(diags);
                 checker.check(ast);
-                diags.flush();
             }
+            diags.flush(); // all of this file's messages, in source order and numbered together
             // generate LLVM IR
             // write the object file
             // link

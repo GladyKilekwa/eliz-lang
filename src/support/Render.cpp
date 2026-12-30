@@ -13,17 +13,39 @@ namespace eliz {
         constexpr std::size_t header_width = 80; // the location is pushed right to this column
 
         struct Look {
-            std::string_view glyph;
+            std::string_view badge; // shown inverted: white on red, black on yellow
+            std::string_view plain; // the same without colour, as [error]
             Colour colour;
         };
 
         Look look_of(Severity severity) {
             switch (severity) {
-                case Severity::Error: return {"✖", Colour::Red};
-                case Severity::Warning: return {"▲", Colour::Yellow};
-                case Severity::Note: return {"●", Colour::Blue};
+                case Severity::Error: return {" ERROR ", "[error]", Colour::Red};
+                case Severity::Warning: return {" WARN ", "[warning]", Colour::Yellow};
+                case Severity::Note: return {" NOTE ", "[note]", Colour::Blue};
             }
-            return {"●", Colour::Default};
+            return {" NOTE ", "[note]", Colour::Default};
+        }
+
+        // Every drawing character, so the whole box can switch to plain ASCII on terminals that
+        // can't show Unicode. Each pair takes the same number of columns.
+        struct Glyphs {
+            std::string_view open;       // ╭─  starts the box
+            std::string_view bar;        // │   down the left side, and between line number and code
+            std::string_view branch;     // ├   a trailer line that isn't the last
+            std::string_view close;      // ╰   the last trailer line
+            std::string_view close_bare; // ╰─  the end when there are no trailer lines
+            std::string_view problem;    // ━   under the problem
+            std::string_view related;    // ─   under related places
+            std::string_view skipped;    // ⋮   lines left out
+        };
+
+        constexpr Glyphs unicode_glyphs{"╭─", "│", "├", "╰", "╰─", "━", "─", "⋮"};
+        constexpr Glyphs ascii_glyphs{",-", "|", "|", "`", "`-", "^", "-", ":"};
+
+        const Glyphs &glyphs() {
+            if (console::supports_unicode()) return unicode_glyphs;
+            return ascii_glyphs;
         }
 
         const Label *primary_label(const Diagnostic &diagnostic) {
@@ -113,6 +135,9 @@ namespace eliz {
                 // walk the line left to right: unchanged text goes to both rows, the edited bytes differ
                 std::string before;
                 std::string after;
+                // Without colour nothing shows which part changed, so a row of ^ under it does.
+                std::string before_marks;
+                std::string after_marks;
                 bool removes_anything = false;
                 std::size_t copied_up_to = 0;
                 for (const Edit *edit : edits) {
@@ -122,9 +147,14 @@ namespace eliz {
                     const auto unchanged = expand_tabs(line.substr(copied_up_to, start - copied_up_to));
                     before += unchanged;
                     after += unchanged;
+                    before_marks += std::string(display_width(unchanged), ' ');
+                    after_marks += std::string(display_width(unchanged), ' ');
 
-                    before += console::colourise(expand_tabs(line.substr(start, end - start)), Colour::Red);
+                    const auto removed = expand_tabs(line.substr(start, end - start));
+                    before += console::colourise(removed, Colour::Red);
                     after += console::colourise(edit->replacement, Colour::Green);
+                    before_marks += std::string(display_width(removed), '^');
+                    after_marks += std::string(display_width(edit->replacement), '^');
                     if (end > start) removes_anything = true;
                     copied_up_to = end;
                 }
@@ -132,10 +162,18 @@ namespace eliz {
                 before += rest_of_line;
                 after += rest_of_line;
 
-                const auto number_column = console::colourise(std::format("{:>{}} │", number, number_width), Colour::BrightBlack);
-                if (removes_anything) // a pure insertion has nothing to show as removed
+                const auto bar = glyphs().bar;
+                const auto number_column = console::colourise(std::format("{:>{}} {}", number, number_width, bar), Colour::BrightBlack);
+                const auto blank_column = console::colourise(std::format("{:>{}} {}", "", number_width, bar), Colour::BrightBlack);
+                const bool show_marks = !console::supports_colour(Stream::Err);
+
+                if (removes_anything) { // a pure insertion has nothing to show as removed
                     rows.push_back(number_column + " " + console::colourise("-", Colour::Red) + " " + before);
+                    if (show_marks) rows.push_back(blank_column + "   " + before_marks);
+                }
                 rows.push_back(number_column + " " + console::colourise("+", Colour::Green) + " " + after);
+                if (show_marks && after_marks.find('^') != std::string::npos)
+                    rows.push_back(blank_column + "   " + after_marks);
             }
             return rows;
         }
@@ -147,27 +185,12 @@ namespace eliz {
         };
     } // namespace
 
-    std::string render(const Diagnostic &diagnostic, std::string_view source, const Highlighter &highlighter) {
-        const auto [glyph, colour] = look_of(diagnostic.severity);
+    std::string render(const Diagnostic &diagnostic, std::string_view source, const Highlighter &highlighter,
+                       std::string_view counter) {
+        const Look look = look_of(diagnostic.severity);
+        const Colour colour = look.colour;
+        const Glyphs &draw = glyphs();
         const Label *primary = primary_label(diagnostic);
-
-        // ✖ message [code]                                   file:line:col
-        std::string out = console::colourise(glyph, colour, TextStyle::Bold) + " " +
-                          console::colourise(diagnostic.message, Colour::Default, TextStyle::Bold);
-        std::size_t used = 2 + display_width(diagnostic.message);
-        if (!diagnostic.code.empty()) {
-            out += console::colourise(std::format(" [{}]", diagnostic.code), Colour::BrightBlack);
-            used += 3 + diagnostic.code.size();
-        }
-        if (primary) {
-            std::size_t padding = 2; // at least this much, even after a long message
-            if (used + padding < header_width) padding = header_width - used;
-            out += std::string(padding, ' ');
-
-            const auto &at = primary->location;
-            out += console::colourise(std::format("{}:{}:{}", at.file, at.line, at.column), Colour::BrightBlack);
-        }
-        out += '\n';
 
         // why:, then every fix:, then every try:
         std::string_view file;
@@ -185,17 +208,62 @@ namespace eliz {
         add_suggestions(true, "fix: ", Colour::Green);
         add_suggestions(false, "try: ", Colour::Cyan);
 
+        // ╭─ ✖ message [code]                                file:line:col
+        // The ╭─ opens a box that ╰ closes, so each diagnostic is clearly its own block. A
+        // diagnostic with nothing under its header is a single line and needs no box.
+        const bool has_snippet = primary && !source.empty();
+        const bool has_body = has_snippet || !trailer.empty();
+
+        std::string out;
+        std::size_t used = 0; // columns taken so far, to push the location to the right
+        if (has_body) {
+            out += console::colourise(std::string(draw.open) + " ", colour);
+            used += 3;
+        }
+        // without colour an inverted badge would be invisible, so use the plain form instead
+        if (console::supports_colour(Stream::Err)) {
+            out += console::colourise(look.badge, colour, TextStyle::Inverse);
+            used += look.badge.size();
+        } else {
+            out += look.plain;
+            used += look.plain.size();
+        }
+        out += " ";
+        used += 1;
+
+        if (!counter.empty()) {
+            out += console::colourise(counter, Colour::BrightBlack) + "  ";
+            used += counter.size() + 2;
+        }
+
+        out += console::colourise(diagnostic.message, Colour::Default, TextStyle::Bold);
+        used += display_width(diagnostic.message);
+        if (!diagnostic.code.empty()) {
+            out += console::colourise(std::format(" [{}]", diagnostic.code), Colour::BrightBlack);
+            used += 3 + diagnostic.code.size();
+        }
+        if (primary) {
+            std::size_t padding = 2; // at least this much, even after a long message
+            if (used + padding < header_width) padding = header_width - used;
+            out += std::string(padding, ' ');
+
+            const auto &at = primary->location;
+            out += console::colourise(std::format("{}:{}:{}", at.file, at.line, at.column), Colour::BrightBlack);
+        }
+        out += '\n';
+
         // each trailer line starts with "├ ", except the last, which closes the box with "╰ "
         const auto close = [&] {
-            if (trailer.empty()) return console::colourise("╰─", colour) + '\n';
+            if (trailer.empty()) return console::colourise(draw.close_bare, colour) + '\n';
 
             std::string lines;
             for (std::size_t i = 0; i < trailer.size(); ++i) {
                 const bool is_last = i == trailer.size() - 1;
-                lines += console::colourise(is_last ? "╰ " : "├ ", colour) + trailer[i].text + '\n';
+                const std::string_view corner = is_last ? draw.close : draw.branch;
+                lines += console::colourise(std::string(corner) + " ", colour) + trailer[i].text + '\n';
 
                 // under the last line the box is already closed, so its rows get no bar
-                const std::string row_prefix = is_last ? "  " : console::colourise("│", colour) + " ";
+                const std::string row_prefix = is_last ? "  " : console::colourise(draw.bar, colour) + " ";
                 for (const auto &row : trailer[i].rows) lines += row_prefix + row + '\n';
             }
             return lines;
@@ -218,9 +286,10 @@ namespace eliz {
         const std::size_t number_width = std::to_string(shown.back()->location.line).size();
 
         // "│ 14 │ ": the outer bar in the severity's colour, the line number and inner bar dimmed
-        const auto bar = console::colourise("│", colour);
+        const auto bar = console::colourise(draw.bar, colour);
         const auto gutter = [&](std::string_view label) {
-            return bar + " " + console::colourise(std::format("{:>{}} │", label, number_width), Colour::BrightBlack) + " ";
+            const auto number_column = std::format("{:>{}} {}", label, number_width, draw.bar);
+            return bar + " " + console::colourise(number_column, Colour::BrightBlack) + " ";
         };
 
         const auto source_row = [&](std::uint32_t number) {
@@ -230,14 +299,14 @@ namespace eliz {
             return gutter(std::to_string(number)) + expand_tabs(code) + '\n'; // colour codes contain no tabs
         };
 
-        // ━━━ under the problem, ─── under related places
+        // ━━━ under the problem, ─── under related places (^^^ and --- in ASCII)
         const auto underline_row = [&](const Label &label) {
             const auto line = line_text(source, label.location.line);
             const auto [start, end] = byte_range(label.location, line);
             const std::size_t indent = display_width(line.substr(0, start));
             const std::size_t width = std::max<std::size_t>(1, display_width(line.substr(start, end - start)));
 
-            std::string mark = repeat(label.primary ? "━" : "─", width);
+            std::string mark = repeat(label.primary ? draw.problem : draw.related, width);
             if (!label.message.empty()) mark += " " + label.message;
             const Colour mark_colour = label.primary ? colour : Colour::Blue;
             return gutter("") + std::string(indent, ' ') + console::colourise(mark, mark_colour) + '\n';
@@ -251,7 +320,7 @@ namespace eliz {
                 if (previous != 0 && number - previous == 2)
                     out += source_row(previous + 1); // one line apart: showing it beats a ⋮
                 else if (previous != 0 && number - previous > 2)
-                    out += gutter("⋮") + '\n';
+                    out += gutter(draw.skipped) + '\n';
                 out += source_row(number);
                 previous = number;
             }

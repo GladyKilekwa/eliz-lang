@@ -1,5 +1,6 @@
 #include "Console.h"
 #include "Platform.h"
+#include "String.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -40,8 +41,6 @@ namespace eliz::console {
             if (handle == nullptr || handle == INVALID_HANDLE_VALUE || !GetConsoleMode(handle, &mode))
                 return false;
 
-            SetConsoleOutputCP(CP_UTF8);
-
             if (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING)
                 return true;
             return SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0; // fails before Windows 10
@@ -66,8 +65,46 @@ namespace eliz::console {
 #endif
         }
 
+        bool ascii_forced = false; // --ascii
+
+        // Whether box-drawing characters like ╭ and ━ will show up, not as garbage.
+        bool detect_unicode() {
+            const char *ascii = std::getenv("ELIZ_ASCII");
+            if (ascii && ascii[0] != '\0' && std::string_view(ascii) != "0") return false;
+
+#if ELIZ_OS_WINDOWS
+            // A console shows UTF-8 only after switching to it. Output to a file or pipe is just bytes,
+            // so UTF-8 is fine there.
+            DWORD mode = 0;
+            const bool is_console = GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode) ||
+                                    GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode);
+            if (!is_console) return true;
+            return SetConsoleOutputCP(CP_UTF8) != 0;
+#else
+            const char *term = std::getenv("TERM");
+            if (term && std::string_view(term) == "dumb") return false;
+
+            // The first of these that is set decides, the same order the C library uses.
+            for (const char *variable : {"LC_ALL", "LC_CTYPE", "LANG"}) {
+                const char *value = std::getenv(variable);
+                if (!value || value[0] == '\0') continue;
+
+                const std::string locale = to_lower(value);
+                return locale.find("utf-8") != std::string::npos || locale.find("utf8") != std::string::npos;
+            }
+            return false; // nothing set means the plain "C" locale, which is ASCII
+#endif
+        }
+
         std::ostream &stream_of(Stream stream) { return stream == Stream::Err ? std::cerr : std::cout; }
     } // namespace
+
+    void force_ascii() { ascii_forced = true; }
+
+    bool supports_unicode() {
+        static const bool supported = detect_unicode();
+        return supported && !ascii_forced;
+    }
 
     bool supports_colour(Stream stream) {
         static const bool out_supported = detect_colour(Stream::Out);
@@ -93,6 +130,7 @@ namespace eliz::console {
     }
 
     void print(Stream stream, std::string_view text) {
+        supports_unicode(); // the first call switches a Windows console to UTF-8, before anything is printed
         if (supports_colour(stream))
             stream_of(stream) << text;
         else

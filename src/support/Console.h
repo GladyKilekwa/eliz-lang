@@ -49,6 +49,7 @@ namespace eliz {
         Dim,
         Italic,
         Underline,
+        Inverse, // swaps the text and background colours
     };
 
     constexpr int ansi_code(TextStyle style) {
@@ -63,6 +64,8 @@ namespace eliz {
                 return 3;
             case TextStyle::Underline:
                 return 4;
+            case TextStyle::Inverse:
+                return 7;
         }
         return 0;
     }
@@ -83,5 +86,9 @@ namespace eliz {
         void print(std::string_view text);
 
         bool supports_colour(Stream stream);
+
+        // Whether characters like ╭ ━ │ will display. When not, use plain ASCII instead.
+        bool supports_unicode();
+        void force_ascii(); // for --ascii: supports_unicode() is false from now on
     } // namespace console
 } // namespace eliz

@@ -108,10 +108,11 @@ namespace eliz {
         std::size_t warning_count() const { return warning_count_; }
 
     private:
-        void print(const Diagnostic &diagnostic) const;
+        void print(const Diagnostic &diagnostic, std::string_view counter) const;
 
         std::vector<Diagnostic> pending_;
         std::map<std::string, std::string, std::less<>> sources_; // file name -> its text
+        bool printed_any_ = false; // to put blank lines between diagnostics, but not before the first
         Highlighter highlighter_;                                 // empty means plain text
         std::size_t error_count_ = 0;
         std::size_t warning_count_ = 0;

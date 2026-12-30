@@ -30,6 +30,8 @@ namespace eliz {
                     options.dump_tokens = true;
                 } else if (arg == "dump-ast") {
                     options.dump_ast = true;
+                } else if (arg == "ascii") {
+                    console::force_ascii(); // right away: warnings about later flags are drawn too
                 } else if (arg == "") {
                     // Program args
                     options.program_args.insert(options.program_args.end(), std::next(i), args.end());
