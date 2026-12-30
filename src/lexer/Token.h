@@ -1,6 +1,8 @@
 #pragma once
 
 #include "support/Diagnostic.h"
+#include <cstdint>
+#include <optional>
 #include <string_view>
 namespace eliz {
     enum class TokenKind : unsigned char {
@@ -86,6 +88,9 @@ namespace eliz {
     };
 
     std::string_view to_string(TokenKind kind);
+
+    // An Integer token's value: "1_000", "0xFF", "0b1010", "0d99". Nullopt if it doesn't fit in 64 bits.
+    std::optional<std::uint64_t> integer_value(std::string_view text);
 
     struct Token {
         TokenKind kind;

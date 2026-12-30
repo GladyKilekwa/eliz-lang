@@ -40,12 +40,24 @@ namespace eliz::ast {
 
     struct Param {
         std::string_view name;
-        Ptr<TypeExpr> type;        // null for self
+        Ptr<TypeExpr> type;        // null for self, and for a lambda's parameter written without one
         bool is_self = false;
         bool by_reference = false; // &self
         bool is_variadic = false;  // nums ...@i32, which is a @[]i32 inside the function
         SourceLocation location;   // from the & of &self
         SourceLocation name_location;
+    };
+
+    // funct(a @i32, b @i32) @bool = a < b, used as a value. It can't capture local variables.
+    // Defined here rather than in Expr.h because it needs Param and Stmt.
+    struct LambdaExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Lambda;
+        std::vector<Param> params;
+        Ptr<TypeExpr> return_type;    // null when left out: taken from the context or the `= expr`
+        Ptr<Stmt> body;               // `= expr` becomes a block with a return, as for functions
+        bool has_expression_body = false;
+
+        explicit LambdaExpr(SourceLocation at) : Expr(Kind, at) {}
     };
 
     struct FunctionDecl : Decl {

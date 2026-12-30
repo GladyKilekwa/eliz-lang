@@ -1,5 +1,9 @@
 #include "lexer/Token.h"
 
+#include <charconv>
+#include <string>
+#include <system_error>
+
 namespace eliz {
     std::string_view to_string(TokenKind kind) {
         switch (kind) {
@@ -74,5 +78,24 @@ namespace eliz {
             case TokenKind::Error: return "Error";
         }
         return "?";
+    }
+
+    std::optional<std::uint64_t> integer_value(std::string_view text) {
+        int base = 10;
+        if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'b' || text[1] == 'd')) {
+            base = text[1] == 'x' ? 16 : text[1] == 'b' ? 2 : 10;
+            text.remove_prefix(2);
+        }
+
+        std::string digits;
+        for (char c : text) {
+            if (c != '_') digits += c;
+        }
+
+        std::uint64_t value = 0;
+        const char *end = digits.data() + digits.size();
+        auto [stopped_at, error] = std::from_chars(digits.data(), end, value, base);
+        if (error != std::errc{} || stopped_at != end) return std::nullopt;
+        return value;
     }
 } // namespace eliz

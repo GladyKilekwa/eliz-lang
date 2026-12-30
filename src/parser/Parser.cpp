@@ -8,26 +8,6 @@
 
 namespace eliz {
     namespace {
-        // "1_000", "0xFF", "0b1010" or "0d99" to its value; nullopt if it doesn't fit in 64 bits.
-        std::optional<std::uint64_t> integer_value(std::string_view text) {
-            int base = 10;
-            if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'b' || text[1] == 'd')) {
-                base = text[1] == 'x' ? 16 : text[1] == 'b' ? 2 : 10;
-                text.remove_prefix(2);
-            }
-
-            std::string digits;
-            for (char c : text) {
-                if (c != '_') digits += c;
-            }
-
-            std::uint64_t value = 0;
-            const char *end = digits.data() + digits.size();
-            auto [stopped_at, error] = std::from_chars(digits.data(), end, value, base);
-            if (error != std::errc{} || stopped_at != end) return std::nullopt;
-            return value;
-        }
-
         constexpr int comparison_precedence = 2;
 
         // Higher binds tighter. -1: not a binary operator, so the expression ends there.
@@ -330,14 +310,8 @@ namespace eliz {
             func->body = parse_block();
             if (!func->body) return nullptr;
         } else if (match(TokenKind::Eq)) {
-            // = expression is short for { return expression }
-            auto value = parse_expression();
-            if (!value) return nullptr;
-            auto block = std::make_unique<ast::BlockStmt>(value->location);
-            auto ret = std::make_unique<ast::ReturnStmt>(value->location);
-            ret->value = std::move(value);
-            block->statements.push_back(std::move(ret));
-            func->body = std::move(block);
+            func->body = parse_expression_body();
+            if (!func->body) return nullptr;
             expect_statement_end();
         } else {
             expect_statement_end(); // declared only: funct puts(s @*u8) @i32;
@@ -530,7 +504,7 @@ namespace eliz {
     }
 
     // After the (, up to and including the ). Parameters: name @T, self, &self, name ...@T, and a bare ... last.
-    std::vector<ast::Param> Parser::parse_params(bool &is_c_variadic) {
+    std::vector<ast::Param> Parser::parse_params(bool &is_c_variadic, bool types_optional) {
         std::vector<ast::Param> params;
 
         while (!check(TokenKind::RParen) && !check(TokenKind::EndOfFile)) {
@@ -562,9 +536,12 @@ namespace eliz {
                 if (param.by_reference) diags_.error("reference-param", "'&' is only for '&self'; use a pointer type such as @*i32", param.location);
                 param.is_variadic = match(TokenKind::Ellipsis); // nums ...@i32
 
-                if (!expect(TokenKind::At, "'@' and the parameter's type")) return params;
-                param.type = parse_type();
-                if (!param.type) return params;
+                const bool type_left_out = types_optional && !param.is_variadic && !check(TokenKind::At);
+                if (!type_left_out) {
+                    if (!expect(TokenKind::At, "'@' and the parameter's type")) return params;
+                    param.type = parse_type();
+                    if (!param.type) return params;
+                }
             }
 
             if (!params.empty() && params.back().is_variadic) {
@@ -784,6 +761,7 @@ namespace eliz {
     ast::Ptr<ast::Expr> Parser::parse_expression(int min_precedence) {
         auto lhs = parse_unary();
         if (!lhs) return nullptr;
+        const SourceLocation start = lhs->span;
 
         while (true) {
             const Token &op = peek();
@@ -804,6 +782,7 @@ namespace eliz {
             binary->op = op.kind;
             binary->lhs = std::move(lhs);
             binary->rhs = std::move(rhs);
+            set_span(*binary, start);
             lhs = std::move(binary);
         }
         return lhs;
@@ -811,6 +790,7 @@ namespace eliz {
 
     ast::Ptr<ast::Expr> Parser::parse_unary() {
         const Token &op = peek();
+        const SourceLocation start = op.location;
         switch (op.kind) {
             case TokenKind::Minus:
             case TokenKind::Bang:
@@ -822,17 +802,20 @@ namespace eliz {
                 unary->op = op.kind;
                 unary->operand = parse_unary(); // -(-x), *(*p)
                 if (!unary->operand) return nullptr;
+                set_span(*unary, start);
                 return unary;
             }
             default: {
                 auto primary = parse_primary();
                 if (!primary) return nullptr;
+                set_span(*primary, start);
                 return parse_postfix(std::move(primary));
             }
         }
     }
 
     ast::Ptr<ast::Expr> Parser::parse_postfix(ast::Ptr<ast::Expr> expr) {
+        const SourceLocation start = expr->span; // a.b(c)[d] all starts where a does
         while (!peek().newline_before) {
             const SourceLocation at = peek().location;
 
@@ -840,6 +823,7 @@ namespace eliz {
                 auto call = std::make_unique<ast::CallExpr>(at);
                 call->callee = std::move(expr);
                 if (!parse_arguments(call->args)) return nullptr;
+                set_span(*call, start);
                 expr = std::move(call);
             } else if (match(TokenKind::Dot)) {
                 const Token &member = peek();
@@ -847,6 +831,7 @@ namespace eliz {
                 auto access = std::make_unique<ast::MemberExpr>(at);
                 access->object = std::move(expr);
                 access->member = member.text;
+                set_span(*access, start);
                 expr = std::move(access);
             } else if (match(TokenKind::LBracket)) {
                 auto index = std::make_unique<ast::IndexExpr>(at);
@@ -854,6 +839,7 @@ namespace eliz {
                 index->index = parse_expression();
                 if (!index->index) return nullptr;
                 if (!expect(TokenKind::RBracket, "']' after the index")) return nullptr;
+                set_span(*index, start);
                 expr = std::move(index);
             } else {
                 break;
@@ -920,6 +906,9 @@ namespace eliz {
             case TokenKind::If:
                 advance();
                 return parse_if_expr();
+            case TokenKind::Funct:
+                advance();
+                return parse_lambda();
             case TokenKind::LParen:
                 advance();
                 return parse_paren();
@@ -935,6 +924,66 @@ namespace eliz {
                 diags_.error("expected-expression", std::format("Expected an expression but found '{}' instead", token.text), at);
                 return nullptr;
         }
+    }
+
+    // funct(a @i32, b) @bool = a < b, or with a { } body. The funct is already consumed.
+    ast::Ptr<ast::Expr> Parser::parse_lambda() {
+        auto lambda = std::make_unique<ast::LambdaExpr>(previous().location);
+
+        if (check(TokenKind::Identifier)) {
+            diags_.error("nested-function",
+                         std::format("A function can't be declared inside other code; make it a value instead: "
+                                     "var {} = funct(...) {{ ... }}",
+                                     peek().text),
+                         peek().location);
+            return nullptr;
+        }
+        if (!expect(TokenKind::LParen, "'(' after funct")) return nullptr;
+
+        bool is_c_variadic = false;
+        const auto errors = diags_.error_count();
+        lambda->params = parse_params(is_c_variadic, true);
+        if (diags_.error_count() > errors) return nullptr;
+        if (is_c_variadic) {
+            diags_.error("bare-variadic", "A lambda can't use a bare '...'; give it a type instead, as in args ...@i32",
+                         lambda->location);
+            return nullptr;
+        }
+
+        if (match(TokenKind::At)) {
+            lambda->return_type = parse_type();
+            if (!lambda->return_type) return nullptr;
+        }
+
+        if (match(TokenKind::Eq)) {
+            lambda->body = parse_expression_body();
+            lambda->has_expression_body = true;
+        } else if (check(TokenKind::LBrace)) {
+            lambda->body = parse_block();
+        } else {
+            expect(TokenKind::LBrace, "'{' or '=' and the lambda's body");
+            return nullptr;
+        }
+        if (!lambda->body) return nullptr;
+        return lambda;
+    }
+
+    ast::Ptr<ast::Stmt> Parser::parse_expression_body() {
+        auto value = parse_expression();
+        if (!value) return nullptr;
+
+        auto block = std::make_unique<ast::BlockStmt>(value->location);
+        auto ret = std::make_unique<ast::ReturnStmt>(value->location);
+        ret->value = std::move(value);
+        block->statements.push_back(std::move(ret));
+        return block;
+    }
+
+    void Parser::set_span(ast::Expr &expr, const SourceLocation &start) {
+        const SourceLocation &last = previous().location;
+        expr.span = start;
+        expr.span.length = 0; // across lines only the start is known
+        if (last.line == start.line) expr.span.length = last.column + last.length - start.column;
     }
 
     ast::Ptr<ast::Expr> Parser::parse_name() {
@@ -1104,6 +1153,30 @@ namespace eliz {
             return tuple;
         }
 
+        // funct(i32, i32) bool
+        if (match(TokenKind::Funct)) {
+            auto function = std::make_unique<ast::FunctionType>(at);
+            if (!expect(TokenKind::LParen, "'(' after funct")) return nullptr;
+            while (!check(TokenKind::RParen) && !check(TokenKind::EndOfFile)) {
+                auto param = parse_type();
+                if (!param) return nullptr;
+                function->params.push_back(std::move(param));
+                if (!match(TokenKind::Comma)) break;
+            }
+            if (!expect(TokenKind::RParen, "')' or ','")) return nullptr;
+
+            // the result type, if one follows on the same line: funct(i32) bool
+            const TokenKind next = peek().kind;
+            const bool starts_a_type = next == TokenKind::Identifier || next == TokenKind::Star ||
+                                       next == TokenKind::LBracket || next == TokenKind::LParen ||
+                                       next == TokenKind::Funct;
+            if (starts_a_type && !peek().newline_before) {
+                function->result = parse_type();
+                if (!function->result) return nullptr;
+            }
+            return function;
+        }
+
         // i32, Point, Geometry::Vec2, Pair<A, B>
         if (check(TokenKind::Identifier)) {
             auto named = std::make_unique<ast::NamedType>(at);
@@ -1114,6 +1187,10 @@ namespace eliz {
                 if (!expect(TokenKind::Identifier, "a name after '::'")) return nullptr;
                 named->path.push_back(part.text);
             }
+
+            // underline all of Geometry::Vec2, not just Geometry (a path is always on one line)
+            const SourceLocation &last = previous().location;
+            if (last.line == at.line) named->location.length = last.column + last.length - at.column;
 
             if (match(TokenKind::Lt)) {
                 do {

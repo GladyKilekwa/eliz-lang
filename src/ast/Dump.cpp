@@ -75,6 +75,12 @@ namespace eliz::ast {
                 }
                 case TypeExpr::Kind::Slice: return "[]" + type_text(as<SliceType>(type)->element.get());
                 case TypeExpr::Kind::Tuple: return "(" + type_list(as<TupleType>(type)->elements) + ")";
+                case TypeExpr::Kind::Function: {
+                    const auto &function = *as<FunctionType>(type);
+                    std::string text = "funct(" + type_list(function.params) + ")";
+                    if (function.result) text += " " + type_text(function.result.get());
+                    return text;
+                }
             }
             return "?";
         }
@@ -90,21 +96,29 @@ namespace eliz::ast {
             return text + ">";
         }
 
-        std::string signature(const FunctionDecl &function) {
-            std::string text = std::format("{}{}(", function.name, generics_text(function.generic_params));
-            for (std::size_t i = 0; i < function.params.size(); i++) {
-                const Param &param = function.params[i];
+        // (a @i32, b) @bool: the parameter list and return type, for functions and lambdas
+        std::string params_text(const std::vector<Param> &params, bool is_c_variadic, const TypeExpr *return_type) {
+            std::string text = "(";
+            for (std::size_t i = 0; i < params.size(); i++) {
+                const Param &param = params[i];
                 if (i > 0) text += ", ";
                 if (param.is_self) {
                     text += param.by_reference ? "&self" : "self";
+                } else if (!param.type) {
+                    text += param.name; // a lambda's, typed by its context
                 } else {
                     text += std::format("{} {}@{}", param.name, param.is_variadic ? "..." : "", type_text(param.type.get()));
                 }
             }
-            if (function.is_c_variadic) text += function.params.empty() ? "..." : ", ...";
+            if (is_c_variadic) text += params.empty() ? "..." : ", ...";
             text += ")";
-            if (function.return_type) text += " @" + type_text(function.return_type.get());
+            if (return_type) text += " @" + type_text(return_type);
             return text;
+        }
+
+        std::string signature(const FunctionDecl &function) {
+            return std::format("{}{}", function.name, generics_text(function.generic_params)) +
+                   params_text(function.params, function.is_c_variadic, function.return_type.get());
         }
 
         class Printer {
@@ -329,6 +343,11 @@ namespace eliz::ast {
                         return line(list.type ? "Init @" + type_text(list.type.get()) : "Init", children);
                     }
                     case Expr::Kind::Sizeof: return line("Sizeof @" + type_text(as<SizeofExpr>(e)->type.get()));
+                    case Expr::Kind::Lambda: {
+                        const auto &lambda = *as<LambdaExpr>(e);
+                        return line("Lambda funct" + params_text(lambda.params, false, lambda.return_type.get()),
+                                    {[&](bool l) { stmt(lambda.body.get(), l); }});
+                    }
                 }
             }
         };

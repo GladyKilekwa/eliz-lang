@@ -12,11 +12,12 @@ namespace eliz::ast {
         enum class Kind {
             Integer, Float, String, Char, Bool, Null,
             Name, Unary, Binary, Call, Member, Index,
-            If, Tuple, Construct, InitList, Sizeof,
+            If, Tuple, Construct, InitList, Sizeof, Lambda,
         };
 
         const Kind kind;
-        SourceLocation location;
+        SourceLocation location; // what errors point at: the operator in a + b, the ( of a call
+        SourceLocation span;     // the whole expression; length 0 when it runs over several lines
 
         virtual ~Expr() = default;
 

@@ -36,7 +36,9 @@ namespace eliz {
         ast::Ptr<ast::AliasDecl> parse_alias();
         ast::Ptr<ast::VarDecl> parse_var_decl(); // global, or const at the top level
         std::vector<ast::GenericParam> parse_generic_params(); // <A, B: Shape>
-        std::vector<ast::Param> parse_params(bool &is_c_variadic);
+        // types_optional: a lambda's parameter types may come from the context, funct(a, b) = a < b
+        std::vector<ast::Param> parse_params(bool &is_c_variadic, bool types_optional = false);
+        ast::Ptr<ast::Stmt> parse_expression_body(); // = expr, as a block that returns it
         bool parse_member_functions(std::vector<ast::Ptr<ast::FunctionDecl>> &functions, std::string_view where); // { funct ... }
 
         // ---- Statements ----
@@ -53,6 +55,8 @@ namespace eliz {
         ast::Ptr<ast::Expr> parse_unary();
         ast::Ptr<ast::Expr> parse_postfix(ast::Ptr<ast::Expr> expr); // calls, .member, [index]
         ast::Ptr<ast::Expr> parse_primary();
+        ast::Ptr<ast::Expr> parse_lambda(); // funct(a @i32) @i32 = a * 2
+        void set_span(ast::Expr &expr, const SourceLocation &start); // from start to the token just read
         ast::Ptr<ast::Expr> parse_name();        // x, IO::println, max!<i64>
         // Each of these is called after its first token (@, if, (, {) has been consumed.
         ast::Ptr<ast::Expr> parse_typed_value(); // @i64(0), @Point { ... }
