@@ -1,0 +1,340 @@
+#include "ast/Dump.h"
+#include <format>
+#include <functional>
+#include <print>
+#include <string>
+#include <vector>
+
+namespace eliz::ast {
+    namespace {
+        std::string_view op_text(TokenKind kind) {
+            switch (kind) {
+                case TokenKind::Plus: return "+";
+                case TokenKind::Minus: return "-";
+                case TokenKind::Star: return "*";
+                case TokenKind::Slash: return "/";
+                case TokenKind::Percent: return "%";
+                case TokenKind::Amp: return "&";
+                case TokenKind::Pipe: return "|";
+                case TokenKind::Caret: return "^";
+                case TokenKind::Tilde: return "~";
+                case TokenKind::Bang: return "!";
+                case TokenKind::LtLt: return "<<";
+                case TokenKind::GtGt: return ">>";
+                case TokenKind::EqEq: return "==";
+                case TokenKind::BangEq: return "!=";
+                case TokenKind::Lt: return "<";
+                case TokenKind::LtEq: return "<=";
+                case TokenKind::Gt: return ">";
+                case TokenKind::GtEq: return ">=";
+                case TokenKind::AmpAmp: return "&&";
+                case TokenKind::PipePipe: return "||";
+                case TokenKind::Eq: return "=";
+                case TokenKind::PlusEq: return "+=";
+                case TokenKind::MinusEq: return "-=";
+                case TokenKind::StarEq: return "*=";
+                case TokenKind::SlashEq: return "/=";
+                default: return to_string(kind);
+            }
+        }
+
+        std::string join(const std::vector<std::string_view> &parts, std::string_view separator) {
+            std::string text;
+            for (std::size_t i = 0; i < parts.size(); i++) {
+                if (i > 0) text += separator;
+                text += parts[i];
+            }
+            return text;
+        }
+
+        // Types are short, so they're printed on one line: @*[4]Pair<i32, f64>
+        std::string type_text(const TypeExpr *type);
+
+        std::string type_list(const std::vector<Ptr<TypeExpr>> &types) {
+            std::string text;
+            for (std::size_t i = 0; i < types.size(); i++) {
+                if (i > 0) text += ", ";
+                text += type_text(types[i].get());
+            }
+            return text;
+        }
+
+        std::string type_text(const TypeExpr *type) {
+            if (!type) return "<missing>";
+            switch (type->kind) {
+                case TypeExpr::Kind::Named: {
+                    const auto &named = *as<NamedType>(type);
+                    std::string text = join(named.path, "::");
+                    if (!named.generic_args.empty()) text += "<" + type_list(named.generic_args) + ">";
+                    return text;
+                }
+                case TypeExpr::Kind::Pointer: return "*" + type_text(as<PointerType>(type)->pointee.get());
+                case TypeExpr::Kind::Array: {
+                    const auto &array = *as<ArrayType>(type);
+                    return std::format("[{}]{}", array.length, type_text(array.element.get()));
+                }
+                case TypeExpr::Kind::Slice: return "[]" + type_text(as<SliceType>(type)->element.get());
+                case TypeExpr::Kind::Tuple: return "(" + type_list(as<TupleType>(type)->elements) + ")";
+            }
+            return "?";
+        }
+
+        std::string generics_text(const std::vector<GenericParam> &params) {
+            if (params.empty()) return "";
+            std::string text = "<";
+            for (std::size_t i = 0; i < params.size(); i++) {
+                if (i > 0) text += ", ";
+                text += params[i].name;
+                if (!params[i].constraints.empty()) text += ": " + type_list(params[i].constraints);
+            }
+            return text + ">";
+        }
+
+        std::string signature(const FunctionDecl &function) {
+            std::string text = std::format("{}{}(", function.name, generics_text(function.generic_params));
+            for (std::size_t i = 0; i < function.params.size(); i++) {
+                const Param &param = function.params[i];
+                if (i > 0) text += ", ";
+                if (param.is_self) {
+                    text += param.by_reference ? "&self" : "self";
+                } else {
+                    text += std::format("{} {}@{}", param.name, param.is_variadic ? "..." : "", type_text(param.type.get()));
+                }
+            }
+            if (function.is_c_variadic) text += function.params.empty() ? "..." : ", ...";
+            text += ")";
+            if (function.return_type) text += " @" + type_text(function.return_type.get());
+            return text;
+        }
+
+        class Printer {
+        public:
+            void file(const File &file, std::string_view file_name) {
+                std::println("File {}{}", file_name, file.module_name.empty() ? "" : std::format(" (module {})", file.module_name));
+
+                std::vector<Child> children;
+                for (const auto &attribute : file.attributes) {
+                    children.push_back([&](bool last) { this->attribute(attribute, last); });
+                }
+                for (const auto &import : file.imports) {
+                    children.push_back([&](bool last) {
+                        node(last, std::format("Import \"{}\"{}", import.path, import.alias.empty() ? "" : std::format(" as {}", import.alias)));
+                    });
+                }
+                for (const auto &d : file.decls) {
+                    children.push_back([&](bool last) { decl(d.get(), last); });
+                }
+                print_children(children);
+            }
+
+        private:
+            using Child = std::function<void(bool last)>;
+            std::string prefix_;
+
+            void print_children(const std::vector<Child> &children) {
+                for (std::size_t i = 0; i < children.size(); i++) children[i](i + 1 == children.size());
+            }
+
+            // One line of the tree, then its children indented below it.
+            void node(bool last, std::string_view text, const std::vector<Child> &children = {}) {
+                std::println("{}{}{}", prefix_, last ? "└─ " : "├─ ", text);
+                const std::string saved = prefix_;
+                prefix_ += last ? "   " : "│  ";
+                print_children(children);
+                prefix_ = saved;
+            }
+
+            void attribute(const Attribute &attribute, bool last) {
+                if (attribute.type) {
+                    node(last, std::format("#({}: @{})", attribute.name, type_text(attribute.type.get())));
+                } else if (attribute.value) {
+                    node(last, std::format("#({}:)", attribute.name), {[&](bool l) { expr(attribute.value.get(), l); }});
+                } else {
+                    node(last, std::format("#({})", attribute.name));
+                }
+            }
+
+            std::vector<Child> attribute_children(const Decl &d) {
+                std::vector<Child> children;
+                for (const auto &a : d.attributes) children.push_back([&](bool last) { attribute(a, last); });
+                return children;
+            }
+
+            void decl(const Decl *d, bool last) {
+                if (!d) return node(last, "<missing>");
+                const std::string pub = d->is_pub ? "pub " : "";
+                auto children = attribute_children(*d);
+
+                switch (d->kind) {
+                    case Decl::Kind::Function: {
+                        const auto &function = *as<FunctionDecl>(d);
+                        if (function.body) children.push_back([&](bool l) { stmt(function.body.get(), l); });
+                        return node(last, pub + "Function " + signature(function) + (function.body ? "" : ";"), children);
+                    }
+                    case Decl::Kind::Struct: {
+                        const auto &s = *as<StructDecl>(d);
+                        for (const auto &field : s.fields) {
+                            children.push_back([&](bool l) {
+                                node(l, std::format("{}{} @{}", field.is_pub ? "pub " : "", field.name, type_text(field.type.get())));
+                            });
+                        }
+                        return node(last, std::format("{}Struct {}{}{}", pub, s.name, generics_text(s.generic_params), s.is_opaque ? ";" : ""), children);
+                    }
+                    case Decl::Kind::Interface: {
+                        const auto &interface = *as<InterfaceDecl>(d);
+                        for (const auto &f : interface.functions) children.push_back([&](bool l) { decl(f.get(), l); });
+                        return node(last, std::format("{}Interface {}{}", pub, interface.name, generics_text(interface.generic_params)), children);
+                    }
+                    case Decl::Kind::Extend: {
+                        const auto &extend = *as<ExtendDecl>(d);
+                        for (const auto &f : extend.functions) children.push_back([&](bool l) { decl(f.get(), l); });
+                        const std::string conformance = extend.interface ? ": " + type_text(extend.interface.get()) : "";
+                        return node(last, "Extend " + type_text(extend.type.get()) + conformance, children);
+                    }
+                    case Decl::Kind::Alias: {
+                        const auto &alias = *as<AliasDecl>(d);
+                        const std::string target = alias.type ? "@" + type_text(alias.type.get())
+                                                   : alias.target ? join(alias.target->path, "::")
+                                                                  : "<missing>";
+                        return node(last, std::format("{}Alias {} = {}", pub, alias.name, target), children);
+                    }
+                    case Decl::Kind::Var: {
+                        const auto &var = *as<VarDecl>(d);
+                        if (var.variable.value) children.push_back([&](bool l) { expr(var.variable.value.get(), l); });
+                        return node(last, pub + variable_text(var.variable, var.variable.is_const ? "Const" : "Global"), children);
+                    }
+                }
+            }
+
+            static std::string variable_text(const Variable &variable, std::string_view keyword) {
+                return std::format("{} {}{}", keyword, variable.name, variable.type ? " @" + type_text(variable.type.get()) : "");
+            }
+
+            void stmt(const Stmt *s, bool last) {
+                if (!s) return node(last, "<missing>");
+                switch (s->kind) {
+                    case Stmt::Kind::Block: {
+                        std::vector<Child> children;
+                        for (const auto &c : as<BlockStmt>(s)->statements) children.push_back([&](bool l) { stmt(c.get(), l); });
+                        return node(last, "Block", children);
+                    }
+                    case Stmt::Kind::Expr: return expr(as<ExprStmt>(s)->expr.get(), last);
+                    case Stmt::Kind::Var: {
+                        const auto &variable = as<VarStmt>(s)->variable;
+                        std::vector<Child> children;
+                        if (variable.value) children.push_back([&](bool l) { expr(variable.value.get(), l); });
+                        return node(last, variable_text(variable, variable.is_const ? "Const" : "Var"), children);
+                    }
+                    case Stmt::Kind::Assign: {
+                        const auto &assign = *as<AssignStmt>(s);
+                        return node(last, std::format("Assign {}", op_text(assign.op)),
+                                    {[&](bool l) { expr(assign.target.get(), l); }, [&](bool l) { expr(assign.value.get(), l); }});
+                    }
+                    case Stmt::Kind::If: {
+                        const auto &i = *as<IfStmt>(s);
+                        std::vector<Child> children{[&](bool l) { expr(i.condition.get(), l); },
+                                                    [&](bool l) { stmt(i.then_branch.get(), l); }};
+                        if (i.else_branch) children.push_back([&](bool l) { node(l, "Else", {[&](bool l2) { stmt(i.else_branch.get(), l2); }}); });
+                        return node(last, "If", children);
+                    }
+                    case Stmt::Kind::While: {
+                        const auto &w = *as<WhileStmt>(s);
+                        return node(last, "While", {[&](bool l) { expr(w.condition.get(), l); }, [&](bool l) { stmt(w.body.get(), l); }});
+                    }
+                    case Stmt::Kind::Return: {
+                        const auto &r = *as<ReturnStmt>(s);
+                        if (!r.value) return node(last, "Return");
+                        return node(last, "Return", {[&](bool l) { expr(r.value.get(), l); }});
+                    }
+                    case Stmt::Kind::Break: return node(last, "Break");
+                    case Stmt::Kind::Continue: return node(last, "Continue");
+                    case Stmt::Kind::Defer: return node(last, "Defer", {[&](bool l) { stmt(as<DeferStmt>(s)->body.get(), l); }});
+                }
+            }
+
+            // tag goes in front of the line, for named initialiser fields: "x: Integer 3"
+            void expr(const Expr *e, bool last, std::string_view tag = "") {
+                if (!e) return node(last, std::format("{}<missing>", tag));
+                const auto line = [&](std::string_view text, const std::vector<Child> &children = {}) {
+                    node(last, std::format("{}{}", tag, text), children);
+                };
+
+                switch (e->kind) {
+                    case Expr::Kind::Integer: return line(std::format("Integer {}", as<IntegerExpr>(e)->text));
+                    case Expr::Kind::Float: return line(std::format("Float {}", as<FloatExpr>(e)->text));
+                    case Expr::Kind::String: return line(std::format("String {}", as<StringExpr>(e)->text));
+                    case Expr::Kind::Char: return line(std::format("Char {}", as<CharExpr>(e)->text));
+                    case Expr::Kind::Bool: return line(as<BoolExpr>(e)->value ? "Bool true" : "Bool false");
+                    case Expr::Kind::Null: return line("Null");
+                    case Expr::Kind::Name: {
+                        const auto &name = *as<NameExpr>(e);
+                        std::string text = join(name.path, "::");
+                        if (!name.generic_args.empty()) text += "!<" + type_list(name.generic_args) + ">";
+                        return line("Name " + text);
+                    }
+                    case Expr::Kind::Unary: {
+                        const auto &unary = *as<UnaryExpr>(e);
+                        return line(std::format("Unary {}", op_text(unary.op)), {[&](bool l) { expr(unary.operand.get(), l); }});
+                    }
+                    case Expr::Kind::Binary: {
+                        const auto &binary = *as<BinaryExpr>(e);
+                        return line(std::format("Binary {}", op_text(binary.op)),
+                                    {[&](bool l) { expr(binary.lhs.get(), l); }, [&](bool l) { expr(binary.rhs.get(), l); }});
+                    }
+                    case Expr::Kind::Call: {
+                        const auto &call = *as<CallExpr>(e);
+                        std::vector<Child> children;
+                        std::string text = "Call";
+                        if (const auto *callee = as<NameExpr>(call.callee.get()); callee && callee->generic_args.empty()) {
+                            text += " " + join(callee->path, "::"); // the common case, on one line
+                        } else {
+                            children.push_back([&](bool l) { expr(call.callee.get(), l); });
+                        }
+                        for (const auto &arg : call.args) children.push_back([&](bool l) { expr(arg.get(), l); });
+                        return line(text, children);
+                    }
+                    case Expr::Kind::Member: {
+                        const auto &member = *as<MemberExpr>(e);
+                        return line(std::format("Member .{}", member.member), {[&](bool l) { expr(member.object.get(), l); }});
+                    }
+                    case Expr::Kind::Index: {
+                        const auto &index = *as<IndexExpr>(e);
+                        return line("Index", {[&](bool l) { expr(index.object.get(), l); }, [&](bool l) { expr(index.index.get(), l); }});
+                    }
+                    case Expr::Kind::If: {
+                        const auto &i = *as<IfExpr>(e);
+                        return line("If", {[&](bool l) { expr(i.condition.get(), l, "condition: "); },
+                                           [&](bool l) { expr(i.then_value.get(), l, "then: "); },
+                                           [&](bool l) { expr(i.else_value.get(), l, "else: "); }});
+                    }
+                    case Expr::Kind::Tuple: {
+                        std::vector<Child> children;
+                        for (const auto &element : as<TupleExpr>(e)->elements) children.push_back([&](bool l) { expr(element.get(), l); });
+                        return line("Tuple", children);
+                    }
+                    case Expr::Kind::Construct: {
+                        const auto &construct = *as<ConstructExpr>(e);
+                        std::vector<Child> children;
+                        for (const auto &arg : construct.args) children.push_back([&](bool l) { expr(arg.get(), l); });
+                        return line("Construct @" + type_text(construct.type.get()), children);
+                    }
+                    case Expr::Kind::InitList: {
+                        const auto &list = *as<InitListExpr>(e);
+                        std::vector<Child> children;
+                        for (const auto &element : list.elements) {
+                            children.push_back([&](bool l) {
+                                expr(element.value.get(), l, element.field.empty() ? "" : std::format("{}: ", element.field));
+                            });
+                        }
+                        return line(list.type ? "Init @" + type_text(list.type.get()) : "Init", children);
+                    }
+                    case Expr::Kind::Sizeof: return line("Sizeof @" + type_text(as<SizeofExpr>(e)->type.get()));
+                }
+            }
+        };
+    } // namespace
+
+    void dump(const File &file, std::string_view file_name) {
+        Printer().file(file, file_name);
+    }
+} // namespace eliz::ast

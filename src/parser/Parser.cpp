@@ -1,11 +1,117 @@
 #include "parser/Parser.h"
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
+#include <format>
+#include <optional>
+#include <string>
 
 namespace eliz {
+    namespace {
+        // "1_000", "0xFF", "0b1010" or "0d99" to its value; nullopt if it doesn't fit in 64 bits.
+        std::optional<std::uint64_t> integer_value(std::string_view text) {
+            int base = 10;
+            if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'b' || text[1] == 'd')) {
+                base = text[1] == 'x' ? 16 : text[1] == 'b' ? 2 : 10;
+                text.remove_prefix(2);
+            }
+
+            std::string digits;
+            for (char c : text) {
+                if (c != '_') digits += c;
+            }
+
+            std::uint64_t value = 0;
+            const char *end = digits.data() + digits.size();
+            auto [stopped_at, error] = std::from_chars(digits.data(), end, value, base);
+            if (error != std::errc{} || stopped_at != end) return std::nullopt;
+            return value;
+        }
+
+        constexpr int comparison_precedence = 2;
+
+        // Higher binds tighter. -1: not a binary operator, so the expression ends there.
+        int binary_precedence(TokenKind kind) {
+            switch (kind) {
+                case TokenKind::Star:
+                case TokenKind::Slash:
+                case TokenKind::Percent: return 7;
+                case TokenKind::Plus:
+                case TokenKind::Minus: return 6;
+                case TokenKind::LtLt:
+                case TokenKind::GtGt: return 5;
+                case TokenKind::Amp: return 4;
+                case TokenKind::Caret:
+                case TokenKind::Pipe: return 3;
+                case TokenKind::EqEq:
+                case TokenKind::BangEq:
+                case TokenKind::Lt:
+                case TokenKind::LtEq:
+                case TokenKind::Gt:
+                case TokenKind::GtEq: return comparison_precedence;
+                case TokenKind::AmpAmp: return 1;
+                case TokenKind::PipePipe: return 0;
+                default: return -1;
+            }
+        }
+
+        bool starts_declaration(TokenKind kind) {
+            switch (kind) {
+                case TokenKind::Funct:
+                case TokenKind::Struct:
+                case TokenKind::Interface:
+                case TokenKind::Extend:
+                case TokenKind::Alias:
+                case TokenKind::Global:
+                case TokenKind::Const:
+                case TokenKind::Pub:
+                case TokenKind::Hash:
+                case TokenKind::Import: return true; // misplaced, but should still get its own error
+                default: return false;
+            }
+        }
+
+        bool is_comparison(const ast::Expr &expr) {
+            const auto *binary = ast::as<ast::BinaryExpr>(&expr);
+            return binary && binary_precedence(binary->op) == comparison_precedence;
+        }
+    } // namespace
+
     Parser::Parser(std::span<const Token> tokens, Diagnostics &diags) : tokens_(tokens), diags_(diags) {}
 
     ast::File Parser::parse_file() {
         ast::File file;
+
+        auto attributes = parse_attributes();
+
+        if (match(TokenKind::Module)) {
+            file.attributes = std::move(attributes);
+            attributes.clear();
+
+            const Token &name = peek();
+            if (expect(TokenKind::Identifier, "a module name")) file.module_name = name.text;
+            expect_statement_end();
+        }
+
+        while (check(TokenKind::Import)) {
+            file.imports.push_back(parse_import());
+        }
+
+        while (!check(TokenKind::EndOfFile)) {
+            const std::size_t start = pos_;
+
+            if (attributes.empty()) attributes = parse_attributes();
+            if (auto decl = parse_declaration(std::move(attributes))) {
+                file.decls.push_back(std::move(decl));
+            } else {
+                synchronise();
+                match(TokenKind::RBrace); // the end of the declaration that went wrong
+            }
+            attributes.clear();
+
+            if (pos_ == start) advance(); // never get stuck on a token nothing can parse
+        }
+
         return file;
     }
 
@@ -36,134 +142,977 @@ namespace eliz {
     }
 
     bool Parser::expect(TokenKind kind, std::string_view what) {
-        return false;
+        if (match(kind))
+            return true;
+        else {
+            diags_.error(std::format("Expected {} but found '{}' instead", what, peek().text), peek().location);
+            return false;
+        }
     }
 
-    void Parser::synchronise() {}
+    // After a broken declaration: skip to the next line that starts a declaration, or to
+    // the } that closes the body we're in (an extend or interface). Braces opened while
+    // skipping are skipped whole.
+    void Parser::synchronise() {
+        int depth = 0;
 
+        while (!check(TokenKind::EndOfFile)) {
+            if (depth == 0 && peek().newline_before && starts_declaration(peek().kind)) return;
+            if (depth == 0 && check(TokenKind::RBrace)) return;
+            if (check(TokenKind::LBrace)) depth++;
+            if (check(TokenKind::RBrace)) depth--;
+            advance();
+        }
+    }
+
+    // Go's rule: a newline ends a statement. A line ending in an operator never gets
+    // here, because the expression parser carries on to the next line first.
     bool Parser::at_statement_end() const {
-        return false;
+        return check(TokenKind::Semicolon) || check(TokenKind::RBrace) || check(TokenKind::EndOfFile) ||
+               peek().newline_before;
     }
 
-    void Parser::expect_statement_end() {}
+    void Parser::expect_statement_end() {
+        if (match(TokenKind::Semicolon) || at_statement_end()) return;
+        diags_.error(std::format("Expected a new line or ';' but found '{}' instead", peek().text), peek().location);
+    }
 
     // ---- Declarations ----------------------------------------------------------------
 
     std::vector<ast::Attribute> Parser::parse_attributes() {
-        return {};
+        std::vector<ast::Attribute> attrs;
+
+        while (peek().kind == TokenKind::Hash && peek(1).kind == TokenKind::LParen) {
+            advance();
+            advance();
+            do {
+                std::string_view name;
+                ast::Ptr<ast::TypeExpr> type;
+                ast::Ptr<ast::Expr> value;
+
+                const Token &name_token = peek();
+                if (!expect(TokenKind::Identifier, "an attribute name")) break;
+                name = name_token.text;
+                if (match(TokenKind::Colon)) {
+                    if (match(TokenKind::At)) {
+                        type = parse_type();
+                    } else {
+                        value = parse_expression();
+                    }
+                }
+                attrs.push_back(ast::Attribute{
+                    .name = name,
+                    .value = std::move(value),
+                    .type = std::move(type),
+                    .location = name_token.location,
+
+                });
+                if (!match(TokenKind::Comma)) break;
+            } while (peek().kind != TokenKind::RParen && peek().kind != TokenKind::EndOfFile);
+
+            expect(TokenKind::RParen, "a ')'");
+        }
+
+        return attrs;
     }
 
     ast::Import Parser::parse_import() {
-        return {};
+        ast::Import import{.location = advance().location}; // the import
+
+        const Token &path = peek();
+        if (!expect(TokenKind::String, "a module path such as \"ESL/IO\"")) return import;
+        import.path = path.text.substr(1, path.text.size() - 2); // without the quotes
+
+        if (match(TokenKind::As)) {
+            const Token &alias = peek();
+            if (expect(TokenKind::Identifier, "a name after 'as'")) import.alias = alias.text;
+        }
+        expect_statement_end();
+        return import;
     }
 
-    ast::Ptr<ast::Decl> Parser::parse_declaration() {
-        return nullptr;
+    ast::Ptr<ast::Decl> Parser::parse_declaration(std::vector<ast::Attribute> attributes) {
+        const bool is_pub = match(TokenKind::Pub);
+        const Token &keyword = peek();
+        ast::Ptr<ast::Decl> decl;
+
+        switch (keyword.kind) {
+            case TokenKind::Funct:
+                advance();
+                decl = parse_function();
+                break;
+            case TokenKind::Struct:
+                advance();
+                decl = parse_struct();
+                break;
+            case TokenKind::Interface:
+                advance();
+                decl = parse_interface();
+                break;
+            case TokenKind::Extend:
+                if (is_pub) diags_.error("'extend' can't be pub; mark the functions inside it pub instead", keyword.location);
+                advance();
+                decl = parse_extend();
+                break;
+            case TokenKind::Alias:
+                advance();
+                decl = parse_alias();
+                break;
+            case TokenKind::Var:
+                diags_.error("Use 'global' for a variable outside a function", keyword.location);
+                [[fallthrough]];
+            case TokenKind::Global:
+            case TokenKind::Const:
+                advance();
+                decl = parse_var_decl();
+                break;
+            case TokenKind::Import:
+                diags_.error("Imports must come before declarations", keyword.location);
+                parse_import();
+                return nullptr;
+            default:
+                diags_.error(std::format("Expected a declaration (funct, struct, interface, extend, alias, global or const) "
+                                         "but found '{}' instead",
+                                         keyword.text),
+                             keyword.location);
+                return nullptr;
+        }
+
+        if (!decl) return nullptr;
+        decl->is_pub = is_pub;
+        decl->attributes = std::move(attributes);
+        return decl;
     }
 
+    // funct<T: Shape> name(params) @ReturnType  then  { body },  = expression,  or nothing (declared only)
     ast::Ptr<ast::FunctionDecl> Parser::parse_function() {
-        return nullptr;
+        auto func = std::make_unique<ast::FunctionDecl>(previous().location); // the funct
+        const auto errors = diags_.error_count();
+
+        func->generic_params = parse_generic_params();
+        if (diags_.error_count() > errors) return nullptr;
+
+        const Token &name = peek();
+        if (check(TokenKind::At)) {
+            diags_.error("The return type goes after the parameters now: funct name(a @i32) @i32", name.location);
+            return nullptr;
+        }
+        if (!expect(TokenKind::Identifier, "a function name")) return nullptr;
+        func->name = name.text;
+
+        if (!expect(TokenKind::LParen, "'(' after the function name")) return nullptr;
+        func->params = parse_params(func->is_c_variadic);
+        if (diags_.error_count() > errors) return nullptr;
+
+        if (match(TokenKind::At)) {
+            func->return_type = parse_type();
+            if (!func->return_type) return nullptr;
+        }
+
+        if (check(TokenKind::LBrace)) {
+            func->body = parse_block();
+            if (!func->body) return nullptr;
+        } else if (match(TokenKind::Eq)) {
+            // = expression is short for { return expression }
+            auto value = parse_expression();
+            if (!value) return nullptr;
+            auto block = std::make_unique<ast::BlockStmt>(value->location);
+            auto ret = std::make_unique<ast::ReturnStmt>(value->location);
+            ret->value = std::move(value);
+            block->statements.push_back(std::move(ret));
+            func->body = std::move(block);
+            expect_statement_end();
+        } else {
+            expect_statement_end(); // declared only: funct puts(s @*u8) @i32;
+        }
+
+        if (func->is_c_variadic && func->body) {
+            diags_.error(std::format("'{}' has a body, so it can't use a bare '...'; give it a type instead, as in "
+                                     "args ...@i32",
+                                     func->name),
+                         name.location);
+        }
+        return func;
     }
 
     ast::Ptr<ast::StructDecl> Parser::parse_struct() {
-        return nullptr;
+        auto decl = std::make_unique<ast::StructDecl>(previous().location); // the struct
+
+        const Token &name = peek();
+        if (!expect(TokenKind::Identifier, "a struct name")) return nullptr;
+        decl->name = name.text;
+
+        const auto errors = diags_.error_count();
+        decl->generic_params = parse_generic_params();
+        if (diags_.error_count() > errors) return nullptr;
+
+        // struct Handle;  (opaque: declared without fields)
+        if (!check(TokenKind::LBrace)) {
+            decl->is_opaque = true;
+            expect_statement_end();
+            return decl;
+        }
+        advance();
+
+        // Fields are separated by commas or new lines
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            ast::StructDecl::Field field;
+            field.is_pub = match(TokenKind::Pub);
+
+            const Token &field_name = peek();
+            if (!expect(TokenKind::Identifier, "a field name")) return nullptr;
+            field.name = field_name.text;
+            field.location = field_name.location;
+
+            if (!expect(TokenKind::At, "'@' and the field's type")) return nullptr;
+            field.type = parse_type();
+            if (!field.type) return nullptr;
+            decl->fields.push_back(std::move(field));
+
+            if (!match(TokenKind::Comma) && !check(TokenKind::RBrace) && !peek().newline_before) {
+                diags_.error(std::format("Expected ',' or a new line but found '{}' instead", peek().text), peek().location);
+                return nullptr;
+            }
+        }
+
+        if (!expect(TokenKind::RBrace, "'}' to close the struct")) return nullptr;
+        return decl;
     }
 
     ast::Ptr<ast::InterfaceDecl> Parser::parse_interface() {
-        return nullptr;
+        auto decl = std::make_unique<ast::InterfaceDecl>(previous().location); // the interface
+
+        const Token &name = peek();
+        if (!expect(TokenKind::Identifier, "an interface name")) return nullptr;
+        decl->name = name.text;
+
+        const auto errors = diags_.error_count();
+        decl->generic_params = parse_generic_params();
+        if (diags_.error_count() > errors) return nullptr;
+
+        if (!parse_member_functions(decl->functions, "an interface")) return nullptr;
+
+        for (const auto &function : decl->functions) {
+            if (function->body) {
+                diags_.error(std::format("'{}' has a body, but functions in an interface only declare what to implement",
+                                         function->name),
+                             function->location);
+            }
+        }
+        return decl;
     }
 
     ast::Ptr<ast::ExtendDecl> Parser::parse_extend() {
-        return nullptr;
+        auto decl = std::make_unique<ast::ExtendDecl>(previous().location); // the extend
+
+        // extend Point  or  extend Circle: Shape  (type mode, so no @)
+        decl->type = parse_type();
+        if (!decl->type) return nullptr;
+        if (match(TokenKind::Colon)) {
+            decl->interface = parse_type();
+            if (!decl->interface) return nullptr;
+        }
+
+        if (!parse_member_functions(decl->functions, "extend")) return nullptr;
+        return decl;
+    }
+
+    // The { ... } of an extend or interface: functions, each with its own attributes and pub.
+    bool Parser::parse_member_functions(std::vector<ast::Ptr<ast::FunctionDecl>> &functions, std::string_view where) {
+        if (!expect(TokenKind::LBrace, "'{'")) return false;
+
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            const std::size_t start = pos_;
+
+            auto attributes = parse_attributes();
+            const bool is_pub = match(TokenKind::Pub);
+
+            if (match(TokenKind::Funct)) {
+                if (auto function = parse_function()) {
+                    function->is_pub = is_pub;
+                    function->attributes = std::move(attributes);
+                    functions.push_back(std::move(function));
+                    continue;
+                }
+            } else {
+                diags_.error(std::format("Only functions can go in {}; found '{}'", where, peek().text), peek().location);
+            }
+
+            synchronise();
+            if (pos_ == start) advance(); // never get stuck on a token nothing can parse
+        }
+
+        return expect(TokenKind::RBrace, "'}' to close the block");
     }
 
     ast::Ptr<ast::AliasDecl> Parser::parse_alias() {
-        return nullptr;
+        auto decl = std::make_unique<ast::AliasDecl>(previous().location); // the alias
+
+        const Token &name = peek();
+        if (!expect(TokenKind::Identifier, "the alias's new name")) return nullptr;
+        decl->name = name.text;
+
+        if (!expect(TokenKind::Eq, "'=' (as in alias int = @i32)")) return nullptr;
+
+        if (match(TokenKind::At)) {
+            decl->type = parse_type(); // alias int = @i32
+            if (!decl->type) return nullptr;
+        } else if (check(TokenKind::Identifier)) {
+            auto target = parse_name(); // alias print = IO::println
+            if (!target) return nullptr;
+            decl->target.reset(static_cast<ast::NameExpr *>(target.release())); // parse_name always makes a NameExpr
+        } else {
+            diags_.error(std::format("Expected a type (@...) or a name but found '{}' instead", peek().text), peek().location);
+            return nullptr;
+        }
+
+        expect_statement_end();
+        return decl;
     }
 
     ast::Ptr<ast::VarDecl> Parser::parse_var_decl() {
-        return nullptr;
+        auto decl = std::make_unique<ast::VarDecl>(previous().location); // the global or const
+
+        const auto errors = diags_.error_count();
+        decl->variable = parse_variable();
+        if (diags_.error_count() > errors) return nullptr;
+        decl->name = decl->variable.name;
+
+        expect_statement_end();
+        return decl;
     }
 
+    // <A, B> or <T: Shape + Printable>; nothing when there's no <
     std::vector<ast::GenericParam> Parser::parse_generic_params() {
-        return {};
+        std::vector<ast::GenericParam> params;
+        if (!match(TokenKind::Lt)) return params;
+
+        do {
+            ast::GenericParam param;
+            const Token &name = peek();
+            if (!expect(TokenKind::Identifier, "a type parameter name")) return params;
+            param.name = name.text;
+            param.location = name.location;
+
+            if (match(TokenKind::Colon)) {
+                do {
+                    auto constraint = parse_type();
+                    if (!constraint) return params;
+                    param.constraints.push_back(std::move(constraint));
+                } while (match(TokenKind::Plus));
+            }
+            params.push_back(std::move(param));
+        } while (match(TokenKind::Comma));
+
+        expect_closing_angle();
+        return params;
     }
 
+    // After the (, up to and including the ). Parameters: name @T, self, &self, name ...@T, and a bare ... last.
     std::vector<ast::Param> Parser::parse_params(bool &is_c_variadic) {
-        return {};
+        std::vector<ast::Param> params;
+
+        while (!check(TokenKind::RParen) && !check(TokenKind::EndOfFile)) {
+            if (match(TokenKind::Ellipsis)) {
+                is_c_variadic = true;
+                if (!check(TokenKind::RParen)) {
+                    diags_.error("'...' must be the last parameter", previous().location);
+                    return params;
+                }
+                break;
+            }
+
+            ast::Param param;
+            param.location = peek().location;
+            param.by_reference = match(TokenKind::Amp);
+
+            const Token &name = peek();
+            if (!expect(TokenKind::Identifier, "a parameter name")) return params;
+            param.name = name.text;
+
+            if (param.name == "self") {
+                param.is_self = true;
+                if (match(TokenKind::At)) {
+                    diags_.error("'self' has no type: it's always the type being extended", previous().location);
+                    parse_type(); // skip it, so the rest of the list still parses
+                }
+            } else {
+                if (param.by_reference) diags_.error("'&' is only for '&self'; use a pointer type such as @*i32", param.location);
+                param.is_variadic = match(TokenKind::Ellipsis); // nums ...@i32
+
+                if (!expect(TokenKind::At, "'@' and the parameter's type")) return params;
+                param.type = parse_type();
+                if (!param.type) return params;
+            }
+
+            if (!params.empty() && params.back().is_variadic) {
+                diags_.error(std::format("'{}' comes after '{}', but a ... parameter must be the last one", param.name,
+                                         params.back().name),
+                             param.location);
+            }
+            params.push_back(std::move(param));
+
+            if (!match(TokenKind::Comma)) break;
+        }
+
+        expect(TokenKind::RParen, "')' or ','");
+        return params;
     }
 
     // ---- Statements ------------------------------------------------------------------
 
     ast::Ptr<ast::Stmt> Parser::parse_statement() {
-        return nullptr;
+        const Token &first = peek();
+
+        // For statements that end at a newline or ';'. If that end is missing, the
+        // statement is dropped so parse_block skips the rest of the line.
+        auto finish = [&](ast::Ptr<ast::Stmt> stmt) -> ast::Ptr<ast::Stmt> {
+            const auto errors = diags_.error_count();
+            expect_statement_end();
+            if (diags_.error_count() > errors) return nullptr;
+            return stmt;
+        };
+
+        switch (first.kind) {
+            case TokenKind::LBrace:
+                return parse_block();
+
+            case TokenKind::Global:
+                diags_.error("'global' is only allowed at the top level; use 'var' inside a function", first.location);
+                [[fallthrough]];
+            case TokenKind::Var:
+            case TokenKind::Const: {
+                advance();
+                const auto errors = diags_.error_count();
+                auto var = std::make_unique<ast::VarStmt>(first.location);
+                var->variable = parse_variable();
+                if (diags_.error_count() > errors) return nullptr;
+                return finish(std::move(var));
+            }
+
+            case TokenKind::If:
+                advance();
+                return parse_if();
+            case TokenKind::While:
+                advance();
+                return parse_while();
+            case TokenKind::Return:
+                advance();
+                return parse_return();
+            case TokenKind::Defer:
+                advance();
+                return parse_defer();
+
+            case TokenKind::Break:
+                advance();
+                return finish(std::make_unique<ast::BreakStmt>(first.location));
+            case TokenKind::Continue:
+                advance();
+                return finish(std::make_unique<ast::ContinueStmt>(first.location));
+
+            default:
+                break;
+        }
+
+        // Anything else starts with an expression: a call on its own, or an assignment.
+        auto expr = parse_expression();
+        if (!expr) return nullptr;
+
+        const Token &op = peek();
+        switch (op.kind) {
+            case TokenKind::Eq:
+            case TokenKind::PlusEq:
+            case TokenKind::MinusEq:
+            case TokenKind::StarEq:
+            case TokenKind::SlashEq: {
+                advance();
+                auto assign = std::make_unique<ast::AssignStmt>(op.location);
+                assign->op = op.kind;
+                assign->target = std::move(expr);
+                assign->value = parse_expression();
+                if (!assign->value) return nullptr;
+                return finish(std::move(assign));
+            }
+            default: {
+                auto statement = std::make_unique<ast::ExprStmt>(first.location);
+                statement->expr = std::move(expr);
+                return finish(std::move(statement));
+            }
+        }
     }
 
     ast::Ptr<ast::BlockStmt> Parser::parse_block() {
-        return nullptr;
+        auto block = std::make_unique<ast::BlockStmt>(peek().location);
+        if (!expect(TokenKind::LBrace, "'{'")) return nullptr;
+
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            if (match(TokenKind::Semicolon)) continue; // a ';' on its own
+
+            const std::size_t start = pos_;
+            if (auto statement = parse_statement()) {
+                block->statements.push_back(std::move(statement));
+                continue;
+            }
+
+            // After an error, skip to the next line (or ';' or '}') and carry on, so
+            // one mistake gives one error. Braces opened on the way are skipped whole.
+            int depth = 0;
+            while (!check(TokenKind::EndOfFile)) {
+                if (depth == 0 && (check(TokenKind::RBrace) || (pos_ > start && peek().newline_before))) break;
+                if (depth == 0 && match(TokenKind::Semicolon)) break;
+                if (check(TokenKind::LBrace)) depth++;
+                if (check(TokenKind::RBrace)) depth--;
+                advance();
+            }
+        }
+
+        if (!expect(TokenKind::RBrace, "'}' to close the block")) return nullptr;
+        return block;
     }
 
     ast::Ptr<ast::Stmt> Parser::parse_if() {
-        return nullptr;
+        auto statement = std::make_unique<ast::IfStmt>(previous().location); // the if
+
+        statement->condition = parse_expression();
+        if (!statement->condition) return nullptr;
+
+        statement->then_branch = parse_block();
+        if (!statement->then_branch) return nullptr;
+
+        if (match(TokenKind::Else)) {
+            if (match(TokenKind::If)) {
+                statement->else_branch = parse_if();
+            } else {
+                statement->else_branch = parse_block();
+            }
+            if (!statement->else_branch) return nullptr;
+        }
+        return statement;
     }
 
     ast::Ptr<ast::Stmt> Parser::parse_while() {
-        return nullptr;
+        auto loop = std::make_unique<ast::WhileStmt>(previous().location); // the while
+
+        loop->condition = parse_expression();
+        if (!loop->condition) return nullptr;
+
+        loop->body = parse_block();
+        if (!loop->body) return nullptr;
+        return loop;
     }
 
     ast::Ptr<ast::Stmt> Parser::parse_return() {
-        return nullptr;
+        auto statement = std::make_unique<ast::ReturnStmt>(previous().location); // the return
+
+        if (!at_statement_end()) {
+            statement->value = parse_expression();
+            if (!statement->value) return nullptr;
+        }
+
+        const auto errors = diags_.error_count();
+        expect_statement_end();
+        if (diags_.error_count() > errors) return nullptr;
+        return statement;
     }
 
     ast::Ptr<ast::Stmt> Parser::parse_defer() {
-        return nullptr;
+        auto statement = std::make_unique<ast::DeferStmt>(previous().location); // the defer
+
+        // defer { ... } or defer and one statement; parse_statement handles both
+        statement->body = parse_statement();
+        if (!statement->body) return nullptr;
+        return statement;
     }
 
     ast::Variable Parser::parse_variable() {
-        return {};
+        ast::Variable variable;
+        variable.is_const = previous().kind == TokenKind::Const; // the keyword just consumed
+
+        const Token &name = peek();
+        if (!expect(TokenKind::Identifier, "a variable name")) return variable;
+        variable.name = name.text;
+
+        if (match(TokenKind::At)) {
+            variable.type = parse_type();
+            if (!variable.type) return variable;
+        }
+        if (match(TokenKind::Eq)) {
+            variable.value = parse_expression();
+            if (!variable.value) return variable;
+        }
+
+        if (!variable.type && !variable.value) {
+            diags_.error(std::format("'{}' needs a type or a value", name.text), name.location);
+        } else if (variable.is_const && !variable.value) {
+            diags_.error(std::format("The constant '{}' needs a value", name.text), name.location);
+        }
+        return variable;
     }
 
     // ---- Expressions -----------------------------------------------------------------
 
     ast::Ptr<ast::Expr> Parser::parse_expression(int min_precedence) {
-        return nullptr;
+        auto lhs = parse_unary();
+        if (!lhs) return nullptr;
+
+        while (true) {
+            const Token &op = peek();
+            const int precedence = binary_precedence(op.kind);
+            // An operator at the start of a line begins a new statement (see at_statement_end).
+            if (precedence < min_precedence || op.newline_before) break;
+
+            if (precedence == comparison_precedence && is_comparison(*lhs)) {
+                diags_.error("Comparisons can't be chained; use && to combine them", op.location);
+            }
+            advance();
+
+            // + 1 makes operators of the same level group to the left: a - b - c is (a - b) - c
+            auto rhs = parse_expression(precedence + 1);
+            if (!rhs) return nullptr;
+
+            auto binary = std::make_unique<ast::BinaryExpr>(op.location);
+            binary->op = op.kind;
+            binary->lhs = std::move(lhs);
+            binary->rhs = std::move(rhs);
+            lhs = std::move(binary);
+        }
+        return lhs;
     }
 
     ast::Ptr<ast::Expr> Parser::parse_unary() {
-        return nullptr;
+        const Token &op = peek();
+        switch (op.kind) {
+            case TokenKind::Minus:
+            case TokenKind::Bang:
+            case TokenKind::Tilde:
+            case TokenKind::Star:
+            case TokenKind::Amp: {
+                advance();
+                auto unary = std::make_unique<ast::UnaryExpr>(op.location);
+                unary->op = op.kind;
+                unary->operand = parse_unary(); // -(-x), *(*p)
+                if (!unary->operand) return nullptr;
+                return unary;
+            }
+            default: {
+                auto primary = parse_primary();
+                if (!primary) return nullptr;
+                return parse_postfix(std::move(primary));
+            }
+        }
     }
 
     ast::Ptr<ast::Expr> Parser::parse_postfix(ast::Ptr<ast::Expr> expr) {
+        while (!peek().newline_before) {
+            const SourceLocation at = peek().location;
+
+            if (match(TokenKind::LParen)) {
+                auto call = std::make_unique<ast::CallExpr>(at);
+                call->callee = std::move(expr);
+                if (!parse_arguments(call->args)) return nullptr;
+                expr = std::move(call);
+            } else if (match(TokenKind::Dot)) {
+                const Token &member = peek();
+                if (!expect(TokenKind::Identifier, "a name after '.'")) return nullptr;
+                auto access = std::make_unique<ast::MemberExpr>(at);
+                access->object = std::move(expr);
+                access->member = member.text;
+                expr = std::move(access);
+            } else if (match(TokenKind::LBracket)) {
+                auto index = std::make_unique<ast::IndexExpr>(at);
+                index->object = std::move(expr);
+                index->index = parse_expression();
+                if (!index->index) return nullptr;
+                if (!expect(TokenKind::RBracket, "']' after the index")) return nullptr;
+                expr = std::move(index);
+            } else {
+                break;
+            }
+        }
         return expr;
     }
 
     ast::Ptr<ast::Expr> Parser::parse_primary() {
-        return nullptr;
+        const Token &token = peek();
+        const SourceLocation at = token.location;
+
+        switch (token.kind) {
+            case TokenKind::Integer: {
+                advance();
+                auto literal = std::make_unique<ast::IntegerExpr>(at);
+                literal->text = token.text;
+                return literal;
+            }
+            case TokenKind::Float: {
+                advance();
+                auto literal = std::make_unique<ast::FloatExpr>(at);
+                literal->text = token.text;
+                return literal;
+            }
+            case TokenKind::String: {
+                advance();
+                auto literal = std::make_unique<ast::StringExpr>(at);
+                literal->text = token.text;
+                return literal;
+            }
+            case TokenKind::Char: {
+                advance();
+                auto literal = std::make_unique<ast::CharExpr>(at);
+                literal->text = token.text;
+                return literal;
+            }
+            case TokenKind::True:
+            case TokenKind::False: {
+                advance();
+                auto literal = std::make_unique<ast::BoolExpr>(at);
+                literal->value = token.kind == TokenKind::True;
+                return literal;
+            }
+            case TokenKind::Null:
+                advance();
+                return std::make_unique<ast::NullExpr>(at);
+
+            case TokenKind::Identifier:
+                return parse_name();
+
+            case TokenKind::Sizeof: {
+                advance();
+                if (!expect(TokenKind::At, "a type such as @i64 after sizeof")) return nullptr;
+                auto size = std::make_unique<ast::SizeofExpr>(at);
+                size->type = parse_type();
+                if (!size->type) return nullptr;
+                return size;
+            }
+
+            case TokenKind::At:
+                advance();
+                return parse_typed_value();
+            case TokenKind::If:
+                advance();
+                return parse_if_expr();
+            case TokenKind::LParen:
+                advance();
+                return parse_paren();
+            case TokenKind::LBrace:
+                advance();
+                return parse_init_list(nullptr);
+
+            default:
+                diags_.error(std::format("Expected an expression but found '{}' instead", token.text), at);
+                return nullptr;
+        }
+    }
+
+    ast::Ptr<ast::Expr> Parser::parse_name() {
+        auto name = std::make_unique<ast::NameExpr>(peek().location);
+        name->path.push_back(advance().text);
+
+        while (match(TokenKind::ColonColon)) {
+            const Token &part = peek();
+            if (!expect(TokenKind::Identifier, "a name after '::'")) return nullptr;
+            name->path.push_back(part.text);
+        }
+
+        if (check(TokenKind::Bang) && peek(1).kind == TokenKind::Lt) {
+            advance();
+            advance();
+            do {
+                auto arg = parse_type();
+                if (!arg) return nullptr;
+                name->generic_args.push_back(std::move(arg));
+            } while (match(TokenKind::Comma));
+            if (!expect_closing_angle()) return nullptr;
+        }
+        return name;
     }
 
     ast::Ptr<ast::Expr> Parser::parse_typed_value() {
+        const SourceLocation at = previous().location; // the @
+        auto type = parse_type();
+        if (!type) return nullptr;
+
+        if (match(TokenKind::LParen)) {
+            auto construct = std::make_unique<ast::ConstructExpr>(at);
+            construct->type = std::move(type);
+            if (!parse_arguments(construct->args)) return nullptr;
+            return construct;
+        }
+        if (match(TokenKind::LBrace)) {
+            return parse_init_list(std::move(type));
+        }
+
+        diags_.error("A type here must be followed by (...) or {...}, as in @i64(0) or @Point { x: 1 }", peek().location);
         return nullptr;
     }
 
     ast::Ptr<ast::Expr> Parser::parse_if_expr() {
-        return nullptr;
+        auto result = std::make_unique<ast::IfExpr>(previous().location); // the if
+
+        result->condition = parse_expression();
+        if (!result->condition) return nullptr;
+
+        if (!expect(TokenKind::LBrace, "'{' after the condition")) return nullptr;
+        result->then_value = parse_expression();
+        if (!result->then_value) return nullptr;
+        if (!expect(TokenKind::RBrace, "'}' after the value")) return nullptr;
+
+        if (!expect(TokenKind::Else, "'else' (an if used as a value needs one)")) return nullptr;
+        if (match(TokenKind::If)) {
+            result->else_value = parse_if_expr();
+        } else {
+            if (!expect(TokenKind::LBrace, "'{' after else")) return nullptr;
+            result->else_value = parse_expression();
+            if (result->else_value && !expect(TokenKind::RBrace, "'}' after the value")) return nullptr;
+        }
+        if (!result->else_value) return nullptr;
+        return result;
     }
 
     ast::Ptr<ast::Expr> Parser::parse_paren() {
-        return nullptr;
+        const SourceLocation at = previous().location; // the (
+        auto first = parse_expression();
+        if (!first) return nullptr;
+
+        if (match(TokenKind::RParen)) return first; // just brackets: (a + b)
+
+        auto tuple = std::make_unique<ast::TupleExpr>(at);
+        tuple->elements.push_back(std::move(first));
+        while (match(TokenKind::Comma)) {
+            if (check(TokenKind::RParen)) break; // (a, b,)
+            auto element = parse_expression();
+            if (!element) return nullptr;
+            tuple->elements.push_back(std::move(element));
+        }
+        if (!expect(TokenKind::RParen, "')' or ','")) return nullptr;
+        return tuple;
     }
 
     ast::Ptr<ast::Expr> Parser::parse_init_list(ast::Ptr<ast::TypeExpr> type) {
-        return nullptr;
+        auto list = std::make_unique<ast::InitListExpr>(type ? type->location : previous().location);
+        list->type = std::move(type);
+
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            ast::InitListExpr::Element element;
+            if (check(TokenKind::Identifier) && peek(1).kind == TokenKind::Colon) { // x: 1
+                element.field = advance().text;
+                advance();
+            }
+            element.value = parse_expression();
+            if (!element.value) return nullptr;
+            list->elements.push_back(std::move(element));
+
+            if (!match(TokenKind::Comma)) break; // a comma after the last one is allowed
+        }
+        if (!expect(TokenKind::RBrace, "'}' or ','")) return nullptr;
+        return list;
     }
 
-    std::vector<ast::Ptr<ast::Expr>> Parser::parse_arguments() {
-        return {};
+    bool Parser::parse_arguments(std::vector<ast::Ptr<ast::Expr>> &args) {
+        while (!check(TokenKind::RParen) && !check(TokenKind::EndOfFile)) {
+            auto arg = parse_expression();
+            if (!arg) return false;
+            args.push_back(std::move(arg));
+
+            if (!match(TokenKind::Comma)) break; // a comma after the last one is allowed
+        }
+        return expect(TokenKind::RParen, "')' or ','");
     }
 
     // ---- Types -----------------------------------------------------------------------
 
     ast::Ptr<ast::TypeExpr> Parser::parse_type() {
+        const SourceLocation at = peek().location;
+
+        // *T
+        if (match(TokenKind::Star)) {
+            auto pointer = std::make_unique<ast::PointerType>(at);
+            pointer->pointee = parse_type();
+            if (!pointer->pointee) return nullptr;
+            return pointer;
+        }
+
+        // []T and [4]T
+        if (match(TokenKind::LBracket)) {
+            if (match(TokenKind::RBracket)) {
+                auto slice = std::make_unique<ast::SliceType>(at);
+                slice->element = parse_type();
+                if (!slice->element) return nullptr;
+                return slice;
+            }
+
+            auto array = std::make_unique<ast::ArrayType>(at);
+            const Token &length = peek();
+            if (!expect(TokenKind::Integer, "an array length")) return nullptr;
+
+            const auto value = integer_value(length.text);
+            if (!value) {
+                diags_.error(std::format("Array length '{}' is too large", length.text), length.location);
+                return nullptr;
+            }
+            array->length = *value;
+
+            if (!expect(TokenKind::RBracket, "']' after the array length")) return nullptr;
+            array->element = parse_type();
+            if (!array->element) return nullptr;
+            return array;
+        }
+
+        // (A, B)
+        if (match(TokenKind::LParen)) {
+            auto tuple = std::make_unique<ast::TupleType>(at);
+            do {
+                auto element = parse_type();
+                if (!element) return nullptr;
+                tuple->elements.push_back(std::move(element));
+            } while (match(TokenKind::Comma));
+
+            if (!expect(TokenKind::RParen, "')' to close the tuple type")) return nullptr;
+            return tuple;
+        }
+
+        // i32, Point, Geometry::Vec2, Pair<A, B>
+        if (check(TokenKind::Identifier)) {
+            auto named = std::make_unique<ast::NamedType>(at);
+            named->path.push_back(advance().text);
+
+            while (match(TokenKind::ColonColon)) {
+                const Token &part = peek();
+                if (!expect(TokenKind::Identifier, "a name after '::'")) return nullptr;
+                named->path.push_back(part.text);
+            }
+
+            if (match(TokenKind::Lt)) {
+                do {
+                    auto arg = parse_type();
+                    if (!arg) return nullptr;
+                    named->generic_args.push_back(std::move(arg));
+                } while (match(TokenKind::Comma));
+
+                if (!expect_closing_angle()) return nullptr;
+            }
+            return named;
+        }
+
+        diags_.error(std::format("Expected a type but found '{}' instead", peek().text), peek().location);
         return nullptr;
+    }
+
+    // The lexer reads >> as one token, but in Pair<i32, Pair<i32, f64>> it closes two
+    // lists. The inner list uses the first half; the outer one consumes the token.
+    bool Parser::expect_closing_angle() {
+        if (match(TokenKind::Gt)) return true;
+
+        if (check(TokenKind::GtGt)) {
+            if (half_of_gtgt_used_) {
+                half_of_gtgt_used_ = false;
+                advance();
+            } else {
+                half_of_gtgt_used_ = true;
+            }
+            return true;
+        }
+
+        diags_.error(std::format("Expected '>' but found '{}' instead", peek().text), peek().location);
+        return false;
     }
 } // namespace eliz

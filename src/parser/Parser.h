@@ -28,7 +28,7 @@ namespace eliz {
         // ---- Declarations ----
         std::vector<ast::Attribute> parse_attributes();
         ast::Import parse_import();
-        ast::Ptr<ast::Decl> parse_declaration(); // reads attributes and pub, then one of these:
+        ast::Ptr<ast::Decl> parse_declaration(std::vector<ast::Attribute> attributes); // reads pub, then one of these:
         ast::Ptr<ast::FunctionDecl> parse_function();
         ast::Ptr<ast::StructDecl> parse_struct();
         ast::Ptr<ast::InterfaceDecl> parse_interface();
@@ -37,6 +37,7 @@ namespace eliz {
         ast::Ptr<ast::VarDecl> parse_var_decl(); // global, or const at the top level
         std::vector<ast::GenericParam> parse_generic_params(); // <A, B: Shape>
         std::vector<ast::Param> parse_params(bool &is_c_variadic);
+        bool parse_member_functions(std::vector<ast::Ptr<ast::FunctionDecl>> &functions, std::string_view where); // { funct ... }
 
         // ---- Statements ----
         ast::Ptr<ast::Stmt> parse_statement();
@@ -52,17 +53,21 @@ namespace eliz {
         ast::Ptr<ast::Expr> parse_unary();
         ast::Ptr<ast::Expr> parse_postfix(ast::Ptr<ast::Expr> expr); // calls, .member, [index]
         ast::Ptr<ast::Expr> parse_primary();
-        ast::Ptr<ast::Expr> parse_typed_value(); // after @: @i64(0), @Point { ... }
-        ast::Ptr<ast::Expr> parse_if_expr();     // if in expression position
-        ast::Ptr<ast::Expr> parse_paren();       // (a + b) or a tuple (a, b)
-        ast::Ptr<ast::Expr> parse_init_list(ast::Ptr<ast::TypeExpr> type); // { ... }, type may be null
-        std::vector<ast::Ptr<ast::Expr>> parse_arguments();
+        ast::Ptr<ast::Expr> parse_name();        // x, IO::println, max!<i64>
+        // Each of these is called after its first token (@, if, (, {) has been consumed.
+        ast::Ptr<ast::Expr> parse_typed_value(); // @i64(0), @Point { ... }
+        ast::Ptr<ast::Expr> parse_if_expr();     // if c { a } else { b }
+        ast::Ptr<ast::Expr> parse_paren();       // (a + b), or a tuple (a, b)
+        ast::Ptr<ast::Expr> parse_init_list(ast::Ptr<ast::TypeExpr> type); // {1, 2}, {x: 1}; type may be null
+        bool parse_arguments(std::vector<ast::Ptr<ast::Expr>> &args);   // up to and including the )
 
         // ---- Types ----
         ast::Ptr<ast::TypeExpr> parse_type(); // after @, !<, extend, or inside another type
+        bool expect_closing_angle();          // > or half of >>
 
         std::span<const Token> tokens_; // always ends with EndOfFile
         Diagnostics &diags_;
         std::size_t pos_ = 0;
+        bool half_of_gtgt_used_ = false;
     };
 } // namespace eliz

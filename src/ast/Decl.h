@@ -12,6 +12,7 @@ namespace eliz::ast {
     struct Attribute { // #(entry)  #(deprecated: "use add2")
         std::string_view name;
         Ptr<Expr> value; // null for a bare name, which means true
+        Ptr<TypeExpr> type;
         SourceLocation location;
     };
 

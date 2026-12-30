@@ -17,6 +17,7 @@ namespace eliz {
         std::string output;              // -o
         std::vector<std::string> program_args; // eliz run main.elz -- these
         bool dump_tokens = false;
+        bool dump_ast = false;
     };
 
     // nullopt means the arguments were wrong and diags already says why

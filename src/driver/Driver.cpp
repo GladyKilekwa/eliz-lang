@@ -1,6 +1,8 @@
 #include "driver/Driver.h"
 #include "driver/SourceFile.h"
 #include "driver/Toolchain.h"
+#include "ast/Dump.h"
+#include "parser/Parser.h"
 #include "support/Console.h"
 #include "lexer/Lexer.h"
 #include "support/File.h"
@@ -71,6 +73,9 @@ namespace eliz {
                 });
             }
             // parse
+            eliz::Parser parser(tokens, diags);
+            const auto ast = parser.parse_file();
+            if (options.dump_ast) ast::dump(ast, file.name);
             // check types
             // generate LLVM IR
             // write the object file
