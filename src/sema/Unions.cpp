@@ -260,8 +260,11 @@ namespace eliz::sema {
                 declare_local(Symbol{.kind = Symbol::Kind::Variable, .name = else_expr.name, .location = else_expr.name_location,
                                      .type = named, .is_const = true});
             }
+            const LateStates late_before = late_;
             check_block(*else_expr.block);
             scope_ = outer;
+            if (always_leaves(*else_expr.block)) late_ = late_before; // only the other way carries on
+            else maybe_ran(late_before);
             // save() else { println("not saved") } can carry on: there's no value to be missing
             if (!is_void(result) && !always_leaves(*else_expr.block)) {
                 diags_.report(Diagnostic::error("else-must-leave", "this block has to leave, with return, fail, break or continue")

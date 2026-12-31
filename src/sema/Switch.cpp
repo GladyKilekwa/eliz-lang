@@ -156,7 +156,10 @@ namespace eliz::sema {
         const auto *union_subject = subject->kind == Type::Kind::Union ? static_cast<const UnionType *>(subject) : nullptr;
         const Symbol *narrowed = union_subject ? narrowable(*switch_expr.subject) : nullptr;
 
+        const LateStates late_before = late_;
+        std::vector<LateStates> late_ways;
         for (const auto &arm : switch_expr.cases) {
+            late_ = late_before;
             if (else_case) {
                 diags_.report(Diagnostic::error("after-else", "nothing can come after else")
                                   .primary(arm.location)
@@ -213,7 +216,13 @@ namespace eliz::sema {
             check_case_result(arm, gives_value, result, result_from);
             narrowed_ = saved;
             scope_ = outer;
+            if (!arm.body || !always_leaves(*arm.body)) late_ways.push_back(late_);
         }
+
+        // with nothing matched, no case runs; an enum or union switch always matches one
+        const bool covers_all = else_case || subject->kind == Type::Kind::Enum || subject->kind == Type::Kind::Union;
+        if (!covers_all || late_ways.empty()) late_ways.push_back(late_before);
+        merge_late(late_before, late_ways);
 
         if (subject->kind == Type::Kind::Enum && !else_case) {
             report_missing_cases(switch_expr, static_cast<const EnumType &>(*subject), covered);

@@ -22,6 +22,7 @@ namespace eliz::sema {
         const ast::Variable *variable = nullptr; // for local variables, whose uses decide when a value moves
         bool is_loop_name = false;               // the i or x of a for loop
         bool is_element = false;                 // the x in `for x in list`: the list's own element, not a copy
+        bool is_late = false;                    // const label @str: set once, after it's declared
         bool is_case_name = false;               // the c in `case Circle as c`: the switch's subject, not a copy
     };
 
@@ -51,6 +52,7 @@ namespace eliz::sema {
         const Symbol *closest_here(std::string_view name, const std::function<bool(const Symbol &)> &accept = {}) const;
 
         const Scope *parent() const { return parent_; }
+        bool declares(const Symbol *symbol) const { return symbol && find_here(symbol->name) == symbol; }
 
     private:
         const Symbol *closest_in_this_scope(std::string_view name, const std::function<bool(const Symbol &)> &accept,

@@ -403,5 +403,21 @@ namespace eliz::sema {
         };
         Body body_;
         std::unordered_set<const ast::Variable *> warned_unchanged_;
+
+        // const label @str, given its value later: whether it's set at the point being checked
+        struct Late {
+            enum class State { Unset, Set, Maybe } state = State::Unset;
+            int loop_depth = 0; // where it was declared: set in a loop inside that, it would be set again
+            SourceLocation set_at;
+            bool reported = false; // read too early once already: once is enough
+        };
+        using LateStates = std::unordered_map<const Symbol *, Late>;
+        LateStates late_;
+        // after code that may or may not run: what it set may be set
+        void maybe_ran(const LateStates &before);
+        // after branches that meet again; those that always leave aren't given
+        void merge_late(const LateStates &before, const std::vector<LateStates> &branches);
+        bool check_late_assign(const ast::AssignStmt &assign); // true if it was one, checked
+        void check_late_read(const Symbol &symbol, const ast::NameExpr &name);
     };
 } // namespace eliz::sema

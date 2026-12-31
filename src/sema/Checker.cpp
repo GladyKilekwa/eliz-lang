@@ -827,6 +827,8 @@ namespace eliz::sema {
         for (const auto &stmt : block.statements)
             if (stmt) check_statement(*stmt);
 
+        std::erase_if(late_, [&](const auto &entry) { return inner.declares(entry.first); }); // gone with the block
+
         narrowed_ = saved;
         scope_ = outer;
     }
@@ -838,9 +840,12 @@ namespace eliz::sema {
         const Narrowing narrowing = if_stmt.condition ? narrowing_of(*if_stmt.condition) : Narrowing{};
         const auto saved = narrowed_;
 
+        const LateStates late_before = late_;
+
         narrow(narrowing.when_true);
         if (if_stmt.then_branch) check_block(*if_stmt.then_branch);
         narrowed_ = saved;
+        const LateStates after_then = std::exchange(late_, late_before);
 
         narrow(narrowing.when_false);
         if (if_stmt.else_branch) check_statement(*if_stmt.else_branch);
@@ -849,6 +854,13 @@ namespace eliz::sema {
         const bool then_leaves = if_stmt.then_branch && always_leaves(*if_stmt.then_branch);
         const auto *else_block = ast::as<ast::BlockStmt>(if_stmt.else_branch.get());
         const bool else_leaves = else_block && always_leaves(*else_block);
+
+        // a const set in both branches is set after; in one, it may be
+        std::vector<LateStates> ways;
+        if (!then_leaves) ways.push_back(after_then);
+        if (!else_leaves) ways.push_back(late_);
+        if (ways.empty()) ways.push_back(after_then); // nothing after this can run anyway
+        merge_late(late_before, ways);
         if (then_leaves && !else_leaves) narrow(narrowing.when_false);
         if (else_leaves && !then_leaves) narrow(narrowing.when_true);
     }
@@ -884,12 +896,14 @@ namespace eliz::sema {
                 const auto *while_stmt = ast::as<ast::WhileStmt>(&stmt);
                 if (while_stmt->body) forget_narrowing_assigned_in(*while_stmt->body);
                 const auto saved = narrowed_;
+                const LateStates late_before = late_;
                 check_condition(while_stmt->condition);
                 if (while_stmt->condition) narrow(narrowing_of(*while_stmt->condition).when_true);
                 ++body_.loop_depth;
                 if (while_stmt->body) check_block(*while_stmt->body);
                 --body_.loop_depth;
                 narrowed_ = saved;
+                maybe_ran(late_before);
                 break;
             }
             case ast::Stmt::Kind::For:
@@ -906,8 +920,10 @@ namespace eliz::sema {
                 const auto &body = ast::as<ast::DeferStmt>(&stmt)->body;
                 const bool outer_in_defer = std::exchange(body_.in_defer, true);
                 const auto saved = std::exchange(narrowed_, {});
+                const LateStates late_before = late_;
                 if (body) check_statement(*body);
                 narrowed_ = saved;
+                maybe_ran(late_before);
                 body_.in_defer = outer_in_defer;
                 break;
             }
@@ -943,12 +959,17 @@ namespace eliz::sema {
         const bool is_literal = !variable.value || variable.value->kind == ast::Expr::Kind::String ||
                                 variable.value->kind == ast::Expr::Kind::Construct;
         body_.locals[&variable] = Body::Local{.loop_depth = body_.loop_depth, .may_own = !is_literal, .reads = {}};
+        const bool is_late = variable.is_const && !variable.value;
         declare_local(Symbol{.kind = Symbol::Kind::Variable,
                              .name = variable.name,
                              .location = variable.name_location,
                              .type = type,
                              .is_const = variable.is_const,
-                             .variable = &variable});
+                             .variable = &variable,
+                             .is_late = is_late});
+        if (is_late)
+            if (const Symbol *declared = scope_->find(variable.name); declared && declared->variable == &variable)
+                late_[declared] = Late{.loop_depth = body_.loop_depth};
     }
 
     void Checker::check_for(const ast::ForStmt &loop) {
@@ -978,9 +999,11 @@ namespace eliz::sema {
                              .is_loop_name = true,
                              .is_element = !loop.is_range()});
 
+        const LateStates late_before = late_;
         ++body_.loop_depth;
         if (loop.body) check_block(*loop.body);
         --body_.loop_depth;
+        maybe_ran(late_before);
         scope_ = outer;
     }
 
@@ -1140,6 +1163,7 @@ namespace eliz::sema {
 
     void Checker::check_assign(const ast::AssignStmt &assign) {
         if (!assign.target || !assign.value) return;
+        if (check_late_assign(assign)) return;
         // x = ... sets all of a narrowed x, so x is the whole union here; x += 1 changes the part it holds
         const Symbol *narrowed = nullptr;
         if (const auto *name = ast::as<ast::NameExpr>(assign.target.get()); name && name->path.size() == 1 && assign.op == TokenKind::Eq) {
@@ -1550,6 +1574,7 @@ namespace eliz::sema {
                                       .suggest(std::format("pass '{}' in as a parameter", text)));
                     return types_.error();
                 }
+                if (symbol.is_late && !body_.in_typeof) check_late_read(symbol, name);
                 if (symbol.variable && !body_.in_typeof) {
                     const std::size_t order = body_.next_order++;
                     body_.locals[symbol.variable].reads.push_back(

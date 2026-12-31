@@ -1,0 +1,23 @@
+funct main() {
+    const a @i32
+    println(f"{a}")
+    a = 1
+
+    const b @i32
+    if true { b = 1 }
+    println(f"{b}")
+
+    const c @i32
+    c = 1
+    c = 2
+
+    const d @i32
+    for i in 0..3 { d = i }
+
+    const e @i32
+    e += 1
+
+    const f @i32
+    if true { f = 1 } else { f = 2 }
+    println(f"{f}")
+}

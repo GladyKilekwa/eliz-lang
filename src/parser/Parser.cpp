@@ -533,6 +533,11 @@ namespace eliz {
         const auto errors = diags_.error_count();
         decl->variable = parse_variable();
         if (diags_.error_count() > errors) return nullptr;
+        if (decl->variable.is_const && !decl->variable.value) {
+            diags_.error("const-without-value", std::format("'{}' needs a value: a global is set where it's declared", decl->variable.name),
+                         decl->variable.name_location);
+            return nullptr;
+        }
         decl->name = decl->variable.name;
         decl->name_location = decl->variable.name_location;
 
@@ -921,11 +926,9 @@ namespace eliz {
             if (!variable.value) return variable;
         }
 
-        if (!variable.type && !variable.value) {
+        // a local const may get its value later, once: const label @str
+        if (!variable.type && !variable.value)
             diags_.error("untyped-variable", std::format("'{}' needs a type or a value", name.text), name.location);
-        } else if (variable.is_const && !variable.value) {
-            diags_.error("const-without-value", std::format("The constant '{}' needs a value", name.text), name.location);
-        }
         return variable;
     }
 

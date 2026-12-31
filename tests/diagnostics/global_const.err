@@ -1,0 +1,7 @@
+╭─ [error] 'top' needs a value: a global is set where it's declared [const-without-value]  global_const.elz:1:7
+│
+│ 1 │ const top @i32
+│   │       ━━━
+╰─
+
+✖ build failed: 1 error

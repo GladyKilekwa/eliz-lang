@@ -1,0 +1,64 @@
+╭─ [error] 1/6  'a' isn't set yet [not-set]                                     late_const.elz:3:16
+│
+│ 2 │     const a @i32
+│   │           ─ declared without a value here
+│ 3 │     println(f"{a}")
+│   │                ━
+│
+├ why: it's only given its value further on
+╰ try: set it before this
+
+
+╭─ [error] 2/6  'b' might not be set yet [not-set]                              late_const.elz:8:16
+│
+│ 6 │     const b @i32
+│   │           ─ declared without a value here
+│ 7 │     if true { b = 1 }
+│ 8 │     println(f"{b}")
+│   │                ━
+│
+├ why: some ways here don't set it
+╰ try: set it on every way through, or give it a value where it's declared
+
+
+╭─ [error] 3/6  'c' is set already, and a const is set once [set-twice]         late_const.elz:12:5
+│
+│ 11 │     c = 1
+│    │     ─ set here
+│ 12 │     c = 2
+│    │     ━
+│
+╰ try: make it a var to change it: var c
+
+
+╭─ [error] 4/6  'd' would be set each time round the loop [set-in-loop]         late_const.elz:15:21
+│
+│ 14 │     const d @i32
+│    │           ─ declared outside the loop
+│ 15 │     for i in 0..3 { d = i }
+│    │                     ━
+│
+├ why: a const is set once
+╰ try: declare it inside the loop, or make it a var
+
+
+╭─ [error] 5/6  'e' isn't set yet [not-set]                                     late_const.elz:18:5
+│
+│ 17 │     const e @i32
+│    │           ─ declared without a value here
+│ 18 │     e += 1
+│    │     ━
+│
+├ why: it's only given its value further on
+╰ try: set it before this
+
+
+╭─ [error] 6/6  'e' can't change [assign-to-const]                              late_const.elz:18:5
+│
+│ 17 │     const e @i32
+│    │           ─ declared with const here
+│ 18 │     e += 1
+│    │     ━
+╰─
+
+✖ build failed: 6 errors
