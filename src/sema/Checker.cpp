@@ -3207,6 +3207,16 @@ namespace eliz::sema {
                 if (!call.args[i] || turn_of(*call.args[i]) != turn) continue;
                 const Type *param = param_for(i);
                 const Type *expected = param ? substitute(param, args) : nullptr;
+                // largest({3, 9, 2}): nothing else says what T is, so the numbers in the list do
+                const auto *list = ast::as<ast::InitListExpr>(call.args[i].get());
+                if (expected && contains_type_parameter(expected) && list && !list->type) {
+                    if (const Type *element = literal_element_type(*list)) {
+                        if (param->kind == Type::Kind::Slice) unify(param, types_.slice_of(element), args);
+                        if (param->kind == Type::Kind::Array)
+                            unify(param, types_.array_of(element, static_cast<const ArrayType *>(param)->length), args);
+                        expected = substitute(param, args);
+                    }
+                }
                 if (expected && contains_type_parameter(expected)) expected = nullptr;
                 found[i] = check_expression(*call.args[i], expected);
                 if (param) unify(param, found[i], args);
@@ -3238,6 +3248,32 @@ namespace eliz::sema {
             if (wanted && call.args[i]) require(*call.args[i], found[i], wanted);
         }
         return instance->type->result;
+    }
+
+    // What a list of literals holds: i32, or f64 if any has a point; str, rune or bool. Null for
+    // anything else, or a mix.
+    const Type *Checker::literal_element_type(const ast::InitListExpr &list) {
+        const Type *found = nullptr;
+        bool any_float = false;
+        for (const auto &element : list.elements) {
+            if (!element.value || !element.field.empty()) return nullptr;
+            const ast::Expr *value = element.value.get();
+            if (const auto *minus = ast::as<ast::UnaryExpr>(value); minus && minus->op == TokenKind::Minus && minus->operand)
+                value = minus->operand.get();
+            const Type *type = nullptr;
+            switch (value->kind) {
+                case ast::Expr::Kind::Integer: type = types_.builtin("i32"); break;
+                case ast::Expr::Kind::Float: type = types_.builtin("i32"); any_float = true; break;
+                case ast::Expr::Kind::String: type = types_.str(); break;
+                case ast::Expr::Kind::Char: type = types_.rune(); break;
+                case ast::Expr::Kind::Bool: type = types_.bool_type(); break;
+                default: return nullptr;
+            }
+            if (found && found != type) return nullptr;
+            found = type;
+        }
+        if (found == types_.builtin("i32") && any_float) return types_.builtin("f64");
+        return found;
     }
 
     bool Checker::check_bounds(const std::vector<ast::GenericParam> &params, std::string_view owner,

@@ -36,7 +36,16 @@ extend Crate: Sized { funct size(self) @i32 = self.n }
 
 funct<T: Named + Sized> describe(x @T) = println(f"{x.name()} of {x.size()}")
 
+funct<T> biggest(list @[]T) @T {
+    var best = list[0]
+    for x in list {
+        if x > best { best = x }
+    }
+    return best
+}
+
 funct main() {
+    println(f"{biggest({3, 9, 2})} {biggest({1.5, 4, -2})}")
     describe(@Crate { n: 3 })
     var p @Pair<i32, str> = {7, "seven"}
     var q = swap(p)

@@ -235,6 +235,7 @@ namespace eliz::sema {
         void check_fail(const ast::FailStmt &stmt);
         const Type *resolve_fails(const ast::FailsType &type);
         void report_ignored_error(const ast::Expr &expr, const Type *type);
+        const Type *literal_element_type(const ast::InitListExpr &list);
         static bool gives_nothing(const Type *type); // void, or void fails E
         const Type *check_else(const ast::ElseExpr &else_expr, const Type *expected);
         static bool always_leaves(const ast::BlockStmt &block); // ends with return, break or continue
