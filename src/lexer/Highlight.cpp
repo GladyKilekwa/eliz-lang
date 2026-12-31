@@ -28,6 +28,9 @@ namespace eliz {
                 case TokenKind::Switch:
                 case TokenKind::Case:
                 case TokenKind::Is:
+                case TokenKind::Fails:
+                case TokenKind::Fail:
+                case TokenKind::Try:
                 case TokenKind::In:
                 case TokenKind::Break:
                 case TokenKind::Continue:

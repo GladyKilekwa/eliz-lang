@@ -79,6 +79,7 @@ namespace eliz::codegen {
         std::uint64_t largest = 0;
         llvm::Align strictest(1);
         for (const sema::Type *part : type.parts) {
+            if (part->kind == sema::Type::Kind::Void) continue; // fails IoError, from a function that gives nothing else
             llvm::Type *lowered = lower(*part);
             largest = std::max<std::uint64_t>(largest, layout_.getTypeAllocSize(lowered));
             strictest = std::max(strictest, layout_.getABITypeAlign(lowered));

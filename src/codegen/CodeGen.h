@@ -159,6 +159,10 @@ namespace eliz::codegen {
         llvm::Value *emit_is(const ast::IsExpr &is);
         llvm::Value *emit_null_check(const ast::BinaryExpr &binary);
         llvm::Value *emit_else(const ast::ElseExpr &else_expr);
+        llvm::Value *emit_try(const ast::TryExpr &attempt);
+        void emit_fail(const ast::FailStmt &stmt);
+        llvm::Value *succeeded(const sema::UnionType &type);
+        bool gives_nothing() const; // the function being generated has no value to return, though it may fail
         const Local *narrowed_local(const ast::Expr &expr, const sema::Type *&narrowed) const;
         void drop_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);
         llvm::Value *copy_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);

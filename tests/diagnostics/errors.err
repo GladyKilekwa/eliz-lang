@@ -1,0 +1,109 @@
+╭─ [error] 1/12  an error is given with fail, not return [return-error]         errors.elz:5:31
+│
+│ 5 │     if text.len == 0 { return @ParseError { at: 0 } }
+│   │                               ━━━━━━━━━━━━━━━━━━━━━ this is 'ParseError', an error
+│
+╰ fix: use fail
+  5 │ -     if text.len == 0 { return @ParseError { at: 0 } }
+    │                          ^^^^^^
+  5 │ +     if text.len == 0 { fail @ParseError { at: 0 } }
+    │                          ^^^^
+
+
+╭─ [error] 2/12  this function doesn't fail, so it can't fail here [fail-outside]  errors.elz:10:5
+│
+│ 10 │     fail @ParseError { at: 0 }
+│    │     ━━━━
+│
+╰ try: add fails ParseError after its result type
+
+
+╭─ [error] 3/12  try hands the error to the caller, but this function doesn't fail [try-outside]  errors.elz:14:12
+│
+│ 14 │     return try parse("1")
+│    │            ━━━
+│
+├ why: this can fail with ParseError
+╰ try: catch it here with else, or add fails ParseError to the function
+
+
+╭─ [error] 4/12  this can fail with ParseError, which this function can't [try-mismatch]  errors.elz:18:16
+│
+│ 18 │     return try parse("1")
+│    │                ━━━━━━━━━━
+│
+├ why: it only fails with IoError
+╰ try: add ParseError to its fails, or catch it here with else
+
+
+╭─ [error] 5/12  this is 'i32', which never fails, so there's nothing to try [nothing-to-try]  errors.elz:22:16
+│
+│ 22 │     return try 5
+│    │                ━
+│
+╰ fix: remove the try
+  22 │ -     return try 5
+     │              ^^^^
+  22 │ +     return 5
+
+
+╭─ [error] 6/12  'i32' is both the value and an error [bad-error]               errors.elz:25:25
+│
+│ 25 │ funct same() @i32 fails i32 = 1
+│    │                         ━━━
+│
+├ why: they couldn't be told apart
+╰ try: make a struct for the error, such as struct BadInput { why @str }
+
+
+╭─ [error] 7/12  'null' can't be an error [bad-error]                           errors.elz:26:26
+│
+│ 26 │ funct maybe() @i32 fails null = 1
+│    │                          ━━━━
+│
+├ why: an error has to say what went wrong
+╰ try: for a value that may be missing, use ?T instead
+
+
+╭─ [error] 8/12  'forgets' can reach its end without returning a value [missing-return]  errors.elz:28:7
+│
+│ 28 │ funct forgets() @i32 fails ParseError {
+│    │       ━━━━━━━
+│    │                  ─── it returns 'i32 fails ParseError'
+│
+╰ try: add a return at the end
+
+
+╭─ [error] 9/12  this can fail with ParseError, and nothing handles it [ignored-error]  errors.elz:33:5
+│
+│ 33 │     parse("x")
+│    │     ━━━━━━━━━━
+│
+╰ try: pass it on with try, or catch it with else { ... }
+
+
+╭─ [error] 10/12  this block has to leave, with return, fail, break or continue [else-must-leave]  errors.elz:34:26
+│
+│ 34 │     const n = parse("y") else { println("bad") }
+│    │                          ━━━━
+│
+├ why: when it fails there's no value to carry on with
+╰ try: to carry on instead, give a value to use: else 0
+
+
+╭─ [error] 11/12  this is 'i32', which can't be null or an error, so else has nothing to catch [never-null]  errors.elz:35:15
+│
+│ 35 │     const k = 3 else 0
+│    │               ━
+│    │                 ──── this else
+╰─
+
+
+╭─ [error] 12/12  this might be an error, but it needs to be 'i32' [not-narrowed]  errors.elz:36:20
+│
+│ 36 │     const m @i32 = parse("z")
+│    │                    ━━━━━━━━━━ this is 'i32 fails ParseError'
+│
+╰ try: pass the error on with try, or catch it with else
+
+✖ build failed: 12 errors

@@ -1,0 +1,61 @@
+struct ParseError { at @u64, why @str }
+enum IoError { Missing, Denied }
+
+funct digit(r @rune) @i32 fails ParseError {
+    if r < '0' || r > '9' { fail @ParseError { at: 0, why: f"'{r}' isn't a digit" } }
+    return @i32(r) - @i32('0')
+}
+
+funct parse(text @str) @i32 fails ParseError {
+    var total = 0
+    for i in 0..text.len {
+        const d = digit(@rune(text[i])) else as e {
+            fail @ParseError { at: i, why: e.why.copy() }
+        }
+        total = total * 10 + d
+    }
+    return total
+}
+
+funct twice(text @str) @i32 fails ParseError {
+    const n = try parse(text)
+    return n * 2
+}
+
+funct open(name @str) fails IoError {
+    if name == "secret" { fail IoError::Denied }
+    if name == "" { fail IoError::Missing }
+    println(f"opened {name}")
+}
+
+funct load(name @str) @str fails IoError | ParseError {
+    try open(name)
+    const n = try parse(name)
+    return f"loaded {n}"
+}
+
+funct main() fails IoError {
+    println(f"{parse("123") else -1}")
+    println(f"{parse("12x") else -1}")
+    println(f"{twice("21") else 0}")
+    const bad = parse("4y2") else as e {
+        println(f"bad at {e.at}: {e.why}")
+        try second()
+        try open("notes")
+        open("") else as problem { println(f"no name: {problem}") }
+        return
+    }
+    println(f"never {bad}")
+}
+
+funct second() fails IoError {
+    println(load("77") else "no")
+    println(load("7x") else "no")
+    const shown = load("secret") else as e {
+        switch e {
+            case IoError = println(f"io: {e}")
+            case ParseError = println(e.why)
+        }
+        return
+    }
+}

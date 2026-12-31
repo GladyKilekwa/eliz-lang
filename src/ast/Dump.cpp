@@ -53,6 +53,11 @@ namespace eliz::ast {
                 case TypeExpr::Kind::Typeof: return "typeof(...)";
                 case TypeExpr::Kind::Null: return "null";
                 case TypeExpr::Kind::Optional: return "?" + type_text(as<OptionalType>(type)->value.get());
+                case TypeExpr::Kind::Fails: {
+                    const auto &failing = *as<FailsType>(type);
+                    const std::string error = "fails " + type_text(failing.error.get());
+                    return failing.value ? type_text(failing.value.get()) + " " + error : error;
+                }
                 case TypeExpr::Kind::Union: {
                     std::string text;
                     for (const auto &part : as<UnionType>(type)->parts) text += (text.empty() ? "" : " | ") + type_text(part.get());
@@ -265,6 +270,7 @@ namespace eliz::ast {
                         if (!r.value) return node(last, "Return");
                         return node(last, "Return", {[&](bool l) { expr(r.value.get(), l); }});
                     }
+                    case Stmt::Kind::Fail: return node(last, "Fail", {[&](bool l) { expr(as<FailStmt>(s)->error.get(), l); }});
                     case Stmt::Kind::Break: return node(last, "Break");
                     case Stmt::Kind::Continue: return node(last, "Continue");
                     case Stmt::Kind::Defer: return node(last, "Defer", {[&](bool l) { stmt(as<DeferStmt>(s)->body.get(), l); }});
@@ -326,6 +332,7 @@ namespace eliz::ast {
                                            [&](bool l) { expr(i.then_value.get(), l, "then: "); },
                                            [&](bool l) { expr(i.else_value.get(), l, "else: "); }});
                     }
+                    case Expr::Kind::Try: return line("Try", {[&](bool l) { expr(as<TryExpr>(e)->value.get(), l); }});
                     case Expr::Kind::Is: {
                         const auto &is = *as<IsExpr>(e);
                         return line(std::format("Is {}", type_text(is.type.get())), {[&](bool l) { expr(is.value.get(), l); }});
@@ -335,7 +342,7 @@ namespace eliz::ast {
                         std::vector<Child> children{[&](bool l) { expr(fallback.value.get(), l); }};
                         if (fallback.fallback) children.push_back([&](bool l) { expr(fallback.fallback.get(), l, "else: "); });
                         if (fallback.block) children.push_back([&](bool l) { stmt(fallback.block.get(), l); });
-                        return line("Else", children);
+                        return line(fallback.name.empty() ? "Else" : std::format("Else as {}", fallback.name), children);
                     }
                     case Expr::Kind::Switch: {
                         const auto &s = *as<SwitchExpr>(e);

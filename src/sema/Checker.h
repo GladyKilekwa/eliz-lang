@@ -51,6 +51,9 @@ namespace eliz::sema {
         std::unordered_set<const ast::SwitchExpr *> owned_subjects;
         // case Circle as c: what c is
         std::unordered_map<const ast::SwitchCase *, const Type *> case_names;
+        // else as e: what e is
+        std::unordered_map<const ast::ElseExpr *, const Type *> else_names;
+        std::unordered_map<const ast::ElseExpr *, const Type *> caught;
         // a name read where it's narrowed: s in if s is Circle { s.radius } is the Circle inside s
         std::unordered_map<const ast::NameExpr *, const Type *> narrowed_reads;
     };
@@ -82,6 +85,8 @@ namespace eliz::sema {
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
         const Type *case_name_type(const ast::SwitchCase &arm, const Instance *in = nullptr) const; // null without one
+        const Type *else_name_type(const ast::ElseExpr &else_expr, const Instance *in = nullptr) const;
+        const Type *caught_by(const ast::ElseExpr &else_expr, const Instance *in = nullptr) const; // the null and errors it takes
         const Type *narrowed_type(const ast::NameExpr &name, const Instance *in = nullptr) const; // null if it isn't
         const StructType *struct_type(const ast::StructDecl &decl) const;
         // the top-level declaration or method a name stands for, with aliases followed; null for
@@ -223,8 +228,14 @@ namespace eliz::sema {
         void forget_narrowing_assigned_in(const ast::Stmt &body); // a loop that changes a variable can't rely on it
         const Type *without(const Type *type, const Type *removed); // the parts of type that aren't in removed
         const Type *common_parts(const Type *type, const Type *kept); // the parts of type that are in kept
+        const Type *subset(const Type *whole, const std::vector<const Type *> &parts);
         const Type *part_for_literal(const ast::Expr &expr, const UnionType &type);
         const Type *check_is(const ast::IsExpr &is);
+        const Type *check_try(const ast::TryExpr &attempt);
+        void check_fail(const ast::FailStmt &stmt);
+        const Type *resolve_fails(const ast::FailsType &type);
+        void report_ignored_error(const ast::Expr &expr, const Type *type);
+        static bool gives_nothing(const Type *type); // void, or void fails E
         const Type *check_else(const ast::ElseExpr &else_expr, const Type *expected);
         static bool always_leaves(const ast::BlockStmt &block); // ends with return, break or continue
 

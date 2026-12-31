@@ -23,7 +23,7 @@ namespace eliz::codegen {
         llvm::AllocaInst *address = union_in_memory(into, nullptr);
         const auto tag = static_cast<std::uint64_t>(into.index_of(&part).value_or(0));
         builder_.CreateStore(builder_.getInt32(static_cast<std::uint32_t>(tag)), builder_.CreateStructGEP(address->getAllocatedType(), address, 0));
-        builder_.CreateStore(value, payload_address(address, into));
+        if (part.kind != Type::Kind::Void) builder_.CreateStore(value, payload_address(address, into));
         return builder_.CreateLoad(address->getAllocatedType(), address);
     }
 
@@ -53,6 +53,7 @@ namespace eliz::codegen {
     // A narrowed union as what it's narrowed to: one part, or a smaller union
     llvm::Value *CodeGen::narrow_union(llvm::Value *value, const UnionType &from, const Type &to) {
         if (to.kind == Type::Kind::Union) return convert_union(value, from, static_cast<const UnionType &>(to));
+        if (to.kind == Type::Kind::Void) return value; // try save(): nothing comes out, and nothing uses it
         llvm::AllocaInst *address = union_in_memory(from, value);
         return builder_.CreateLoad(types_.lower(to), payload_address(address, from));
     }
@@ -88,27 +89,51 @@ namespace eliz::codegen {
         return binary.op == TokenKind::EqEq ? is_null : builder_.CreateNot(is_null);
     }
 
-    // find(id) else -1, or find(id) else { return }: what it holds unless it's null
+    // find(id) else -1, find(id) else { return }, parse(s) else as e { ... }: what it holds, unless
+    // it's null or an error. What's caught is dropped, or handed to e, which drops it.
     llvm::Value *CodeGen::emit_else(const ast::ElseExpr &else_expr) {
         const auto &type = static_cast<const UnionType &>(*type_of(*else_expr.value));
         const Type &result_type = *type_of(else_expr);
+        const Type &caught = *checker_.caught_by(else_expr, instance_);
         llvm::Value *value = emit_value(*else_expr.value);
 
         auto *present = llvm::BasicBlock::Create(context_, "present", current_->function);
-        auto *missing = llvm::BasicBlock::Create(context_, "null", current_->function);
-        builder_.CreateCondBr(holds(value, type, *null_part(type)), missing, present);
+        auto *missing = llvm::BasicBlock::Create(context_, "caught", current_->function);
+        builder_.CreateCondBr(holds(value, type, caught), missing, present);
 
         builder_.SetInsertPoint(present);
         llvm::Value *held = narrow_union(value, type, result_type);
         llvm::BasicBlock *present_end = builder_.GetInsertBlock();
 
         builder_.SetInsertPoint(missing);
+        current_->scopes.emplace_back();
+        if (const Type *named = checker_.else_name_type(else_expr, instance_)) {
+            llvm::AllocaInst *address = create_local(types_.lower(*named), else_expr.name);
+            builder_.CreateStore(narrow_union(value, type, *named), address);
+            declare_local(else_expr.name, address, named);
+            if (checker_.needs_drop(named)) current_->scopes.back().cleanups.push_back(Cleanup{.address = address, .type = named});
+        } else if (checker_.needs_drop(&type)) {
+            drop(union_in_memory(type, value), type); // only the caught part is there to drop
+        }
+
         if (else_expr.block) {
             emit_block(*else_expr.block);
-            if (block_is_open()) builder_.CreateUnreachable(); // the checker made sure it leaves
+            run_cleanups_down_to(current_->scopes.size() - 1);
+            current_->scopes.pop_back();
+            if (result_type.kind != Type::Kind::Void) {
+                if (block_is_open()) builder_.CreateUnreachable(); // the checker made sure it leaves
+                builder_.SetInsertPoint(present_end);
+                return held;
+            }
+            // nothing comes out, so a block that carries on meets the value's path again
+            auto *after = llvm::BasicBlock::Create(context_, "after_else", current_->function);
+            if (block_is_open()) builder_.CreateBr(after);
             builder_.SetInsertPoint(present_end);
+            builder_.CreateBr(after);
+            builder_.SetInsertPoint(after);
             return held;
         }
+        current_->scopes.pop_back();
         begin_temporaries();
         llvm::Value *fallback = emit_value_as(*else_expr.fallback, result_type);
         end_temporaries();
@@ -119,10 +144,47 @@ namespace eliz::codegen {
         builder_.SetInsertPoint(present_end);
         builder_.CreateBr(after);
         builder_.SetInsertPoint(after);
+        if (result_type.kind == Type::Kind::Void) return held;
         llvm::PHINode *result = builder_.CreatePHI(types_.lower(result_type), 2);
         result->addIncoming(held, present_end);
         result->addIncoming(fallback, missing_end);
         return result;
+    }
+
+    // try parse(s): an error goes straight back to the caller, as the function's own error
+    llvm::Value *CodeGen::emit_try(const ast::TryExpr &attempt) {
+        const auto &type = static_cast<const UnionType &>(*type_of(*attempt.value));
+        const auto &result = static_cast<const UnionType &>(*current_->result);
+        llvm::Value *value = emit_value(*attempt.value);
+
+        auto *failed = llvm::BasicBlock::Create(context_, "failed", current_->function);
+        auto *succeeded = llvm::BasicBlock::Create(context_, "succeeded", current_->function);
+        llvm::Value *is_error = builder_.getFalse();
+        for (const Type *error : type.errors) is_error = builder_.CreateOr(is_error, holds(value, type, *error));
+        builder_.CreateCondBr(is_error, failed, succeeded);
+
+        builder_.SetInsertPoint(failed);
+        llvm::Value *passed_on = convert_union(value, type, result);
+        run_cleanups_down_to(0);
+        builder_.CreateRet(passed_on);
+
+        builder_.SetInsertPoint(succeeded);
+        return narrow_union(value, type, *type_of(attempt));
+    }
+
+    void CodeGen::emit_fail(const ast::FailStmt &stmt) {
+        begin_temporaries();
+        llvm::Value *error = emit_value_as(*stmt.error, *current_->result);
+        end_temporaries();
+        run_cleanups_down_to(0);
+        if (block_is_open()) builder_.CreateRet(error);
+    }
+
+    // what a function that gives nothing but can fail returns when it doesn't
+    llvm::Value *CodeGen::succeeded(const UnionType &type) {
+        for (const Type *part : type.parts)
+            if (part->kind == Type::Kind::Void) return wrap_in_union(nullptr, *part, type);
+        return llvm::Constant::getNullValue(types_.lower(type));
     }
 
     // A local read where the checker narrowed it, and what to; null if it isn't narrowed

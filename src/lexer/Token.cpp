@@ -99,6 +99,9 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::Pipe: return "Pipe";
             case TokenKind::Question: return "Question";
             case TokenKind::Is: return "Is";
+            case TokenKind::Fails: return "Fails";
+            case TokenKind::Fail: return "Fail";
+            case TokenKind::Try: return "Try";
             case TokenKind::Bang: return "Bang";
             case TokenKind::Tilde: return "Tilde";
             case TokenKind::Eq: return "Eq";

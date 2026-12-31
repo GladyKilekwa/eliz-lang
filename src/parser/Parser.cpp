@@ -47,6 +47,7 @@ namespace eliz {
                 case TokenKind::For:
                 case TokenKind::Switch:
                 case TokenKind::Return:
+                case TokenKind::Fail:
                 case TokenKind::Break:
                 case TokenKind::Continue:
                 case TokenKind::Defer: return true;
@@ -319,6 +320,9 @@ namespace eliz {
 
         if (match(TokenKind::At)) {
             func->return_type = parse_type();
+            if (!func->return_type) return nullptr;
+        } else if (check(TokenKind::Fails)) {
+            func->return_type = parse_fails(nullptr, peek().location); // funct save() fails IoError
             if (!func->return_type) return nullptr;
         }
 
@@ -676,6 +680,16 @@ namespace eliz {
             case TokenKind::Return:
                 advance();
                 return parse_return();
+            case TokenKind::Fail: {
+                advance();
+                auto statement = std::make_unique<ast::FailStmt>(first.location);
+                statement->error = parse_expression();
+                if (!statement->error) return nullptr;
+                const auto errors = diags_.error_count();
+                expect_statement_end();
+                if (diags_.error_count() > errors) return nullptr;
+                return statement;
+            }
             case TokenKind::Defer:
                 advance();
                 return parse_defer();
@@ -961,6 +975,17 @@ namespace eliz {
         if (min_precedence == 0 && check(TokenKind::Else) && !peek().newline_before && peek(1).kind != TokenKind::Eq) {
             auto fallback = std::make_unique<ast::ElseExpr>(advance().location);
             fallback->value = std::move(lhs);
+            if (match(TokenKind::As)) { // else as e { ... }
+                const Token &name = peek();
+                if (!expect(TokenKind::Identifier, "a name after 'as'")) return nullptr;
+                fallback->name = name.text;
+                fallback->name_location = name.location;
+                if (!check(TokenKind::LBrace)) {
+                    diags_.error("unexpected-token", std::format("Expected '{{' after else as {} but found '{}' instead", name.text, peek().text),
+                                 peek().location);
+                    return nullptr;
+                }
+            }
             if (check(TokenKind::LBrace)) {
                 fallback->block = parse_block();
                 if (!fallback->block) return nullptr;
@@ -978,6 +1003,14 @@ namespace eliz {
         const Token &op = peek();
         const SourceLocation start = op.location;
         switch (op.kind) {
+            case TokenKind::Try: {
+                advance();
+                auto attempt = std::make_unique<ast::TryExpr>(op.location);
+                attempt->value = parse_unary();
+                if (!attempt->value) return nullptr;
+                set_span(*attempt, start);
+                return attempt;
+            }
             case TokenKind::Minus:
             case TokenKind::Bang:
             case TokenKind::Tilde:
@@ -1508,7 +1541,25 @@ namespace eliz {
     // ---- Types -----------------------------------------------------------------------
 
     // A | B | C, or one type on its own
+    // i32 fails ParseError | IoError: the value's type, then what it can fail with
     ast::Ptr<ast::TypeExpr> Parser::parse_type() {
+        const SourceLocation at = peek().location;
+        auto value = parse_union_type();
+        if (!value || !check(TokenKind::Fails)) return value;
+        return parse_fails(std::move(value), at);
+    }
+
+    // the fails is next; value is null when there's nothing else to give
+    ast::Ptr<ast::TypeExpr> Parser::parse_fails(ast::Ptr<ast::TypeExpr> value, SourceLocation at) {
+        advance();
+        auto failing = std::make_unique<ast::FailsType>(at);
+        failing->value = std::move(value);
+        failing->error = parse_union_type();
+        if (!failing->error) return nullptr;
+        return failing;
+    }
+
+    ast::Ptr<ast::TypeExpr> Parser::parse_union_type() {
         const SourceLocation at = peek().location;
         auto first = parse_single_type();
         if (!first || !check(TokenKind::Pipe)) return first;

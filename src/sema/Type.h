@@ -149,7 +149,8 @@ namespace eliz::sema {
     // in one order, so Circle | Rect and Rect | Circle are the same type.
     struct UnionType : Type {
         static constexpr auto Kind = Type::Kind::Union;
-        std::vector<const Type *> parts; // never a union itself, never repeated, at least two
+        std::vector<const Type *> parts;  // never a union itself, never repeated, at least two
+        std::vector<const Type *> errors; // the parts that are errors, from i32 fails ParseError; in parts' order
 
         // where a part is in parts, which is the number its tag holds; nullopt if it isn't one
         std::optional<std::size_t> index_of(const Type *part) const {
@@ -158,7 +159,10 @@ namespace eliz::sema {
             return std::nullopt;
         }
 
-        explicit UnionType(std::vector<const Type *> parts) : Type(Kind), parts(std::move(parts)) {}
+        bool is_error_part(const Type *part) const { return std::ranges::find(errors, part) != errors.end(); }
+
+        UnionType(std::vector<const Type *> parts, std::vector<const Type *> errors)
+            : Type(Kind), parts(std::move(parts)), errors(std::move(errors)) {}
     };
 
     struct TypeParameterType : Type {
@@ -197,8 +201,11 @@ namespace eliz::sema {
         const ArrayType *array_of(const Type *element, std::uint64_t length);
         const SliceType *slice_of(const Type *element);
         const TupleType *tuple_of(std::vector<const Type *> elements);
-        // Parts that are unions are opened up and repeats dropped; one part left is that part itself
-        const Type *union_of(const std::vector<const Type *> &parts);
+        // Parts that are unions are opened up and repeats dropped; one part left is that part itself.
+        // A part that's an error in a union inside stays an error.
+        const Type *union_of(const std::vector<const Type *> &parts, const std::vector<const Type *> &errors = {});
+        // @T fails E: T, with E's parts as errors
+        const Type *failing(const Type *value, const Type *error);
         const Type *optional(const Type *value) { return union_of({value, null_}); } // @?T
         const FunctionType *function(std::vector<const Type *> params, const Type *result, bool is_variadic = false,
                                      bool is_c_variadic = false);
@@ -234,7 +241,7 @@ namespace eliz::sema {
         std::map<std::pair<const Type *, std::uint64_t>, const ArrayType *> arrays_;
         std::map<const Type *, const SliceType *> slices_;
         std::map<std::vector<const Type *>, const TupleType *> tuples_;
-        std::map<std::vector<const Type *>, const UnionType *> unions_;
+        std::map<std::pair<std::vector<const Type *>, std::vector<const Type *>>, const UnionType *> unions_;
         std::map<std::tuple<std::vector<const Type *>, const Type *, bool, bool>, const FunctionType *> functions_;
         std::map<std::pair<const ast::StructDecl *, std::vector<const Type *>>, StructType *> struct_instances_;
         std::map<const ast::GenericParam *, const TypeParameterType *> type_parameters_;
@@ -249,6 +256,12 @@ namespace eliz::sema {
     inline std::vector<const Type *> parts_of(const Type *type) {
         if (type->kind == Type::Kind::Union) return static_cast<const UnionType *>(type)->parts;
         return {type};
+    }
+
+    // The error parts of a type: none unless it's a union made with fails
+    inline std::vector<const Type *> errors_of(const Type *type) {
+        if (type->kind == Type::Kind::Union) return static_cast<const UnionType *>(type)->errors;
+        return {};
     }
 
     // The width written in an integer type's name: 24 for "i24" or "u24", 0 for "i0", and the

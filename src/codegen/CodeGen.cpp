@@ -259,11 +259,20 @@ namespace eliz::codegen {
         const bool takes_nothing = type.params.empty();
         const bool takes_c_arguments = type.params.size() == 2 && type.params[0]->kind == Type::Kind::Integer &&
                                        type.params[1]->kind == Type::Kind::Pointer;
-        const bool returns_number = type.result->kind == Type::Kind::Integer;
-        if ((!takes_nothing && !takes_c_arguments) || (!returns_number && type.result->kind != Type::Kind::Void)) {
+        // main can fail: the error is shown, and the program exits with 1
+        const auto *failing = type.result->kind == Type::Kind::Union ? static_cast<const sema::UnionType *>(type.result) : nullptr;
+        const Type *value_part = type.result;
+        if (failing) {
+            value_part = nullptr;
+            for (const Type *part : failing->parts)
+                if (!failing->is_error_part(part)) value_part = value_part ? nullptr : part;
+            if (failing->errors.empty()) value_part = nullptr;
+        }
+        const bool returns_number = value_part && value_part->kind == Type::Kind::Integer;
+        if ((!takes_nothing && !takes_c_arguments) || !value_part || (!returns_number && value_part->kind != Type::Kind::Void)) {
             diags_.report(Diagnostic::error("bad-main", "main can't be called by the system like this")
                               .primary(main.name_location)
-                              .because("main takes nothing, or argc @i32 and argv @**u8, and returns nothing or an integer")
+                              .because("main takes nothing, or argc @i32 and argv @**u8, and returns nothing or an integer, and may fail")
                               .suggest("funct main() @i32 { ... }"));
             return;
         }
@@ -281,7 +290,29 @@ namespace eliz::codegen {
             args.push_back(program_main->getArg(1));
         }
         llvm::Value *result = builder_.CreateCall(found->second, args);
-        builder_.CreateRet(returns_number ? builder_.CreateIntCast(result, i32, is_signed(*type.result))
+        if (failing) {
+            auto *i64 = llvm::Type::getInt64Ty(context_);
+            auto *done = llvm::BasicBlock::Create(context_, "done", program_main);
+            llvm::SwitchInst *pick = builder_.CreateSwitch(builder_.CreateExtractValue(result, 0), done);
+            for (std::size_t i = 0; i < failing->parts.size(); ++i) {
+                if (!failing->is_error_part(failing->parts[i])) continue;
+                auto *block = llvm::BasicBlock::Create(context_, "failed", program_main);
+                pick->addCase(builder_.getInt32(static_cast<std::uint32_t>(i)), block);
+                builder_.SetInsertPoint(block);
+                const std::string message = std::format("error: main failed with {}\n", sema::to_string(*failing->parts[i]));
+                llvm::Value *text = builder_.CreateGlobalString(message, "failure", 0, module_.get());
+                builder_.CreateCall(c_function("write", i64, {i32, pointer, i64}),
+                                    {builder_.getInt32(2), text, builder_.getInt64(message.size())});
+                builder_.CreateRet(builder_.getInt32(1));
+            }
+            builder_.SetInsertPoint(done);
+            if (returns_number) {
+                llvm::AllocaInst *held = builder_.CreateAlloca(result->getType());
+                builder_.CreateStore(result, held);
+                result = builder_.CreateLoad(types_.lower(*value_part), builder_.CreateStructGEP(result->getType(), held, 1));
+            }
+        }
+        builder_.CreateRet(returns_number ? builder_.CreateIntCast(result, i32, is_signed(*value_part))
                                           : llvm::ConstantInt::get(i32, 0));
     }
 
@@ -301,7 +332,14 @@ namespace eliz::codegen {
         if (!block_is_open()) return;
         const bool returns_nothing = !current_->result || current_->result->kind == Type::Kind::Void;
         if (returns_nothing) builder_.CreateRetVoid();
+        else if (gives_nothing()) builder_.CreateRet(succeeded(static_cast<const sema::UnionType &>(*current_->result)));
         else builder_.CreateUnreachable();
+    }
+
+    bool CodeGen::gives_nothing() const {
+        if (!current_->result || current_->result->kind != Type::Kind::Union) return false;
+        const auto &type = static_cast<const sema::UnionType &>(*current_->result);
+        return std::ranges::all_of(type.parts, [&](const Type *part) { return part->kind == Type::Kind::Void || type.is_error_part(part); });
     }
 
     // Every local is made at the start of the function, where LLVM can best turn it into a register
@@ -367,6 +405,9 @@ namespace eliz::codegen {
             }
             case ast::Stmt::Kind::Return:
                 emit_return(*ast::as<ast::ReturnStmt>(&stmt));
+                break;
+            case ast::Stmt::Kind::Fail:
+                emit_fail(*ast::as<ast::FailStmt>(&stmt));
                 break;
             case ast::Stmt::Kind::Defer:
                 if (const auto &body = ast::as<ast::DeferStmt>(&stmt)->body) current_->scopes.back().cleanups.push_back(Cleanup{.defer = body.get()});
@@ -620,9 +661,10 @@ namespace eliz::codegen {
         // the value is worked out before the defers run, so they can't change what's returned
         llvm::Value *value = nullptr;
         begin_temporaries();
-        if (stmt.value && returns_nothing) emit_value(*stmt.value); // funct shout() = println("HEY")
+        if (stmt.value && (returns_nothing || gives_nothing())) emit_value(*stmt.value); // funct shout() = println("HEY")
         else if (stmt.value) value = emit_value_as(*stmt.value, *current_->result);
         end_temporaries();
+        if (gives_nothing()) value = succeeded(static_cast<const sema::UnionType &>(*current_->result));
 
         run_cleanups_down_to(0);
         if (!block_is_open()) return;
@@ -724,6 +766,8 @@ namespace eliz::codegen {
                 return emit_is(*ast::as<ast::IsExpr>(&expr));
             case ast::Expr::Kind::Else:
                 return emit_else(*ast::as<ast::ElseExpr>(&expr));
+            case ast::Expr::Kind::Try:
+                return emit_try(*ast::as<ast::TryExpr>(&expr));
         }
         return llvm::UndefValue::get(types_.lower(type));
     }

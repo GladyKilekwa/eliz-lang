@@ -11,7 +11,7 @@
 
 namespace eliz::ast {
     struct Stmt {
-        enum class Kind { Block, Expr, Var, Unpack, Assign, If, While, For, Return, Break, Continue, Defer };
+        enum class Kind { Block, Expr, Var, Unpack, Assign, If, While, For, Return, Fail, Break, Continue, Defer };
 
         const Kind kind;
         SourceLocation location;
@@ -120,6 +120,13 @@ namespace eliz::ast {
         explicit ReturnStmt(SourceLocation at) : Stmt(Kind, at) {}
     };
 
+    struct FailStmt : Stmt { // fail @ParseError { at: 3 }: returns the error
+        static constexpr auto Kind = Stmt::Kind::Fail;
+        Ptr<Expr> error;
+
+        explicit FailStmt(SourceLocation at) : Stmt(Kind, at) {}
+    };
+
     struct BreakStmt : Stmt {
         static constexpr auto Kind = Stmt::Kind::Break;
 
@@ -178,6 +185,8 @@ namespace eliz::ast {
         Ptr<Expr> value;
         Ptr<Expr> fallback;   // else -1
         Ptr<BlockStmt> block; // else { return }
+        std::string_view name; // else as e { ... }: the error, or null, that was caught
+        SourceLocation name_location;
 
         explicit ElseExpr(SourceLocation at) : Expr(Kind, at) {}
     };

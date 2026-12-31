@@ -54,7 +54,8 @@ namespace eliz::sema {
     bool Checker::always_leaves(const ast::BlockStmt &block) {
         if (block.statements.empty() || !block.statements.back()) return false;
         const auto kind = block.statements.back()->kind;
-        return kind == ast::Stmt::Kind::Return || kind == ast::Stmt::Kind::Break || kind == ast::Stmt::Kind::Continue;
+        return kind == ast::Stmt::Kind::Return || kind == ast::Stmt::Kind::Fail || kind == ast::Stmt::Kind::Break ||
+               kind == ast::Stmt::Kind::Continue;
     }
 
     const Type *Checker::narrowed_type(const ast::NameExpr &name, const Instance *in) const {
@@ -140,7 +141,7 @@ namespace eliz::sema {
         std::vector<const Type *> kept;
         for (const Type *part : parts_of(type))
             if (std::ranges::find(gone, part) == gone.end()) kept.push_back(part);
-        return kept.empty() ? type : types_.union_of(kept); // nothing left: the code there can't run anyway
+        return kept.empty() ? type : subset(type, kept); // nothing left: the code there can't run anyway
     }
 
     const Type *Checker::common_parts(const Type *type, const Type *kept) {
@@ -148,7 +149,15 @@ namespace eliz::sema {
         std::vector<const Type *> common;
         for (const Type *part : parts_of(type))
             if (std::ranges::find(wanted, part) != wanted.end()) common.push_back(part);
-        return common.empty() ? type : types_.union_of(common);
+        return common.empty() ? type : subset(type, common);
+    }
+
+    // some of a union's parts, with those that were errors still errors
+    const Type *Checker::subset(const Type *whole, const std::vector<const Type *> &parts) {
+        std::vector<const Type *> errors;
+        for (const Type *error : errors_of(whole))
+            if (std::ranges::find(parts, error) != parts.end()) errors.push_back(error);
+        return types_.union_of(parts, errors);
     }
 
     // var x @i32 | str = 5: the 5 is an i32, the part a number fits
@@ -213,16 +222,26 @@ namespace eliz::sema {
         return types_.bool_type();
     }
 
+    // x else 0, x else { return }, x else as e { ... }: what x holds, unless it's null or an error
     const Type *Checker::check_else(const ast::ElseExpr &else_expr, const Type *expected) {
         const bool can_wrap = expected && !is_error(expected) && !is_void(expected);
         const Type *value = check_child(else_expr.value, can_wrap ? types_.optional(expected) : nullptr);
-        const bool optional = value->kind == Type::Kind::Union && static_cast<const UnionType *>(value)->index_of(types_.null_type());
-        const Type *result = optional ? without(value, types_.null_type()) : value;
-        if (!is_error(value) && !optional) {
-            diags_.report(Diagnostic::error("never-null", std::format("this is '{}', which is never null, so else has nothing to catch",
+
+        std::vector<const Type *> caught;
+        const auto errors = errors_of(value);
+        for (const Type *part : parts_of(value))
+            if (part == types_.null_type() || std::ranges::find(errors, part) != errors.end()) caught.push_back(part);
+        const bool catches_errors = !errors.empty();
+        const Type *result = value;
+        if (!is_error(value) && caught.empty()) {
+            diags_.report(Diagnostic::error("never-null", std::format("this is '{}', which can't be null or an error, so else has nothing to catch",
                                                                       to_string(*value)))
                               .primary(else_expr.value->span)
                               .related(else_expr.location, "this else"));
+        } else if (!caught.empty()) {
+            const Type *caught_type = subset(value, caught);
+            facts_->caught[&else_expr] = caught_type;
+            result = without(value, caught_type);
         }
         if (needs_drop(value)) note_stored(*else_expr.value); // what it holds comes out of it
 
@@ -232,14 +251,120 @@ namespace eliz::sema {
             if (needs_drop(result)) note_stored(*else_expr.fallback);
         }
         if (else_expr.block) {
+            Scope caught_scope(scope_);
+            Scope *outer = scope_;
+            scope_ = &caught_scope;
+            if (!else_expr.name.empty()) {
+                const Type *named = caught.empty() ? types_.error() : subset(value, caught);
+                facts_->else_names[&else_expr] = named;
+                declare_local(Symbol{.kind = Symbol::Kind::Variable, .name = else_expr.name, .location = else_expr.name_location,
+                                     .type = named, .is_const = true});
+            }
             check_block(*else_expr.block);
-            if (!always_leaves(*else_expr.block)) {
-                diags_.report(Diagnostic::error("else-must-leave", "this block has to leave, with return, break or continue")
+            scope_ = outer;
+            // save() else { println("not saved") } can carry on: there's no value to be missing
+            if (!is_void(result) && !always_leaves(*else_expr.block)) {
+                diags_.report(Diagnostic::error("else-must-leave", "this block has to leave, with return, fail, break or continue")
                                   .primary(else_expr.location)
-                                  .because("when the value is null there's nothing to carry on with")
+                                  .because(catches_errors ? "when it fails there's no value to carry on with"
+                                                          : "when the value is null there's nothing to carry on with")
                                   .suggest("to carry on instead, give a value to use: else 0"));
             }
         }
         return result;
+    }
+
+    // try parse(text): the value, or the error handed straight up to whoever called this function
+    const Type *Checker::check_try(const ast::TryExpr &attempt) {
+        const Type *value = check_child(attempt.value, nullptr);
+        if (is_error(value)) return value;
+
+        const auto errors = errors_of(value);
+        if (errors.empty()) {
+            SourceLocation keyword = attempt.location;
+            keyword.length = 4; // and the space after it
+            diags_.report(Diagnostic::error("nothing-to-try", std::format("this is '{}', which never fails, so there's nothing to try",
+                                                                          to_string(*value)))
+                              .primary(attempt.value->span)
+                              .fix("remove the try", {Edit{keyword, ""}}));
+            return value;
+        }
+        if (needs_drop(value)) note_stored(*attempt.value);
+
+        const auto passed_on = body_.result ? errors_of(body_.result) : std::vector<const Type *>{};
+        std::vector<std::string> missing;
+        for (const Type *error : errors)
+            if (std::ranges::find(passed_on, error) == passed_on.end()) missing.push_back(to_string(*error));
+        if (passed_on.empty()) {
+            diags_.report(Diagnostic::error("try-outside", "try hands the error to the caller, but this function doesn't fail")
+                              .primary(attempt.location)
+                              .because(std::format("this can fail with {}", to_string(*types_.union_of(errors))))
+                              .suggest(std::format("catch it here with else, or add fails {} to the function", to_string(*types_.union_of(errors)))));
+        } else if (!missing.empty()) {
+            std::string list;
+            for (std::size_t i = 0; i < missing.size(); ++i) list += (i > 0 ? i + 1 == missing.size() ? " and " : ", " : "") + missing[i];
+            diags_.report(Diagnostic::error("try-mismatch", std::format("this can fail with {}, which this function can't", list))
+                              .primary(attempt.value->span)
+                              .because(std::format("it only fails with {}", to_string(*types_.union_of(passed_on))))
+                              .suggest(std::format("add {} to its fails, or catch it here with else", list)));
+        }
+        return without(value, types_.union_of(errors));
+    }
+
+    // fail @ParseError { at: 3 }
+    void Checker::check_fail(const ast::FailStmt &stmt) {
+        if (!stmt.error) return;
+        const auto errors = body_.result ? errors_of(body_.result) : std::vector<const Type *>{};
+        if (errors.empty()) {
+            const Type *error = check_expression(*stmt.error);
+            auto report = Diagnostic::error("fail-outside", "this function doesn't fail, so it can't fail here").primary(stmt.location);
+            if (!is_error(error)) report.suggest(std::format("add fails {} after its result type", to_string(*error)));
+            diags_.report(std::move(report));
+            return;
+        }
+        const Type *wanted = types_.union_of(errors);
+        const Type *error = check_expression(*stmt.error, wanted);
+        require(*stmt.error, error, wanted);
+        if (needs_drop(error)) note_stored(*stmt.error);
+    }
+
+    // @i32 fails ParseError, or fails IoError alone on a function that gives nothing else
+    const Type *Checker::resolve_fails(const ast::FailsType &type) {
+        const Type *value = type.value ? resolve_type(*type.value) : types_.void_type();
+        const Type *error = resolve_type(*type.error);
+        if (is_error(value) || is_error(error)) return types_.error();
+
+        const auto values = parts_of(value);
+        for (const Type *part : parts_of(error)) {
+            if (part == types_.null_type() || is_void(part)) {
+                diags_.report(Diagnostic::error("bad-error", std::format("'{}' can't be an error", to_string(*part)))
+                                  .primary(type.error->location)
+                                  .because("an error has to say what went wrong")
+                                  .suggest(part == types_.null_type() ? "for a value that may be missing, use ?T instead" : "make a struct for it"));
+                return types_.error();
+            }
+            if (std::ranges::find(values, part) != values.end()) {
+                diags_.report(Diagnostic::error("bad-error", std::format("'{}' is both the value and an error", to_string(*part)))
+                                  .primary(type.error->location)
+                                  .because("they couldn't be told apart")
+                                  .suggest("make a struct for the error, such as struct BadInput { why @str }"));
+                return types_.error();
+            }
+        }
+        return types_.failing(value, error);
+    }
+
+    void Checker::report_ignored_error(const ast::Expr &expr, const Type *type) {
+        const std::string errors = to_string(*types_.union_of(errors_of(type)));
+        diags_.report(Diagnostic::error("ignored-error", std::format("this can fail with {}, and nothing handles it", errors))
+                          .primary(expr.span)
+                          .suggest("pass it on with try, or catch it with else { ... }"));
+    }
+
+    bool Checker::gives_nothing(const Type *type) {
+        if (is_void(type)) return true;
+        if (type->kind != Type::Kind::Union) return false;
+        const auto &whole = static_cast<const UnionType &>(*type);
+        return std::ranges::all_of(whole.parts, [&](const Type *part) { return is_void(part) || whole.is_error_part(part); });
     }
 } // namespace eliz::sema

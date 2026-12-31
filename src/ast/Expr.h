@@ -14,7 +14,7 @@ namespace eliz::ast {
         enum class Kind {
             Integer, Float, String, Char, Bool, Null,
             Name, Unary, Binary, Call, Member, Index,
-            If, Switch, Is, Else, Tuple, Construct, InitList, Sizeof, Lambda, Format,
+            If, Switch, Is, Else, Try, Tuple, Construct, InitList, Sizeof, Lambda, Format,
         };
 
         const Kind kind;
@@ -196,6 +196,13 @@ namespace eliz::ast {
     };
 
     // s is Circle: whether a union holds that part (or one of those parts)
+    struct TryExpr : Expr { // try parse(text): what it gives, or its error passed up to the caller
+        static constexpr auto Kind = Expr::Kind::Try;
+        Ptr<Expr> value;
+
+        explicit TryExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
     struct IsExpr : Expr {
         static constexpr auto Kind = Expr::Kind::Is;
         Ptr<Expr> value;

@@ -117,20 +117,36 @@ namespace eliz::sema {
         }
     } // namespace
 
-    const Type *TypeContext::union_of(const std::vector<const Type *> &parts) {
+    const Type *TypeContext::union_of(const std::vector<const Type *> &parts, const std::vector<const Type *> &errors) {
         std::vector<const Type *> flat;
+        std::vector<const Type *> flat_errors;
+        const auto add = [](std::vector<const Type *> &to, const Type *part) {
+            if (std::ranges::find(to, part) == to.end()) to.push_back(part);
+        };
         for (const Type *part : parts) {
-            for (const Type *inner : parts_of(part))
-                if (std::ranges::find(flat, inner) == flat.end()) flat.push_back(inner);
+            for (const Type *inner : parts_of(part)) add(flat, inner);
+            for (const Type *inner : errors_of(part)) add(flat_errors, inner);
+        }
+        for (const Type *error : errors) {
+            for (const Type *inner : parts_of(error)) {
+                add(flat, inner);
+                add(flat_errors, inner);
+            }
         }
         if (flat.size() == 1) return flat.front();
         std::ranges::sort(flat, comes_before);
+        std::ranges::sort(flat_errors, comes_before);
 
-        const auto found = unions_.find(flat);
+        auto key = std::make_pair(flat, flat_errors);
+        const auto found = unions_.find(key);
         if (found != unions_.end()) return found->second;
-        const UnionType *made = keep(std::make_unique<UnionType>(flat));
-        unions_[flat] = made;
+        const UnionType *made = keep(std::make_unique<UnionType>(flat, flat_errors));
+        unions_[std::move(key)] = made;
         return made;
+    }
+
+    const Type *TypeContext::failing(const Type *value, const Type *error) {
+        return union_of({value}, {error});
     }
 
     const FunctionType *TypeContext::function(std::vector<const Type *> params, const Type *result, bool is_variadic,
@@ -208,15 +224,26 @@ namespace eliz::sema {
                 return "null";
             case Type::Kind::Union: {
                 // i32 | null reads better as ?i32
-                const auto &parts = static_cast<const UnionType &>(type).parts;
-                const auto null_part = std::ranges::find_if(parts, [](const Type *p) { return p->kind == Type::Kind::Null; });
+                // i32 | ParseError, with ParseError an error, is i32 fails ParseError
+                const auto &whole = static_cast<const UnionType &>(type);
+                const auto &parts = whole.parts;
+                bool has_null = false;
+                std::size_t values = 0;
                 std::string text;
+                std::string errors;
                 for (const Type *part : parts) {
-                    if (part->kind == Type::Kind::Null) continue;
-                    text += (text.empty() ? "" : " | ") + to_string(*part);
+                    if (whole.is_error_part(part)) {
+                        errors += (errors.empty() ? "" : " | ") + to_string(*part);
+                    } else if (part->kind == Type::Kind::Null) {
+                        has_null = true;
+                    } else if (part->kind != Type::Kind::Void) {
+                        text += (text.empty() ? "" : " | ") + to_string(*part);
+                        ++values;
+                    }
                 }
-                if (null_part == parts.end()) return text;
-                return parts.size() == 2 ? "?" + text : "?(" + text + ")";
+                if (has_null) text = values == 1 ? "?" + text : "?(" + text + ")";
+                if (errors.empty()) return text;
+                return text.empty() ? "fails " + errors : text + " fails " + errors;
             }
             case Type::Kind::Enum:
                 return std::string(static_cast<const EnumType &>(type).decl.name);

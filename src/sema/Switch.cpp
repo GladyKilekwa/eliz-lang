@@ -184,7 +184,7 @@ namespace eliz::sema {
                     std::vector<const Type *> parts;
                     for (std::size_t i = covered_before; i < covered.size(); ++i)
                         parts.push_back(union_subject->parts[static_cast<std::size_t>(covered[i].from)]);
-                    if (!parts.empty()) named = types_.union_of(parts);
+                    if (!parts.empty()) named = subset(union_subject, parts);
                 }
                 facts_->case_names[&arm] = named;
                 declare_local(Symbol{.kind = Symbol::Kind::Variable,
@@ -208,7 +208,7 @@ namespace eliz::sema {
                     for (std::size_t i = covered_before; i < covered.size(); ++i)
                         parts.push_back(union_subject->parts[static_cast<std::size_t>(covered[i].from)]);
                 }
-                if (!parts.empty()) narrowed_[narrowed] = types_.union_of(parts);
+                if (!parts.empty()) narrowed_[narrowed] = subset(union_subject, parts);
             }
             check_case_result(arm, gives_value, result, result_from);
             narrowed_ = saved;

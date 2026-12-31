@@ -75,6 +75,8 @@ namespace eliz {
 
         // ---- Types ----
         ast::Ptr<ast::TypeExpr> parse_type();
+        ast::Ptr<ast::TypeExpr> parse_union_type(); // A | B, without fails after it
+        ast::Ptr<ast::TypeExpr> parse_fails(ast::Ptr<ast::TypeExpr> value, SourceLocation at);
         ast::Ptr<ast::TypeExpr> parse_single_type(); // one type, without | after it // after @, !<, extend, or inside another type
         bool expect_closing_angle();          // > or half of >>
 

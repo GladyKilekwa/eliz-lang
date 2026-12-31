@@ -9,7 +9,7 @@
 namespace eliz::ast {
     // A type as written in the source (@i32, @*Point, @[4]i32, @[]i32, @Pair<A, B>, @(i32, i32), @typeof(x)).
     struct TypeExpr {
-        enum class Kind { Named, Pointer, Array, Slice, Tuple, Function, Typeof, Union, Optional, Null };
+        enum class Kind { Named, Pointer, Array, Slice, Tuple, Function, Typeof, Union, Optional, Null, Fails };
 
         const Kind kind;
         SourceLocation location;
@@ -62,6 +62,14 @@ namespace eliz::ast {
         std::vector<Ptr<TypeExpr>> parts;
 
         explicit UnionType(SourceLocation at) : TypeExpr(Kind, at) {}
+    };
+
+    struct FailsType : TypeExpr { // i32 fails ParseError: an i32, or a ParseError as an error
+        static constexpr auto Kind = TypeExpr::Kind::Fails;
+        Ptr<TypeExpr> value; // null for a function with nothing to give: funct save() fails IoError
+        Ptr<TypeExpr> error;
+
+        explicit FailsType(SourceLocation at) : TypeExpr(Kind, at) {}
     };
 
     struct OptionalType : TypeExpr { // ?i32, the same as i32 | null

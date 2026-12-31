@@ -43,7 +43,7 @@
 ╰ try: to allow it, make the type @?i32
 
 
-╭─ [error] 6/18  this is 'i32', which is never null, so else has nothing to catch [never-null]  unions.elz:16:15
+╭─ [error] 6/18  this is 'i32', which can't be null or an error, so else has nothing to catch [never-null]  unions.elz:16:15
 │
 │ 16 │     const h = 3 else 4
 │    │               ━
@@ -51,7 +51,7 @@
 ╰─
 
 
-╭─ [error] 7/18  this block has to leave, with return, break or continue [else-must-leave]  unions.elz:17:23
+╭─ [error] 7/18  this block has to leave, with return, fail, break or continue [else-must-leave]  unions.elz:17:23
 │
 │ 17 │     const k = find(2) else { println("no") }
 │    │                       ━━━━

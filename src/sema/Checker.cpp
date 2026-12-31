@@ -536,6 +536,8 @@ namespace eliz::sema {
             }
             case ast::TypeExpr::Kind::Null:
                 return types_.null_type();
+            case ast::TypeExpr::Kind::Fails:
+                return resolve_fails(*ast::as<ast::FailsType>(&type));
             case ast::TypeExpr::Kind::Optional: {
                 const auto &optional = *ast::as<ast::OptionalType>(&type);
                 const Type *value = resolve(optional.value);
@@ -771,7 +773,7 @@ namespace eliz::sema {
 
         check_body(*function.body, type.result, function.return_type.get());
 
-        if (!is_void(type.result) && !always_returns(*function.body)) {
+        if (!gives_nothing(type.result) && !always_returns(*function.body)) {
             auto error = Diagnostic::error("missing-return",
                                            std::format("'{}' can reach its end without returning a value", function.name))
                              .primary(function.name_location);
@@ -792,6 +794,7 @@ namespace eliz::sema {
     bool Checker::always_returns(const ast::Stmt &stmt) const {
         switch (stmt.kind) {
             case ast::Stmt::Kind::Return:
+            case ast::Stmt::Kind::Fail:
                 return true;
             case ast::Stmt::Kind::Block:
                 for (const auto &inner : ast::as<ast::BlockStmt>(&stmt)->statements)
@@ -853,8 +856,14 @@ namespace eliz::sema {
             case ast::Stmt::Kind::Block:
                 check_block(*ast::as<ast::BlockStmt>(&stmt));
                 break;
-            case ast::Stmt::Kind::Expr:
-                check_child(ast::as<ast::ExprStmt>(&stmt)->expr);
+            case ast::Stmt::Kind::Expr: {
+                const auto &expr = ast::as<ast::ExprStmt>(&stmt)->expr;
+                const Type *type = check_child(expr);
+                if (expr && !errors_of(type).empty()) report_ignored_error(*expr, type);
+                break;
+            }
+            case ast::Stmt::Kind::Fail:
+                check_fail(*ast::as<ast::FailStmt>(&stmt));
                 break;
             case ast::Stmt::Kind::Var:
                 check_variable(ast::as<ast::VarStmt>(&stmt)->variable);
@@ -1199,7 +1208,7 @@ namespace eliz::sema {
             body_.written_result ? std::optional(body_.written_result->location) : std::nullopt;
 
         if (!stmt.value) {
-            if (is_void(body_.result) || is_error(body_.result)) return;
+            if (gives_nothing(body_.result) || is_error(body_.result)) return;
             auto error = Diagnostic::error("missing-value", std::format("this must return a '{}'", to_string(*body_.result)))
                              .primary(stmt.location);
             if (written) error.related(*written, "the return type");
@@ -1207,7 +1216,7 @@ namespace eliz::sema {
             return;
         }
 
-        if (is_void(body_.result)) {
+        if (gives_nothing(body_.result)) {
             // `funct shout() = print("HEY")` hands back a call that gives nothing, which is fine
             const Type *value = check_expression(*stmt.value);
             if (is_void(value) || is_error(value)) return;
@@ -1217,6 +1226,20 @@ namespace eliz::sema {
             return;
         }
         const Type *value = check_expression(*stmt.value, body_.result);
+        // return err in a function that fails: errors go out with fail, so it's clear where they're made
+        const auto errors = errors_of(body_.result);
+        const auto value_parts = parts_of(value);
+        const bool only_errors = !errors.empty() && !is_error(value) && std::ranges::all_of(value_parts, [&](const Type *part) {
+            return std::ranges::find(errors, part) != errors.end();
+        });
+        if (only_errors) {
+            SourceLocation keyword = stmt.location;
+            keyword.length = 6;
+            diags_.report(Diagnostic::error("return-error", "an error is given with fail, not return")
+                              .primary(stmt.value->span, std::format("this is '{}', an error", to_string(*value)))
+                              .fix("use fail", {Edit{keyword, "fail"}}));
+            return;
+        }
         require(*stmt.value, value, body_.result, written);
         note_stored(*stmt.value);
     }
@@ -1272,6 +1295,8 @@ namespace eliz::sema {
                 return check_switch(*ast::as<ast::SwitchExpr>(&expr), expected);
             case ast::Expr::Kind::Is:
                 return check_is(*ast::as<ast::IsExpr>(&expr));
+            case ast::Expr::Kind::Try:
+                return check_try(*ast::as<ast::TryExpr>(&expr));
             case ast::Expr::Kind::Else:
                 return check_else(*ast::as<ast::ElseExpr>(&expr), expected);
             case ast::Expr::Kind::If:
@@ -2578,16 +2603,23 @@ namespace eliz::sema {
 
     // a ?i32 where an i32 is wanted: it has to be checked first
     void Checker::report_not_narrowed(const ast::Expr &expr, const Type *found, const Type *wanted) {
-        const bool optional = static_cast<const UnionType *>(found)->index_of(types_.null_type()).has_value();
+        const auto &whole = static_cast<const UnionType &>(*found);
+        const bool optional = whole.index_of(types_.null_type()).has_value();
+        const bool fails = !whole.errors.empty() && !whole.is_error_part(wanted);
         const auto *name = ast::as<ast::NameExpr>(&expr);
         const std::string what = name ? std::string(name->path.back()) : "it";
-        auto error = Diagnostic::error("not-narrowed", optional ? std::format("this might be null, but it needs to be '{}'", to_string(*wanted))
-                                                                : std::format("this might not be '{}'", to_string(*wanted)))
-                         .primary(expr.span, std::format("this is '{}'", to_string(*found)));
-        if (optional) {
-            error.suggest(std::format("check it first with if {} != null, or give a fallback with {} else ...", what, what));
+
+        std::string message = std::format("this might not be '{}'", to_string(*wanted));
+        if (fails) message = std::format("this might be an error, but it needs to be '{}'", to_string(*wanted));
+        else if (optional) message = std::format("this might be null, but it needs to be '{}'", to_string(*wanted));
+        auto error = Diagnostic::error("not-narrowed", message).primary(expr.span, std::format("this is '{}'", to_string(*found)));
+        if (fails) {
+            error.suggest("pass the error on with try, or catch it with else");
+        } else if (optional) {
+            error.suggest(name ? std::format("check it first with if {} != null, or give a fallback with {} else ...", what, what)
+                               : "give a fallback with else ...");
         } else {
-            error.suggest(std::format("check it first with if {} is {}, or switch on it", what, to_string(*wanted)));
+            error.suggest(name ? std::format("check it first with if {} is {}, or switch on it", what, to_string(*wanted)) : "switch on it");
         }
         diags_.report(std::move(error));
     }
@@ -2771,6 +2803,7 @@ namespace eliz::sema {
             case ast::Expr::Kind::If:
             case ast::Expr::Kind::Switch:
             case ast::Expr::Kind::Else:
+            case ast::Expr::Kind::Try:
                 return true;
             case ast::Expr::Kind::InitList: {
                 const auto found = facts_->expression_types.find(&expr);
@@ -3027,8 +3060,10 @@ namespace eliz::sema {
             }
             case Type::Kind::Union: {
                 std::vector<const Type *> parts;
+                std::vector<const Type *> errors;
                 for (const Type *part : static_cast<const UnionType *>(type)->parts) parts.push_back(put_in(part));
-                return types_.union_of(parts);
+                for (const Type *error : static_cast<const UnionType *>(type)->errors) errors.push_back(put_in(error));
+                return types_.union_of(parts, errors);
             }
             case Type::Kind::Struct: {
                 const auto *structure = static_cast<const StructType *>(type);
@@ -3386,6 +3421,18 @@ namespace eliz::sema {
         const auto &names = facts_for(in).case_names;
         const auto found = names.find(&arm);
         return found != names.end() ? found->second : nullptr;
+    }
+
+    const Type *Checker::else_name_type(const ast::ElseExpr &else_expr, const Instance *in) const {
+        const auto &names = facts_for(in).else_names;
+        const auto found = names.find(&else_expr);
+        return found != names.end() ? found->second : nullptr;
+    }
+
+    const Type *Checker::caught_by(const ast::ElseExpr &else_expr, const Instance *in) const {
+        const auto &caught = facts_for(in).caught;
+        const auto found = caught.find(&else_expr);
+        return found != caught.end() ? found->second : nullptr;
     }
 
     LoopTypes Checker::loop_types(const ast::ForStmt &loop, const Instance *in) const {

@@ -1,0 +1,37 @@
+struct ParseError { at @u64 }
+struct IoError { code @i32 }
+
+funct parse(text @str) @i32 fails ParseError {
+    if text.len == 0 { return @ParseError { at: 0 } }
+    return 1
+}
+
+funct plain() @i32 {
+    fail @ParseError { at: 0 }
+}
+
+funct passes() @i32 {
+    return try parse("1")
+}
+
+funct wrong() @i32 fails IoError {
+    return try parse("1")
+}
+
+funct nothing() @i32 fails ParseError {
+    return try 5
+}
+
+funct same() @i32 fails i32 = 1
+funct maybe() @i32 fails null = 1
+
+funct forgets() @i32 fails ParseError {
+    if true { return 1 }
+}
+
+funct main() {
+    parse("x")
+    const n = parse("y") else { println("bad") }
+    const k = 3 else 0
+    const m @i32 = parse("z")
+}
