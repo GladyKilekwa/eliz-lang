@@ -898,6 +898,8 @@ namespace eliz::codegen {
                 return emit_member(*ast::as<ast::MemberExpr>(&expr));
             case ast::Expr::Kind::Index:
                 return builder_.CreateLoad(types_.lower(type), emit_address(expr));
+            case ast::Expr::Kind::Slice:
+                return emit_slice(*ast::as<ast::SliceExpr>(&expr));
             case ast::Expr::Kind::If:
                 return emit_if_expression(*ast::as<ast::IfExpr>(&expr));
             case ast::Expr::Kind::Tuple:
@@ -1063,6 +1065,55 @@ namespace eliz::codegen {
         const std::string place = std::format("{}:{}:{}", where.file, where.line, where.column);
         llvm::Constant *bytes = builder_.CreateGlobalString(place, "place", 0, module_.get());
         builder_.CreateCall(out_of_range, {at, length, make_str(bytes, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), place.size()))});
+        builder_.CreateUnreachable();
+        builder_.SetInsertPoint(good);
+    }
+
+    // a[1..3]: where a's items start, moved on by 1, with 3 - 1 of them. The ends are checked:
+    // from can't pass to, and to can't pass the end.
+    llvm::Value *CodeGen::emit_slice(const ast::SliceExpr &slice) {
+        const Type &object = *type_of(*slice.object);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        llvm::Value *start = nullptr;
+        llvm::Value *length = nullptr;
+        if (object.kind == Type::Kind::Array) {
+            start = emit_address(*slice.object);
+            length = llvm::ConstantInt::get(i64, static_cast<const sema::ArrayType &>(object).length);
+        } else {
+            const auto source = checker_.slice_source(slice, instance_);
+            llvm::Value *whole = source ? emit_items(*source, *slice.object) : emit_value(*slice.object);
+            start = builder_.CreateExtractValue(whole, 0);
+            length = object.kind == Type::Kind::Str ? str_length(whole) : builder_.CreateExtractValue(whole, 1);
+        }
+        llvm::Value *from = slice.from ? to_index(emit_value(*slice.from), *type_of(*slice.from)) : llvm::ConstantInt::get(i64, 0);
+        llvm::Value *to = length;
+        if (slice.to) {
+            to = to_index(emit_value(*slice.to), *type_of(*slice.to));
+            if (slice.inclusive) to = builder_.CreateAdd(to, llvm::ConstantInt::get(i64, 1));
+        }
+        check_range_in(from, to, length, slice.location);
+
+        const Type &type = *type_of(slice);
+        llvm::Type *element = type.kind == Type::Kind::Str ? builder_.getInt8Ty() : types_.lower(*static_cast<const sema::SliceType &>(type).element);
+        llvm::Value *first = builder_.CreateInBoundsGEP(element, start, from);
+        llvm::Value *count = builder_.CreateSub(to, from);
+        if (type.kind == Type::Kind::Str) return make_str(first, count); // a view, so it doesn't own its bytes
+        llvm::Value *value = builder_.CreateInsertValue(llvm::UndefValue::get(types_.lower(type)), first, {0});
+        return builder_.CreateInsertValue(value, count, {1});
+    }
+
+    void CodeGen::check_range_in(llvm::Value *from, llvm::Value *to, llvm::Value *length, SourceLocation where) {
+        llvm::Function *out_of_range = runtime_function("range_out_of_range");
+        if (!out_of_range) return;
+        auto *bad = llvm::BasicBlock::Create(context_, "out_of_range", current_->function);
+        auto *good = llvm::BasicBlock::Create(context_, "in_range", current_->function);
+        llvm::Value *fits = builder_.CreateAnd(builder_.CreateICmpULE(from, to), builder_.CreateICmpULE(to, length));
+        builder_.CreateCondBr(fits, good, bad, llvm::MDBuilder(context_).createLikelyBranchWeights());
+
+        builder_.SetInsertPoint(bad);
+        const std::string place = std::format("{}:{}:{}", where.file, where.line, where.column);
+        llvm::Constant *bytes = builder_.CreateGlobalString(place, "place", 0, module_.get());
+        builder_.CreateCall(out_of_range, {from, to, length, make_str(bytes, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), place.size()))});
         builder_.CreateUnreachable();
         builder_.SetInsertPoint(good);
     }

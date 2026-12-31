@@ -1,4 +1,4 @@
-╭─ [error] 1/9  'i32' has no types of its own to name [not-generic]             lists.elz:7:8
+╭─ [error] 1/12  'i32' has no types of its own to name [not-generic]            lists.elz:7:8
 │
 │ 7 │ extend i32<T> {
 │   │        ━━━
@@ -6,7 +6,7 @@
 ╰ why: only a generic struct, such as struct Pair<A, B>, can be extended with <...>
 
 
-╭─ [error] 2/9  'a' has to be copied with .copy() [cant-copy]                   lists.elz:12:15
+╭─ [error] 2/12  'a' has to be copied with .copy() [cant-copy]                  lists.elz:12:15
 │
 │ 12 │     const b = a
 │    │               ━
@@ -19,7 +19,7 @@
      │                  ^^^^^^^
 
 
-╭─ [error] 3/9  can't work out 'T' for 'List::new' [cant-infer]                 lists.elz:15:15
+╭─ [error] 3/12  can't work out 'T' for 'List::new' [cant-infer]                lists.elz:15:15
 │
 │ 15 │     const c = List::new()
 │    │               ━━━━━━━━━
@@ -28,7 +28,7 @@
 ╰ try: write the type where it's kept, as in @List<i32>
 
 
-╭─ [error] 4/9  'Box::empty' needs its types here [missing-types]               lists.elz:16:15
+╭─ [error] 4/12  'Box::empty' needs its types here [missing-types]              lists.elz:16:15
 │
 │ 16 │     const d = Box::empty
 │    │               ━━━━━━━━━━
@@ -36,14 +36,14 @@
 ╰ why: 'Box' is generic, and it isn't called here, so nothing says what its types are
 
 
-╭─ [error] 5/9  'Box' has no function 'full' [unknown-member]                   lists.elz:17:15
+╭─ [error] 5/12  'Box' has no function 'full' [unknown-member]                  lists.elz:17:15
 │
 │ 17 │     const e = Box::full()
 │    │               ━━━━━━━━━
 ╰─
 
 
-╭─ [error] 6/9  a 'Point' can't be a 'Key' [missing-interface]                  lists.elz:23:17
+╭─ [error] 6/12  a 'Point' can't be a 'Key' [missing-interface]                 lists.elz:23:17
 │
 │ 23 │     var points @Map<Point, i32> = Map::new()
 │    │                 ━━━ 'Map' needs its K to be one
@@ -51,21 +51,21 @@
 ╰ why: a key is a number, bool, rune, str or enum
 
 
-╭─ [error] 7/9  each value has 2 parts, but 3 names are given [cant-unpack]     lists.elz:26:9
+╭─ [error] 7/12  each value has 2 parts, but 3 names are given [cant-unpack]    lists.elz:26:9
 │
 │ 26 │     for (a, b, c) in pairs { }
 │    │         ━
 ╰─
 
 
-╭─ [error] 8/9  each value has 2 parts, but 1 name is given [cant-unpack]       lists.elz:27:9
+╭─ [error] 8/12  each value has 2 parts, but 1 name is given [cant-unpack]      lists.elz:27:9
 │
 │ 27 │     for (a) in pairs { }
 │    │         ━
 ╰─
 
 
-╭─ [error] 9/9  can't work out 'K' for 'Map::new' [cant-infer]                  lists.elz:28:19
+╭─ [error] 9/12  can't work out 'K' for 'Map::new' [cant-infer]                 lists.elz:28:19
 │
 │ 28 │     var unknown = Map::new()
 │    │                   ━━━━━━━━
@@ -73,4 +73,29 @@
 ├ why: nothing passed to it says what 'K' is
 ╰ try: write the type where it's kept, as in @Map<str, i32>
 
-✖ build failed: 9 errors
+
+╭─ [error] 10/12  a part of a new 'List<i32>' can't be taken [slice-of-new]     lists.elz:29:18
+│
+│ 29 │     const part = List::of({1, 2})[0..1]
+│    │                  ━━━━━━━━━━━━━━━━
+│
+├ why: the part only points into it, and it's gone after this line
+╰ try: put it in a variable first
+
+
+╭─ [error] 11/12  a part of a '*i32' can't be taken with [..] [not-sliceable]   lists.elz:31:15
+│
+│ 31 │     const q = p[0..1]
+│    │               ━
+│
+├ why: a pointer doesn't know where its memory ends
+╰ try: make a slice with its length first, as in @[]i32(p, count)
+
+
+╭─ [error] 12/12  a range's ends must be integers, but this is 'f64' [bad-index]  lists.elz:33:21
+│
+│ 33 │     const r = words[0.5..]
+│    │                     ━━━
+╰─
+
+✖ build failed: 12 errors

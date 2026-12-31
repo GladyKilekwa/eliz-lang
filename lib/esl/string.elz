@@ -565,6 +565,27 @@ funct out_of_range(at @u64, len @u64, place @str) {
     exit(1)
 }
 
+// The program stops here when a[from..to] doesn't fit in a
+funct range_out_of_range(from @u64, to @u64, len @u64, place @str) {
+    var text = Builder::new()
+    text.add("error: the range ")
+    text.add_uint(from)
+    text.add("..")
+    text.add_uint(to)
+    if from > to {
+        text.add(" goes backwards")
+    } else {
+        text.add(" is out of range, as the length is ")
+        text.add_uint(len)
+    }
+    text.add(", at ")
+    text.add(place)
+    text.add_byte('\n')
+    const message = text.finish()
+    write(2, message.ptr, message.len)
+    exit(1)
+}
+
 // The program stops here when a whole number is divided by 0
 funct divided_by_zero(place @str) {
     var text = Builder::new()

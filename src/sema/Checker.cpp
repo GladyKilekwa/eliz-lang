@@ -1408,6 +1408,8 @@ namespace eliz::sema {
                 return check_member(*ast::as<ast::MemberExpr>(&expr));
             case ast::Expr::Kind::Index:
                 return check_index(*ast::as<ast::IndexExpr>(&expr));
+            case ast::Expr::Kind::Slice:
+                return check_slice(*ast::as<ast::SliceExpr>(&expr));
             case ast::Expr::Kind::Switch:
                 return check_switch(*ast::as<ast::SwitchExpr>(&expr), expected);
             case ast::Expr::Kind::Is:
@@ -2721,6 +2723,57 @@ namespace eliz::sema {
                                   .because("only arrays, slices, pointers, strings and Lists can"));
                 return types_.error();
         }
+    }
+
+    // a[1..3] is a view of part of a: a slice, or for a str a str, pointing into the same memory
+    const Type *Checker::check_slice(const ast::SliceExpr &slice) {
+        const Type *object = check_child(slice.object);
+        for (const auto *bound : {&slice.from, &slice.to}) {
+            const Type *position = check_child(*bound);
+            if (*bound && !is_error(position) && !is_integer(position))
+                diags_.report(Diagnostic::error("bad-index", std::format("a range's ends must be integers, but this is '{}'", to_string(*position)))
+                                  .primary((*bound)->span));
+        }
+        if (is_error(object)) return object;
+
+        // a view of something gone after this line would point at freed memory
+        if (needs_drop(object) && is_new_value(*slice.object)) {
+            diags_.report(Diagnostic::error("slice-of-new", std::format("a part of a new '{}' can't be taken", to_string(*object)))
+                              .primary(slice.object->span.length ? slice.object->span : slice.object->location)
+                              .because("the part only points into it, and it's gone after this line")
+                              .suggest("put it in a variable first"));
+            return types_.error();
+        }
+        switch (object->kind) {
+            case Type::Kind::Array: return types_.slice_of(static_cast<const ArrayType *>(object)->element);
+            case Type::Kind::Slice:
+            case Type::Kind::Str: return object;
+            case Type::Kind::Struct:
+                if (const auto source = items_of(*slice.object, object)) {
+                    facts_->slice_sources[&slice] = source->first;
+                    return types_.slice_of(source->second);
+                }
+                [[fallthrough]];
+            default: {
+                auto error = Diagnostic::error("not-sliceable", std::format("a part of a '{}' can't be taken with [..]", to_string(*object)))
+                                 .primary(slice.object->span);
+                if (object->kind == Type::Kind::Pointer)
+                    error.because("a pointer doesn't know where its memory ends")
+                        .suggest(std::format("make a slice with its length first, as in @[]{}(p, count)",
+                                             to_string(*static_cast<const PointerType *>(object)->pointee)));
+                else
+                    error.because("only arrays, slices, strings and Lists have parts");
+                diags_.report(std::move(error));
+                return types_.error();
+            }
+        }
+    }
+
+    std::optional<LoopSource> Checker::slice_source(const ast::SliceExpr &slice, const Instance *in) const {
+        const auto &sources = facts_for(in).slice_sources;
+        const auto found = sources.find(&slice);
+        if (found == sources.end()) return std::nullopt;
+        return found->second;
     }
 
     const Type *Checker::check_if_expression(const ast::IfExpr &if_expr, const Type *expected) {

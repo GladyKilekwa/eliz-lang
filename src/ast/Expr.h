@@ -13,7 +13,7 @@ namespace eliz::ast {
     struct Expr {
         enum class Kind {
             Integer, Float, String, Char, Bool, Null,
-            Name, Unary, Binary, Call, Member, Index,
+            Name, Unary, Binary, Call, Member, Index, Slice,
             If, Switch, Is, Else, Try, Tuple, Construct, InitList, Sizeof, Lambda, Format,
         };
 
@@ -140,6 +140,16 @@ namespace eliz::ast {
         Ptr<Expr> index;
 
         explicit IndexExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    struct SliceExpr : Expr { // a[1..3]  text[2..]  a[..n]  a[1..=3]
+        static constexpr auto Kind = Expr::Kind::Slice;
+        Ptr<Expr> object;
+        Ptr<Expr> from; // null from the start
+        Ptr<Expr> to;   // null to the end
+        bool inclusive = false;
+
+        explicit SliceExpr(SourceLocation at) : Expr(Kind, at) {}
     };
 
     struct IfExpr : Expr { // if c { a } else { b }

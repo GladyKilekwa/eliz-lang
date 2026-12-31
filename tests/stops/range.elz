@@ -1,0 +1,7 @@
+// a[from..to] past the end stops the program, saying where
+
+funct main() {
+    const xs @[]i32 = {1, 2, 3, 4}
+    const n @u64 = 5
+    println(f"{xs[2..n]}")
+}

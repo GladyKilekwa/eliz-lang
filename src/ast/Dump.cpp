@@ -332,6 +332,12 @@ namespace eliz::ast {
                         const auto &index = *as<IndexExpr>(e);
                         return line("Index", {[&](bool l) { expr(index.object.get(), l); }, [&](bool l) { expr(index.index.get(), l); }});
                     }
+                    case Expr::Kind::Slice: {
+                        const auto &slice = *as<SliceExpr>(e);
+                        return line(slice.inclusive ? "Slice ..=" : "Slice ..",
+                                    {[&](bool l) { expr(slice.object.get(), l); }, [&](bool l) { expr(slice.from.get(), l, "from: "); },
+                                     [&](bool l) { expr(slice.to.get(), l, "to: "); }});
+                    }
                     case Expr::Kind::If: {
                         const auto &i = *as<IfExpr>(e);
                         return line("If", {[&](bool l) { expr(i.condition.get(), l, "condition: "); },

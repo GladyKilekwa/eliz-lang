@@ -26,4 +26,9 @@ funct keys() {
     for (a, b, c) in pairs { }
     for (a) in pairs { }
     var unknown = Map::new()
+    const part = List::of({1, 2})[0..1]
+    const p @*i32 = null
+    const q = p[0..1]
+    const words @[]str = {"a"}
+    const r = words[0.5..]
 }

@@ -1086,10 +1086,29 @@ namespace eliz {
                 set_span(*access, start);
                 expr = std::move(access);
             } else if (match(TokenKind::LBracket)) {
+                ast::Ptr<ast::Expr> from;
+                if (!check(TokenKind::DotDot) && !check(TokenKind::DotDotEq)) {
+                    from = parse_expression();
+                    if (!from) return nullptr;
+                }
+                // a[1..3]: the part from 1 up to 3
+                if (match(TokenKind::DotDot) || match(TokenKind::DotDotEq)) {
+                    auto slice = std::make_unique<ast::SliceExpr>(at);
+                    slice->inclusive = previous().kind == TokenKind::DotDotEq;
+                    slice->object = std::move(expr);
+                    slice->from = std::move(from);
+                    if (!check(TokenKind::RBracket) || slice->inclusive) {
+                        slice->to = parse_expression();
+                        if (!slice->to) return nullptr;
+                    }
+                    if (!expect(TokenKind::RBracket, "']' after the range")) return nullptr;
+                    set_span(*slice, start);
+                    expr = std::move(slice);
+                    continue;
+                }
                 auto index = std::make_unique<ast::IndexExpr>(at);
                 index->object = std::move(expr);
-                index->index = parse_expression();
-                if (!index->index) return nullptr;
+                index->index = std::move(from);
                 if (!expect(TokenKind::RBracket, "']' after the index")) return nullptr;
                 set_span(*index, start);
                 expr = std::move(index);
