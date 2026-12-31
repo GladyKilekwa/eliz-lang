@@ -129,3 +129,5 @@ pre code { font-size: inherit; }
 
 /* section headings start the way a compiler message does */
 .home h2::before { content: '╭─ '; font-family: var(--term); font-weight: 400; color: var(--rule); }
+.features { margin: 0 0 1.25rem; padding-left: 1.25rem; }
+.features li { margin: 0.2rem 0; }

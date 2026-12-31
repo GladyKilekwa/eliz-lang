@@ -10,39 +10,49 @@ import unions from '../examples/unions.elz?raw';
 import unionsOutput from '../examples/unions.out?raw';
 ---
 
-<Base title="Eliz" description="Eliz is a compiled programming language: memory safety without a garbage collector, code that reads like Go or TypeScript, and a compiler that explains its errors.">
+<Base title="Eliz" description="Eliz is a compiled, statically typed programming language aiming for the safety of Rust and the flexibility of Go and TypeScript. Ownership instead of a garbage collector, errors as values, tagged unions.">
     <article class="home">
         <h1>Eliz</h1>
         <p class="lede">
-            Eliz is a compiled programming language. I started it because I wanted the safety of Rust with the flexibility
-            of Go and TypeScript: every value has one owner and there's no garbage collector, but the code stays short and
-            reads like a script.
+            Eliz is a compiled, statically typed programming language. It aims for the safety of Rust with the flexibility
+            of Go and TypeScript.
         </p>
         <p>
-            It's still in development and isn't released yet. The <a href="/tour/">tour</a> covers the whole language, and
-            every example in it builds with today's compiler.
+            I started it for myself, because I wanted both. It compiles to native code through LLVM, and memory is managed
+            with ownership instead of a garbage collector.
+        </p>
+        <ul class="features">
+            <li>Ownership and moves, with copies always written out</li>
+            <li>Errors as values, declared in the function's type</li>
+            <li>Tagged unions, optionals and exhaustive <code>switch</code></li>
+            <li>Generics, interfaces and type inference</li>
+            <li>A formatter and language server built into the compiler</li>
+        </ul>
+        <p>
+            Eliz is in development and has no release yet. The <a href="/tour/">tour</a> covers the whole language, and the
+            source is on <a href="https://github.com/GladyKilekwa/eliz-lang">GitHub</a>.
         </p>
 
-        <h2>What its errors look like</h2>
+        <h2>Compiler errors</h2>
         <p>
-            When something's wrong, the compiler points at the line, says why, and shows the fix. This one is about a list
-            that was handed to a new owner and then used again:
+            Errors show the code, the reason, and a fix when there is one. This is what you get for using a list after
+            it's been moved:
         </p>
         <Terminal />
 
-        <Example title="Errors are values" name="errors.elz" code={errors} output={errorsOutput}>
-            A function that can fail names its error in its type. Callers can't ignore it: they handle it with
-            <code>else</code>, or pass it up with <code>try</code>.
+        <Example title="Error handling" name="errors.elz" code={errors} output={errorsOutput}>
+            A function that can fail declares its error type with <code>fails</code>. The caller has to handle it with
+            <code>else</code>, or pass it on with <code>try</code>.
         </Example>
 
-        <Example title="Memory you can see" name="owners.elz" code={owners} output={ownersOutput}>
-            Values are freed when the block that owns them ends. Handing one over moves it, and a copy is only made where
-            the code says <code>.copy()</code>.
+        <Example title="Ownership" name="owners.elz" code={owners} output={ownersOutput}>
+            Every value has one owner and is freed at the end of its block. Assigning a value moves it; copies are made
+            with <code>.copy()</code>.
         </Example>
 
-        <Example title="Unions, checked" name="unions.elz" code={unions} output={unionsOutput}>
-            A union holds one of several types. A <code>switch</code> has to cover every one, and inside each case the value
-            is that type.
+        <Example title="Unions" name="unions.elz" code={unions} output={unionsOutput}>
+            <code>@Circle | Rect</code> is a tagged union. A <code>switch</code> must cover every case, and the value has
+            that case's type inside it.
         </Example>
     </article>
 </Base>

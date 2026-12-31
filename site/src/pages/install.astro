@@ -2,22 +2,38 @@
 import Base from '../layouts/Base.astro';
 ---
 
-<Base title="Install Eliz" current="install" description="How to get the Eliz compiler and its VS Code extension.">
+<Base title="Install Eliz" current="install" description="Build the Eliz compiler from source on macOS, Linux or Windows, and set up the VS Code extension.">
     <div class="reading">
         <article class="prose">
             <h1>Install</h1>
             <p>
-                Eliz isn't released yet. Downloads for macOS, Linux and Windows will be here with the first release, along
-                with a one-line installer.
+                There's no release yet. Prebuilt binaries for macOS, Linux and Windows will be on
+                <a href="https://github.com/GladyKilekwa/eliz-lang/releases">GitHub Releases</a> once the first version is
+                out. Until then, build it from source.
             </p>
-            <p>Until then, the <a href="/tour/">tour</a> shows the whole language, and every example in it builds with today's compiler.</p>
 
-            <h2>When it's out</h2>
-            <p>You'll run a program with one command:</p>
-            <pre><code>eliz run hello.elz</code></pre>
+            <h2>Building from source</h2>
+            <p>You need Git. The setup script installs LLVM, CMake and Ninja for you.</p>
+            <pre><code>git clone https://github.com/GladyKilekwa/eliz-lang.git
+cd eliz-lang
+./build.sh setup
+./build.sh release</code></pre>
             <p>
-                The VS Code extension shows the compiler's errors as you type, with their fixes, and formats your code. It
-                works with any editor that speaks the language server protocol, through <code>eliz lsp</code>.
+                The compiler ends up in <code>build/release/eliz</code>. Setup uses Homebrew on macOS, and apt, pacman or dnf
+                on Linux. On Windows, install <a href="https://www.msys2.org">MSYS2</a> and run the commands in its
+                <strong>CLANG64</strong> shell.
+            </p>
+
+            <h2>Running a program</h2>
+            <pre><code>eliz run hello.elz</code></pre>
+            <p>See the <a href="/tour/">tour</a> for the rest of the commands.</p>
+
+            <h2>Editor support</h2>
+            <p>
+                The VS Code extension is in
+                <a href="https://github.com/GladyKilekwa/eliz-lang/tree/main/editors/vscode">editors/vscode</a>. It
+                shows errors as you type, offers quick fixes and auto-imports, and formats your code. Other editors can use
+                the language server directly with <code>eliz lsp</code>.
             </p>
         </article>
     </div>
