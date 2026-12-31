@@ -156,6 +156,7 @@ endif()
 # tests/diagnostics/*.elz must give exactly the messages in <name>.err.
 # tests/stops/*.elz must build, then stop with exit code 1 and the error output in <name>.err.
 # examples/*.elz with a main must run and exit with 0.
+# site/src/examples/*.elz must run and print <name>.out, which the website shows.
 # docs/*.md: each ```eliz example must build cleanly.
 # tests/lsp/*.elz: opened in eliz lsp, what it publishes must match <name>.out.
 # tests/format/*.elz: eliz fmt must turn it into <name>.out.
@@ -210,4 +211,12 @@ foreach(_example ${_examples})
             COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DKIND=run -DTEST=${_example}
                 -P ${CMAKE_SOURCE_DIR}/tests/check.cmake)
     endif()
+endforeach()
+
+file(GLOB _site_examples CONFIGURE_DEPENDS site/src/examples/*.elz)
+foreach(_example ${_site_examples})
+    get_filename_component(_name ${_example} NAME_WE)
+    add_test(NAME site/${_name}
+        COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DKIND=run -DTEST=${_example}
+            -P ${CMAKE_SOURCE_DIR}/tests/check.cmake)
 endforeach()

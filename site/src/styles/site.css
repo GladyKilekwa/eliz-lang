@@ -1,0 +1,131 @@
+@import '@fontsource/atkinson-hyperlegible-next/400.css';
+@import '@fontsource/atkinson-hyperlegible-next/700.css';
+@import '@fontsource/atkinson-hyperlegible-next/400-italic.css';
+@import '@fontsource/atkinson-hyperlegible-mono/400.css';
+@import '@fontsource/atkinson-hyperlegible-mono/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/700.css';
+
+:root {
+    --ink: #1a1f36;
+    --ink-soft: #4a5175;
+    --paper: #fbfbfd;
+    --code-paper: #f1f2f7;
+    --night: #232946;
+    --night-text: #dfe3f5;
+    --rose: #e4577b;
+    --rose-deep: #b3264f;
+    --green: #2f9e77;
+    --rule: #8a94b8;
+    --sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+    --mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+    /* the terminal's own face: it has the box-drawing characters the compiler draws with */
+    --term: 'JetBrains Mono', ui-monospace, monospace;
+    --measure: 70ch;
+}
+
+* { box-sizing: border-box; }
+
+html { background: var(--paper); color: var(--ink); }
+
+body {
+    margin: 0;
+    font: 400 1.125rem/1.6 var(--sans);
+    -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--ink); text-decoration-color: var(--rule); text-underline-offset: 0.2em; }
+a:hover { text-decoration-color: var(--ink); }
+:focus-visible { outline: 3px solid var(--rose); outline-offset: 3px; border-radius: 2px; }
+
+code, pre, kbd { font-family: var(--mono); font-size: 0.9em; }
+:not(pre) > code { background: var(--code-paper); padding: 0.1em 0.3em; border-radius: 3px; }
+
+pre {
+    padding: 1rem 1.25rem;
+    border-radius: 6px;
+    overflow-x: auto;
+    line-height: 1.5;
+    font-size: 0.95rem;
+}
+pre code { font-size: inherit; }
+
+.page { max-width: 76rem; margin: 0 auto; padding: 0 1.5rem; }
+
+/* header and footer */
+.masthead {
+    display: flex;
+    align-items: baseline;
+    gap: 2rem;
+    padding: 1.5rem 0;
+}
+.wordmark { font: 700 1.5rem/1 var(--mono); text-decoration: none; letter-spacing: -0.02em; }
+.wordmark span { color: var(--rule); font-weight: 400; }
+.masthead nav { display: flex; gap: 1.5rem; margin-left: auto; }
+.masthead nav a { text-decoration: none; color: var(--ink-soft); }
+.masthead nav a[aria-current='page'], .masthead nav a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rose); }
+
+.colophon p { margin: 0 0 0.4rem; }
+.colophon {
+    margin-top: 6rem;
+    padding: 2rem 0 3rem;
+    border-top: 1px solid #dfe2ec;
+    color: var(--ink-soft);
+    font-size: 1rem;
+}
+
+/* home: one column, read top to bottom */
+.home { max-width: 48rem; padding: 2rem 0 0; }
+.home h1 { font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 1rem; }
+.home h2 { font-size: 1.5rem; line-height: 1.25; margin: 3.5rem 0 0.75rem; }
+.home p { margin: 0 0 1rem; max-width: 40rem; }
+.home .lede { font-size: 1.3rem; line-height: 1.55; }
+.home pre { margin: 1.25rem 0 0; }
+.example pre:first-of-type { background: var(--code-paper) !important; border-radius: 4px 4px 0 0; margin-top: 1.25rem; }
+
+.terminal, .run {
+    background: var(--night);
+    color: var(--night-text);
+    font: 400 0.84rem/1.55 var(--term);
+    overflow-x: auto;
+}
+.terminal { border-radius: 4px; padding: 1.25rem 1.5rem; }
+.home .run { margin: 0; border-radius: 0 0 4px 4px; padding: 0.75rem 1.25rem; }
+.terminal .frame { color: var(--rule); }
+.terminal .error { color: #ff8aa6; font-weight: 700; }
+.terminal .fix { color: #6fd6ae; font-weight: 700; }
+.terminal .add { color: #6fd6ae; }
+.terminal .dim { color: #9aa3c7; }
+.terminal .mark { color: #ff8aa6; }
+.terminal .note { color: var(--rule); }
+.prompt { color: #9aa3c7; }
+
+/* reading pages: the tour and install */
+.reading {
+    display: grid;
+    grid-template-columns: minmax(0, var(--measure)) 14rem;
+    gap: 4rem;
+    justify-content: start;
+}
+.prose { min-width: 0; }
+.prose h1 { font-size: 2.75rem; line-height: 1.1; letter-spacing: -0.02em; margin: 2rem 0 1rem; }
+.prose h2 { font-size: 1.75rem; line-height: 1.2; margin: 3.5rem 0 1rem; scroll-margin-top: 1.5rem; }
+.prose h3 { font-size: 1.25rem; margin: 2rem 0 0.75rem; }
+.prose p, .prose li { max-width: var(--measure); }
+.prose table { border-collapse: collapse; margin: 1.5rem 0; font-size: 1rem; }
+.prose th, .prose td { text-align: left; padding: 0.5rem 1rem 0.5rem 0; border-bottom: 1px solid #dfe2ec; vertical-align: top; }
+.prose pre { margin: 1.25rem 0; }
+
+.contents { position: sticky; top: 1.5rem; align-self: start; padding-top: 2.5rem; font-size: 0.95rem; }
+.contents p { font-weight: 700; margin: 0 0 0.5rem; }
+.contents ol { list-style: none; margin: 0; padding: 0; border-left: 2px solid #dfe2ec; }
+.contents li a { display: block; padding: 0.25rem 0 0.25rem 1rem; text-decoration: none; color: var(--ink-soft); }
+.contents li a:hover { color: var(--ink); }
+
+@media (max-width: 60rem) {
+    .reading { grid-template-columns: minmax(0, 1fr); }
+    .contents { display: none; }
+}
+
+/* section headings start the way a compiler message does */
+.home h2::before { content: '╭─ '; font-family: var(--term); font-weight: 400; color: var(--rule); }

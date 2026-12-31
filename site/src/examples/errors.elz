@@ -1,0 +1,14 @@
+struct NotADigit { found @rune }
+
+funct digit(r @rune) @i32 fails NotADigit {
+    if !r.is_digit() { fail @NotADigit { found: r } }
+    return @i32(r) - @i32('0')
+}
+
+funct main() {
+    const n = digit('x') else as e {
+        println(f"'{e.found}' isn't a digit")
+        return
+    }
+    println(f"{n * 2}")
+}

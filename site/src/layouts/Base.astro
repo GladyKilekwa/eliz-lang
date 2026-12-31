@@ -1,0 +1,80 @@
+---
+import '../styles/site.css';
+
+interface Props {
+    title: string;
+    description: string;
+    current?: 'tour' | 'install';
+    noindex?: boolean;
+}
+const { title, description, current, noindex } = Astro.props;
+const fullTitle =
+    title === 'Eliz' ? 'Eliz, a compiled programming language' : title.includes('Eliz') ? title : `${title} · Eliz`;
+const url = new URL(Astro.url.pathname, Astro.site);
+const image = new URL('/og.png', Astro.site);
+const repository = 'https://github.com/GladyKilekwa/eliz-lang';
+
+// tells search engines what the site is about: a programming language, and where its source is
+const structured = {
+    '@context': 'https://schema.org',
+    '@graph': [
+        { '@type': 'WebSite', name: 'Eliz', url: Astro.site?.href },
+        {
+            '@type': 'ComputerLanguage',
+            name: 'Eliz',
+            url: Astro.site?.href,
+            description: 'A compiled programming language with memory safety and no garbage collector.',
+            sameAs: repository,
+        },
+    ],
+};
+---
+
+<!doctype html>
+<html lang="en-GB">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{fullTitle}</title>
+        <meta name="description" content={description} />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="sitemap" href="/sitemap-index.xml" />
+        <meta name="theme-color" content="#fbfbfd" />
+        {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={url} />}
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="Eliz" />
+        <meta property="og:url" content={url} />
+        <meta property="og:title" content={fullTitle} />
+        <meta property="og:description" content={description} />
+        <meta property="og:image" content={image} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Eliz, a compiled programming language" />
+        <meta property="og:locale" content="en_GB" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <script type="application/ld+json" set:html={JSON.stringify(structured)} />
+    </head>
+    <body>
+        <div class="page">
+            <header class="masthead">
+                <a class="wordmark" href="/">eliz<span>.</span></a>
+                <nav aria-label="Site">
+                    <a href="/tour/" aria-current={current === 'tour' ? 'page' : undefined}>Tour</a>
+                    <a href="/install/" aria-current={current === 'install' ? 'page' : undefined}>Install</a>
+                    <a href={repository}>GitHub</a>
+                </nav>
+            </header>
+            <main>
+                <slot />
+            </main>
+            <footer class="colophon">
+                <p>Questions, ideas or bug reports: <a href="mailto:hello@eliz-lang.org">hello@eliz-lang.org</a></p>
+                <p>
+                    Eliz is in development. Its compiler is written in C++, builds with LLVM, and is
+                    <a href={repository}>on GitHub</a> under the Apache 2.0 or MIT licence.
+                </p>
+            </footer>
+        </div>
+    </body>
+</html>

@@ -1,0 +1,15 @@
+// eliz-lang.org: the built site, served as static files from Cloudflare
+{
+    "name": "eliz-lang",
+    "compatibility_date": "2026-12-01",
+    "assets": {
+        "directory": "./dist",
+        "html_handling": "auto-trailing-slash",
+        "not_found_handling": "404-page"
+    },
+    "routes": [
+        { "pattern": "eliz-lang.org", "custom_domain": true },
+        { "pattern": "www.eliz-lang.org", "custom_domain": true }
+    ],
+    "workers_dev": false
+}

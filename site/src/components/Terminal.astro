@@ -1,0 +1,21 @@
+---
+// What eliz build says about a list that's used after it was handed over: real output, coloured
+// as the terminal colours it
+const lines = [
+    `<span class="prompt">$</span> eliz build words.elz`,
+    ``,
+    `<span class="frame">╭─</span> <span class="error">[error]</span> 'words' has to be copied with .copy() <span class="dim">[cant-copy]</span>`,
+    `<span class="frame">│</span>`,
+    `<span class="frame">│ 3 │</span>     const kept = words`,
+    `<span class="frame">│   │</span>                  <span class="mark">━━━━━</span>`,
+    `<span class="frame">│ 4 │</span>     println(f"{words} {kept}")`,
+    `<span class="frame">│   │</span>                <span class="note">───── used again here</span>`,
+    `<span class="frame">│</span>`,
+    `<span class="frame">├</span> <span class="dim">why:</span> it can't be handed over, and a 'List&lt;str&gt;' is only copied when asked`,
+    `<span class="frame">╰</span> <span class="fix">fix:</span> copy it`,
+    `  <span class="frame">3 │</span> <span class="add">+     const kept = words.copy()</span>`,
+    `    <span class="frame">│</span>                         <span class="add">^^^^^^^</span>`,
+];
+---
+
+<pre class="terminal" aria-label="An Eliz compiler error, showing the line, why it's wrong and the fix"><code><Fragment set:html={lines.join('\n')} /></code></pre>

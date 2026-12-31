@@ -1,0 +1,24 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Install Eliz" current="install" description="How to get the Eliz compiler and its VS Code extension.">
+    <div class="reading">
+        <article class="prose">
+            <h1>Install</h1>
+            <p>
+                Eliz isn't released yet. Downloads for macOS, Linux and Windows will be here with the first release, along
+                with a one-line installer.
+            </p>
+            <p>Until then, the <a href="/tour/">tour</a> shows the whole language, and every example in it builds with today's compiler.</p>
+
+            <h2>When it's out</h2>
+            <p>You'll run a program with one command:</p>
+            <pre><code>eliz run hello.elz</code></pre>
+            <p>
+                The VS Code extension shows the compiler's errors as you type, with their fixes, and formats your code. It
+                works with any editor that speaks the language server protocol, through <code>eliz lsp</code>.
+            </p>
+        </article>
+    </div>
+</Base>

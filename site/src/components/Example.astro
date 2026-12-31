@@ -1,0 +1,20 @@
+---
+import { Code } from 'astro:components';
+import { eliz, paper } from '../eliz';
+
+interface Props {
+    title: string;
+    name: string;
+    code: string;
+    output: string;
+}
+const { title, name, code, output } = Astro.props;
+---
+
+<section class="example">
+    <h2>{title}</h2>
+    <p><slot /></p>
+    <Code code={code.trimEnd()} lang={eliz} theme={paper} />
+    <pre class="run" aria-label="What it prints"><span class="prompt">$ eliz run {name}</span>
+{output.trimEnd()}</pre>
+</section>

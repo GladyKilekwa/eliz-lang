@@ -1,0 +1,6 @@
+funct main() {
+    var names = List::of({"ada", "grace"})
+    names.push("barbara")
+    const shown = names.copy()          // copies are written, never hidden
+    println(f"{shown}")
+}                                       // both lists are freed here
