@@ -22,10 +22,12 @@ export function registerDiagnostics(context: vscode.ExtensionContext, index: Eli
             if (!imp.path || index.resolve(doc.uri.fsPath, imp.path)) continue;
             const a = positionOf(file, imp.offset);
             const b = positionOf(file, imp.offset + imp.length);
-            const searched = index.importRoots(doc.uri.fsPath).map((r) => vscode.workspace.asRelativePath(r) || path.basename(r));
+            const searched = index.importRoots(doc.uri.fsPath, imp.path).map((r) => vscode.workspace.asRelativePath(r) || path.basename(r));
+            const where = searched.length ? `Searched: ${searched.join(', ')}.` : 'No library folder was found.';
+            const hint = /^\.\.?\//.test(imp.path) ? 'A path starting with ./ or ../ is next to this file.' : 'Add a folder to the "eliz.importPaths" setting to search it too.';
             const d = new vscode.Diagnostic(
                 new vscode.Range(a.line, a.character, b.line, b.character),
-                `Cannot find "${imp.path}". Searched: ${searched.join(', ')}. Add a folder to the "eliz.importPaths" setting to search it too.`,
+                `Cannot find "${imp.path}". ${where} ${hint}`,
                 vscode.DiagnosticSeverity.Warning,
             );
             d.source = 'eliz';

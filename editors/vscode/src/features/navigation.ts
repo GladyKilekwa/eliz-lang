@@ -33,7 +33,9 @@ export class DefinitionProvider implements vscode.DefinitionProvider {
     constructor(private index: ElizIndex) {}
 
     provideDefinition(doc: vscode.TextDocument, pos: vscode.Position) {
-        const found = symbolAt(this.index, doc, pos)?.found;
+        const at = symbolAt(this.index, doc, pos);
+        // `println` is the prelude's alias of io's: the function itself is the useful place to go
+        const found = at?.found?.prelude ? at.scope.follow(at.found) : at?.found;
         if (!found) return undefined;
         const s = found.sym;
         return new vscode.Location(vscode.Uri.file(found.fsPath), rangeOf(found.file, s.offset, s.offset + s.name.length));

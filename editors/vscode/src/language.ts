@@ -14,10 +14,10 @@ export const KEYWORDS: Word[] = [
     { name: 'struct', doc: 'Declares a structure: `struct Point { pub x @i32, pub y @i32 }`. Without a body it is opaque: `struct Handle;`.' },
     { name: 'interface', doc: 'Declares the functions a type must have: `interface Shape { funct area(self) @f64 }`.' },
     { name: 'extend', doc: 'Adds methods to a type: `extend Point { funct sum(self) @i32 = self.x + self.y }`. `extend Circle: Shape { ... }` also implements an interface.' },
-    { name: 'alias', doc: 'Another name for a type or anything else: `alias int = @i32`, `alias print = IO::println`.' },
-    { name: 'module', doc: 'Names the module this file is: `module Geometry`. Without it the module is named after the file.' },
-    { name: 'import', doc: 'Imports a module, whose names are then qualified: `import "ESL/IO"` gives `IO::println`.' },
-    { name: 'as', doc: 'Renames an imported module: `import "ESL/IO" as io` gives `io::println`.' },
+    { name: 'alias', doc: 'Another name for a type or anything else: `alias int = @i32`, `alias say = io::println`.' },
+    { name: 'module', doc: 'Names the module this file is, in snake_case: `module geometry`. The name comes from this line, not from the file name, and only a file with one can be imported.' },
+    { name: 'import', doc: 'Imports a module, whose names are then qualified: `import "esl/io"` gives `io::println`. A path starting with `./` or `../` is next to the file; any other is in the library folders, such as the standard library\'s `esl/io` and `esl/string`.' },
+    { name: 'as', doc: 'Renames an imported module: `import "esl/io" as out` gives `out::println`.' },
     { name: 'pub', doc: 'Makes a declaration or a field visible to the modules that import this one. Everything else is private.' },
     { name: 'if', doc: 'Runs a block when a condition is true: `if x > 0 { ... } else { ... }`. As an expression it gives a value: `return if n == 0 { 1 } else { n }`.' },
     { name: 'else', doc: 'The branch of an `if` taken when its condition is false: a block, or another `if`.' },
@@ -52,10 +52,13 @@ export const BUILTIN_TYPES: Word[] = [
 /** Attributes, written `#(name)` or `#(name: value)` before a declaration, or before `module` for the whole file. */
 export const ATTRIBUTES: Word[] = [
     { name: 'entry', doc: 'Marks the program\'s entry point: `#(entry)`.' },
-    { name: 'no_prelude', doc: 'Before `module`: the file does without the prelude of always-visible names: `#(no_prelude)`.' },
+    { name: 'no_prelude', doc: 'Before `module`: the file does without the prelude, which otherwise makes `print`, `println`, `eprint` and `eprintln` available with no import: `#(no_prelude)`.' },
 ];
 
 export const FILE_EXTENSIONS = ['.elz'];
 
-/** Folder searched for imports, next to a file or in any folder above it. */
-export const IMPORT_FOLDER = 'import';
+/** A library folder, such as the repository's `lib/`, holding the standard library in `esl/`. */
+export const LIBRARY_FOLDER = 'lib';
+
+/** The prelude, a library file every file sees without importing it, unless it says `#(no_prelude)`. */
+export const PRELUDE = 'esl/prelude';

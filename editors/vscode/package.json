@@ -59,7 +59,7 @@
                         "type": "string"
                     },
                     "default": [],
-                    "markdownDescription": "Extra folders to search when resolving `import`. Relative paths start at the workspace folder. The file's own folder, and an `import` folder next to it or in any folder above it, are always searched."
+                    "markdownDescription": "Extra library folders to search for an `import` that doesn't start with `./` or `../`. Relative paths start at the workspace folder. A `lib` folder holding `esl/` above the file, and the `lib` folder next to the `eliz` on the PATH, are always searched first."
                 },
                 "eliz.diagnostics.unresolvedImports": {
                     "type": "boolean",

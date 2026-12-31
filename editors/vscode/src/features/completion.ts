@@ -1,8 +1,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { ATTRIBUTES, BUILTIN_TYPES, KEYWORDS, Word } from '../language';
-import { Kind, paramText } from '../parser';
-import { chainBefore, Found, isSelf, origin, Scope } from '../resolve';
+import { Kind, paramText, ParsedFile } from '../parser';
+import { chainBefore, Found, isSelf, moduleName, origin, Scope } from '../resolve';
 import { ElizIndex } from '../workspace';
 import { describe, markdown } from './format';
 
@@ -36,7 +36,7 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
         const line = doc.getText().slice(lineStart, offset);
         const code = file.code.slice(lineStart, offset);
 
-        // import "ESL/|"
+        // import "esl/|"
         const quoted = /\bimport\s+"([^"]*)$/.exec(line);
         if (quoted) return this.modules(doc, pos, quoted[1]);
 
@@ -51,9 +51,10 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
 
         const owner = /([A-Za-z_]\w*)\s*::\s*\w*$/.exec(code);
         if (owner) {
-            // Point::origin() and IO::println()
+            // Point::origin() and io::println()
             const methods = scope.members(owner[1]).filter((f) => f.sym.kind === 'method');
-            return [...methods, ...scope.moduleSymbols(owner[1])].map((f) => this.item(f, scope, false));
+            const declarations = scope.moduleSymbols(owner[1]).filter((f) => f.sym.pub); // only pub names can be used from outside
+            return [...methods, ...declarations].map((f) => this.item(f, scope, false));
         }
         if (ctx.triggerCharacter === ':') return undefined;
 
@@ -72,11 +73,12 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
 
         const seen = new Set<string>();
         const items: vscode.CompletionItem[] = [];
-        for (const f of scope.all()) {
+        for (const f of scope.unqualified()) {
             if (f.sym.owner || f.sym.kind === 'module' || seen.has(f.sym.name)) continue;
             seen.add(f.sym.name);
             items.push(this.item(f, scope, false));
         }
+        items.push(...this.importedModules(doc.uri.fsPath, file));
         for (const w of KEYWORDS) if (!SNIPPET_KEYWORDS.has(w.name)) items.push(word(w, K.Keyword, '3'));
         return items;
     }
@@ -102,10 +104,25 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
         return item;
     }
 
+    /** The names this file's imports go by, `io` or the `as` name, to write `io::` with. */
+    private importedModules(fsPath: string, file: ParsedFile): vscode.CompletionItem[] {
+        const items: vscode.CompletionItem[] = [];
+        for (const imp of file.imports) {
+            const target = this.index.resolve(fsPath, imp.path);
+            const imported = target ? this.index.get(target) : undefined;
+            const name = imp.as ?? (imported && moduleName(imported));
+            if (!name) continue;
+            const item = new vscode.CompletionItem({ label: name, description: imp.path }, K.Module);
+            item.sortText = '1' + name;
+            items.push(item);
+        }
+        return items;
+    }
+
     private types(scope: Scope): vscode.CompletionItem[] {
         const items = BUILTIN_TYPES.map((w) => word(w, K.Keyword, '1'));
         const seen = new Set<string>();
-        for (const f of scope.all()) {
+        for (const f of scope.unqualified()) {
             const isType = f.sym.kind === 'struct' || f.sym.kind === 'interface' || (f.sym.kind === 'alias' && !f.sym.target);
             if (!isType || seen.has(f.sym.name)) continue;
             seen.add(f.sym.name);
@@ -115,9 +132,9 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
     }
 
     private modules(doc: vscode.TextDocument, pos: vscode.Position, typed: string): vscode.CompletionItem[] {
-        // Replace the whole path typed so far, so `ESL/I` becomes `ESL/IO` and not `ESL/ESL/IO`.
+        // Replace the whole path typed so far, so `esl/i` becomes `esl/io` and not `esl/esl/io`.
         const range = new vscode.Range(pos.translate(0, -typed.length), pos);
-        return this.index.modules(doc.uri.fsPath).map((m) => {
+        return this.index.modules(doc.uri.fsPath, typed).map((m) => {
             const item = new vscode.CompletionItem({ label: m, description: path.basename(m) }, K.Module);
             item.range = range;
             return item;

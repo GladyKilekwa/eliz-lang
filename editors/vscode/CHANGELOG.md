@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Follows the rewrite's new module rules.
+
+- The standard library is `esl/io` and `esl/string`, in the compiler's `lib/` folder: `import "esl/io"` gives `io::println`. Snippets, completion and examples use the new names; `ESL/IO` and `IO::` are gone.
+- Imports are found like the compiler finds them: `./` and `../` paths next to the file, any other in the library folders (a `lib` folder above the file, the one next to `eliz` on the `PATH`, then `eliz.importPaths`). The `import` folder is no longer searched.
+- A module's name comes from its `module` line, never from its file name. `module` snippets give a lowercase name.
+- The prelude: `print`, `println`, `eprint` and `eprintln` complete, hover and show parameter hints with no import, and go to definition jumps to the function in `esl/io`. `#(no_prelude)` at the start of a file, or `prelude = false` in `eliz.toml`, turns it off.
+- The `println` snippet writes a plain `println(...)`.
+- Completion offers the names of imported modules, and after `module::` only its `pub` declarations.
+- Typing `import "./` lists the files next to the current one.
+- f-strings: `f"sum is {a + b:.2}"`. The code in `{ }` is highlighted as code, and hover, go to definition and completion work there; `:.2` and `{{ }}` have their own colours. `{x}` in a plain string is no longer coloured as a placeholder, since only f-strings fill values in.
+
 ## 0.2.0
 
 Follows the rewrite's new syntax.

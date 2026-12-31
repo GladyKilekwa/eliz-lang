@@ -4,13 +4,13 @@ Language support for Eliz, a programming language in development, and its `.elz`
 
 ## Features
 
-- **Syntax highlighting** that works with any color theme: keywords, types (`@i32`, `@*u8`, `@[4]i32`, `@Pair<i32, f64>`, tuples), functions and methods, `extend` and `interface` blocks, qualified names (`IO::println`), parameters and fields, strings with `{d}` / `%s` placeholders and escapes, runes, numbers, attributes (`#(entry)`).
+- **Syntax highlighting** that works with any color theme: keywords, types (`@i32`, `@*u8`, `@[4]i32`, `@Pair<i32, f64>`, tuples), functions and methods, `extend` and `interface` blocks, qualified names (`io::println`), parameters and fields, f-strings with the code in `{ }` highlighted, `%s` placeholders, escapes, runes, numbers, attributes (`#(entry)`).
 - **Autocomplete**
-  - functions, variables, structs and aliases from the file and everything it imports
+  - functions, variables, structs and aliases from the file, the prelude's `print`, `println`, `eprint` and `eprintln`, and the names of imported modules
   - after `@`: built-in types, structs, interfaces and aliases
   - after `value.`: the fields and methods of the value's type, inferred from its declaration (`var p = Point::origin()` makes `p.` list `Point`'s fields and methods)
-  - after `Type::` or `Module::`: the type's functions, or the module's declarations
-  - inside `import "…"`: the files you can import
+  - after `Type::` or `module::`: the type's functions, or the module's `pub` declarations (`io::println`)
+  - inside `import "…"`: the library modules (`esl/io`, `esl/string`), or after `./` or `../` the files next to this one
 - **Hover** shows a declaration and the `//` comments above it.
 - **Parameter hints** while typing a call's arguments.
 - **Go to definition** (F12, or Cmd/Ctrl+click), also into imported files. Import paths are links.
@@ -18,19 +18,23 @@ Language support for Eliz, a programming language in development, and its `.elz`
 - **Snippets**: `main`, `funct`, `struct`, `extend`, `implement`, `interface`, `if`, `ifelse`, `while`, `defer`, `var`, `const`, `global`, `import`, `println`, and more.
 - **Warnings** for imports that cannot be found.
 
-## Imports
+## Imports and the prelude
 
-An import such as `import "ESL/IO"` is looked up in:
+Imports are found the way the compiler finds them. A path starting with `./` or `../`, such as `import "./geometry"`, is next to the importing file. Any other path, such as `import "esl/io"`, is looked up in the library folders, in order:
 
-1. the importing file's folder,
-2. an `import` folder next to the file, or in any folder above it up to the workspace folder,
+1. a `lib` folder holding `esl/`, next to the file or in any folder above it (the compiler's own `lib/`, when you work in its repository),
+2. the `lib` folder next to the `eliz` executable on your `PATH`,
 3. the folders in the `eliz.importPaths` setting.
+
+A module is named by its `module` line (`module io`), not by its file name, and that name is what goes in front of `::`: `import "esl/io"` gives `io::println`, `import "esl/io" as out` gives `out::println`.
+
+`lib/esl/prelude.elz` is visible in every file without an import, so `print`, `println`, `eprint` and `eprintln` work as they are. A file that starts with `#(no_prelude)`, or one in a package whose `eliz.toml` says `prelude = false`, goes without it.
 
 ## Settings
 
 | Setting | Default | |
 | --- | --- | --- |
-| `eliz.importPaths` | `[]` | Extra folders to search for imports, relative to the workspace folder. |
+| `eliz.importPaths` | `[]` | Extra library folders to search for imports, relative to the workspace folder. |
 | `eliz.diagnostics.unresolvedImports` | `true` | Warn when an import cannot be found. |
 
 ## Developing
@@ -48,7 +52,7 @@ To release: raise `version` in `package.json`, add a line to `CHANGELOG.md`, run
 | --- | --- |
 | `src/language.ts` | Keywords, built-in types and attributes. Update it when the language changes. |
 | `src/parser.ts` | Finds declarations in a file (not the compiler's parser; tolerant of half-typed code). |
-| `src/workspace.ts` | Reads, caches and resolves imported files. |
+| `src/workspace.ts` | Reads, caches and resolves imported files; finds the library folders and the prelude. |
 | `src/resolve.ts` | Name lookup and type inference. |
 | `src/features/` | Completion, hover, definition, outline, parameter hints, diagnostics. |
 | `language/` | The highlighting grammar, editor behavior (brackets, comments, indentation) and snippets. |

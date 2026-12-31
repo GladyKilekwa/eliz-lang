@@ -87,12 +87,12 @@
     "import": {
         "prefix": "import",
         "description": "Import a module",
-        "body": ["import \"${1:ESL/IO}\""]
+        "body": ["import \"${1:esl/io}\""]
     },
     "importas": {
         "prefix": "importas",
         "description": "Import a module under another name",
-        "body": ["import \"${1:ESL/IO}\" as ${2:io}"]
+        "body": ["import \"${1:esl/io}\" as ${2:out}"]
     },
     "alias": {
         "prefix": "alias",
@@ -101,8 +101,8 @@
     },
     "module": {
         "prefix": "module",
-        "description": "Module name for this file",
-        "body": ["module ${1:${TM_FILENAME_BASE/(.*)/${1:/capitalize}/}}"]
+        "description": "Name this file's module (snake_case)",
+        "body": ["module ${1:${TM_FILENAME_BASE/(.*)/${1:/downcase}/}}"]
     },
     "entry": {
         "prefix": "entry",
@@ -111,7 +111,7 @@
     },
     "println": {
         "prefix": "println",
-        "description": "Print a line (ESL/IO)",
-        "body": ["IO::println(\"$1\"$2)"]
+        "description": "Print a line (from the prelude)",
+        "body": ["println(\"$1\"$2)"]
     }
 }

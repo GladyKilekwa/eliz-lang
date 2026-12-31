@@ -12,6 +12,8 @@ export interface Found {
     file: ParsedFile;
     /** Declared in the file being edited, not in an import. */
     here: boolean;
+    /** Declared in the prelude. */
+    prelude: boolean;
 }
 
 const VALUE_KINDS: Kind[] = ['variable', 'constant', 'parameter'];
@@ -36,22 +38,30 @@ export class Scope {
                     if (i !== 0 || this.offset < sym.scope[0] || this.offset > sym.scope[1]) continue;
                     if (sym.kind !== 'parameter' && sym.offset > this.offset) continue;
                 }
-                out.push({ sym, fsPath: f.fsPath, file: f.file, here: i === 0 });
+                out.push({ sym, fsPath: f.fsPath, file: f.file, here: i === 0, prelude: f.prelude });
             }
         });
         return (this.cached = out);
     }
 
-    /** A free-standing name (not a method or field), the innermost one winning. */
+    /** What can be named without a module in front: this file's declarations and the prelude's public ones. */
+    unqualified(): Found[] {
+        return this.all().filter((f) => f.here || (f.prelude && f.sym.pub));
+    }
+
+    /** A free-standing name (not a method or field), the innermost one winning. Names usable
+     * without a module come first; after them, a declaration of any module (for `@geometry::Point`). */
     lookup(name: string, kinds?: Kind[]): Found | undefined {
-        const matches = this.all().filter((f) => f.sym.name === name && !f.sym.owner && (!kinds || kinds.includes(f.sym.kind)));
+        const fits = (f: Found) => f.sym.name === name && !f.sym.owner && (!kinds || kinds.includes(f.sym.kind));
+        const unqualified = this.unqualified().filter(fits);
+        const matches = unqualified.length ? unqualified : this.all().filter(fits);
         const locals = matches.filter((f) => f.sym.scope).sort((a, b) => b.sym.offset - a.sym.offset);
         if (locals.length) return locals[0];
         // A definition with a body is more useful than a forward declaration.
         return matches.find((f) => f.sym.span && f.sym.span[1] > f.sym.offset + f.sym.name.length + 2) ?? matches[0];
     }
 
-    /** Follows aliases and drops generic arguments and module names: `int` becomes `i32`, `Geometry::Point` becomes `Vec2`. */
+    /** Follows aliases and drops generic arguments and module names: `int` becomes `i32`, `geometry::Point` becomes `Vec2`. */
     canonical(type: string): string {
         let t = normalizeType(type).replace(/^&/, '');
         for (let n = 0; n < 8; n++) {
@@ -75,7 +85,7 @@ export class Scope {
         return all.find((f) => f.sym.kind === 'method' && f.sym.span && f.sym.span[1] > f.sym.offset + name.length + 2) ?? all[0];
     }
 
-    /** The imported file a module name stands for: `io` after `import "ESL/IO" as io`, or a module's own name. */
+    /** The imported file a module name stands for: `out` after `import "esl/io" as out`, or the name on a module's `module` line. */
     moduleFile(name: string): Loaded | undefined {
         const here = this.files[0];
         const renamed = here?.file.imports.find((imp) => imp.as === name);
@@ -83,22 +93,22 @@ export class Scope {
             const target = this.index.resolve(this.fsPath, renamed.path);
             return this.files.find((f) => f.fsPath === target);
         }
-        return this.files.find((f, i) => i > 0 && moduleName(f) === name);
+        return this.files.find((f, i) => i > 0 && moduleName(f.file) === name);
     }
 
     /** The top-level declarations of a module. */
     moduleSymbols(name: string): Found[] {
         const f = this.moduleFile(name);
         if (!f) return [];
-        return f.file.symbols.filter((s) => !s.scope && !s.owner && s.kind !== 'module').map((sym) => ({ sym, fsPath: f.fsPath, file: f.file, here: false }));
+        return f.file.symbols.filter((s) => !s.scope && !s.owner && s.kind !== 'module').map((sym) => ({ sym, fsPath: f.fsPath, file: f.file, here: false, prelude: f.prelude }));
     }
 
-    /** `Owner::name`: a function of a type (`Point::origin`) or a declaration of a module (`IO::println`). */
+    /** `Owner::name`: a function of a type (`Point::origin`) or a declaration of a module (`io::println`). */
     qualified(owner: string, name: string, kind?: 'method' | 'field'): Found | undefined {
         return this.member(owner, name, kind) ?? this.moduleSymbols(owner).find((f) => f.sym.name === name);
     }
 
-    /** What an alias of a name stands for (`alias print = IO::println`), else the symbol itself. */
+    /** What an alias of a name stands for (`alias println = io::println`), else the symbol itself. */
     follow(f: Found | undefined, depth = 0): Found | undefined {
         if (!f || f.sym.kind !== 'alias' || !f.sym.target || depth > 8) return f;
         const parts = f.sym.target.split('::');
@@ -203,9 +213,9 @@ function elementOf(type: string): string {
     return type.replace(/^(\*|\[[^\]]*\])/, '');
 }
 
-/** A module's name: its `module` line, else its file name. */
-function moduleName(f: Loaded): string {
-    return f.file.symbols.find((s) => s.kind === 'module')?.name ?? path.basename(f.fsPath).replace(/\.\w+$/, '');
+/** A module's name, from its `module` line: a file without one is not a module. */
+export function moduleName(file: ParsedFile): string | undefined {
+    return file.symbols.find((s) => s.kind === 'module')?.name;
 }
 
 /** Splits `a.b(x.y).c` into `a`, `b(x.y)`, `c`. Undefined when brackets do not balance. */
@@ -275,12 +285,10 @@ export function chainBefore(code: string, end: number): string | undefined {
 
 export const isSelf = (sym: ElizSymbol) => sym.params?.[0]?.name === 'self';
 
-/** Where a found symbol comes from, for display: `ESL/IO` or the file name. */
+/** Where a found symbol comes from, for display: its module's name, such as `io` or `prelude`. */
 export function origin(f: Found, _scope?: Scope): string {
     if (f.here) return '';
-    const name = path.basename(f.fsPath).replace(/\.\w+$/, '');
-    const dir = path.basename(path.dirname(f.fsPath));
-    return dir && dir !== '.' ? `${dir}/${name}` : name;
+    return moduleName(f.file) ?? path.basename(f.fsPath).replace(/\.\w+$/, '');
 }
 
 export interface At {

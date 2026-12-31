@@ -1,7 +1,7 @@
-import "ESL/IO"
+// println comes from the prelude, so it needs no import
 
 funct main() @i32 {
     var text @str = "Hello, world!"
-    IO::println(text)
+    println(text)
     return 0
 }

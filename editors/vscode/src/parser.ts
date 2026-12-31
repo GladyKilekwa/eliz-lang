@@ -27,7 +27,7 @@ export interface ElizSymbol {
     type?: string;
     /** Parameters whose type names a generic parameter: the type with its constraint, `Shape` for `@T`. */
     bound?: string;
-    /** Aliases of a name rather than a type: `IO::println` in `alias print = IO::println`. */
+    /** Aliases of a name rather than a type: `io::println` in `alias say = io::println`. */
     target?: string;
     /** Generic parameters as written between `<` and `>`: `T: Shape`. */
     generics?: string;
@@ -46,7 +46,7 @@ export interface ElizSymbol {
 
 export interface Import {
     path: string;
-    /** `import "ESL/IO" as io`: the new name. */
+    /** `import "esl/io" as out`: the new name. */
     as?: string;
     offset: number;
     length: number;
@@ -65,6 +65,8 @@ export interface ParsedFile {
     symbols: ElizSymbol[];
     imports: Import[];
     extends: Extend[];
+    /** `#(no_prelude)` before the module line: the prelude's names aren't visible. */
+    noPrelude: boolean;
     /** The source with comments and string contents blanked out, offsets unchanged. */
     code: string;
     lineStarts: number[];
@@ -340,6 +342,12 @@ const declStartOf = (code: string, at: number) => {
     return m ? at - (m[0].length) : at;
 };
 
+/** Whether the attributes at the start of the file, before anything else, include `no_prelude`. */
+function saysNoPrelude(code: string): boolean {
+    const leading = /^\s*(?:#\s*\([^)]*\)\s*)*/.exec(code)![0];
+    return /\bno_prelude\b/.test(leading);
+}
+
 export function parse(text: string): ParsedFile {
     const code = mask(text);
     const symbols: ElizSymbol[] = [];
@@ -511,7 +519,7 @@ export function parse(text: string): ParsedFile {
         }
     }
 
-    // alias int = @i32, alias print = IO::println
+    // alias int = @i32, alias say = io::println
     for (const m of code.matchAll(/\balias\s+([A-Za-z_]\w*)\s*(=)?[ \t]*/g)) {
         const at = m.index + m[0].length;
         let type: string | undefined;
@@ -581,7 +589,7 @@ export function parse(text: string): ParsedFile {
     }
 
     symbols.sort((a, b) => a.offset - b.offset);
-    return { symbols, imports, extends: extendBlocks, code, lineStarts };
+    return { symbols, imports, extends: extendBlocks, noPrelude: saysNoPrelude(code), code, lineStarts };
 }
 
 export function positionOf(file: ParsedFile, offset: number): { line: number; character: number } {
