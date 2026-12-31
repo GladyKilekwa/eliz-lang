@@ -1203,9 +1203,22 @@ namespace eliz::codegen {
     }
 
     llvm::Value *CodeGen::emit_comparison(TokenKind op, llvm::Value *lhs, llvm::Value *rhs, const Type &type) {
-        if (type.kind == Type::Kind::Str) {
+        if (type.kind == Type::Kind::Str && (op == TokenKind::EqEq || op == TokenKind::BangEq)) {
             llvm::Value *equal = builder_.CreateCall(str_equal(), {lhs, rhs});
             return op == TokenKind::EqEq ? equal : builder_.CreateNot(equal);
+        }
+        if (type.kind == Type::Kind::Str) {
+            // string::compare gives below 0, 0 or above 0, which is then compared with 0
+            llvm::Function *compare = runtime_function("compare");
+            if (!compare) return builder_.getFalse();
+            lhs = builder_.CreateCall(compare, {lhs, rhs});
+            rhs = builder_.getInt32(0);
+            switch (op) {
+                case TokenKind::Lt: return builder_.CreateICmpSLT(lhs, rhs);
+                case TokenKind::LtEq: return builder_.CreateICmpSLE(lhs, rhs);
+                case TokenKind::Gt: return builder_.CreateICmpSGT(lhs, rhs);
+                default: return builder_.CreateICmpSGE(lhs, rhs);
+            }
         }
         if (type.kind == Type::Kind::Float) {
             switch (op) {

@@ -321,10 +321,10 @@ namespace eliz::sema {
     }
 
     void Checker::declare_generic_params(Scope &scope, const std::vector<ast::GenericParam> &params,
-                                         const std::vector<const Type *> *bound_to) {
+                                         const std::vector<const Type *> *bound_to, std::size_t first) {
         for (std::size_t i = 0; i < params.size(); ++i) {
             const auto &param = params[i];
-            const Type *type = bound_to ? (*bound_to)[i] : types_.type_parameter(param, i);
+            const Type *type = bound_to ? (*bound_to)[first + i] : types_.type_parameter(param, first + i);
             declare(scope, Symbol{.kind = Symbol::Kind::TypeParameter, .name = param.name, .location = param.location, .type = type});
             if (bound_to) continue; // its bounds were already found, with the signature
 
@@ -424,7 +424,10 @@ namespace eliz::sema {
         Scope generics(scope_);
         Scope *outer = scope_;
         scope_ = &generics;
-        declare_generic_params(generics, function.generic_params);
+        // a method's own types come after its struct's: in List<T>, map<U> has T as 0 and U as 1
+        const auto extend = generic_extends_.find(&function);
+        declare_generic_params(generics, function.generic_params, nullptr,
+                               extend != generic_extends_.end() ? extend->second->generic_params.size() : 0);
 
         std::vector<const Type *> params;
         for (const auto &param : function.params) {
@@ -1838,6 +1841,8 @@ namespace eliz::sema {
             return types_.bool_type();
         }
         if (equality && lhs == rhs) return types_.bool_type();
+        // "ann" < "bo": text is ordered byte by byte, so by code point; runes by code point too
+        if (comparison && lhs == rhs && (lhs == types_.str() || lhs == types_.rune())) return types_.bool_type();
         // x == null, for an x that can be null
         const auto has_null_part = [&](const Type *maybe) {
             return maybe->kind == Type::Kind::Union && static_cast<const UnionType *>(maybe)->index_of(types_.null_type());
@@ -2094,9 +2099,28 @@ namespace eliz::sema {
         return nullptr;
     }
 
-    const std::vector<ast::GenericParam> &Checker::generic_params_of(const ast::FunctionDecl &function) const {
-        const auto extend = generic_extends_.find(&function);
-        return extend != generic_extends_.end() ? extend->second->generic_params : function.generic_params;
+    std::vector<const ast::GenericParam *> Checker::all_generic_params(const ast::FunctionDecl &function) const {
+        std::vector<const ast::GenericParam *> params;
+        if (const auto extend = generic_extends_.find(&function); extend != generic_extends_.end())
+            for (const auto &param : extend->second->generic_params) params.push_back(&param);
+        for (const auto &param : function.generic_params) params.push_back(&param);
+        return params;
+    }
+
+    bool Checker::is_generic(const ast::FunctionDecl &function) const {
+        return !function.generic_params.empty() || generic_extends_.contains(&function);
+    }
+
+    // T: Shape for each of the function's types, its struct's first if it's a method
+    bool Checker::check_function_bounds(const ast::FunctionDecl &function, std::string_view owner, const std::vector<const Type *> &args,
+                                        SourceLocation at) {
+        std::size_t first = 0;
+        bool met = true;
+        if (const auto extend = generic_extends_.find(&function); extend != generic_extends_.end()) {
+            met = check_bounds(extend->second->generic_params, owner, args, at);
+            first = extend->second->generic_params.size();
+        }
+        return check_bounds(function.generic_params, owner, args, at, first) && met;
     }
 
     const ast::StructDecl *Checker::owner_struct(const ast::FunctionDecl &method) const {
@@ -2283,6 +2307,7 @@ namespace eliz::sema {
         auto *function = static_cast<const FunctionType *>(decl_types_.at(&method));
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
         check_method_is_visible(method, member.member_location);
+        if (!method.generic_params.empty() && has_self(method)) return check_generic_method_call(call, member, object, method);
         if (generic_extends_.contains(&method)) {
             const Instance *instance = instantiate_method(method, owner, member.member_location);
             if (!instance) {
@@ -2293,14 +2318,6 @@ namespace eliz::sema {
             function = instance->type;
         }
         facts_->expression_types[&member] = function;
-        if (!method.generic_params.empty()) {
-            diags_.report(Diagnostic::error("not-supported", "methods with their own types can't be called yet")
-                              .primary(member.member_location)
-                              .related(method.name_location, "it has its own <...>")
-                              .because("generic functions work; generic methods come later"));
-            for (const auto &arg : call.args) check_child(arg);
-            return types_.error();
-        }
 
         // Point::origin() belongs to the type: there's no value for self
         if (!has_self(method)) {
@@ -2318,6 +2335,43 @@ namespace eliz::sema {
         if (method.params.front().by_reference && object->kind != Type::Kind::Pointer) check_self_can_change(member, method);
         check_arguments(call, *function, 1, method.name_location);
         return function->result;
+    }
+
+    // xs.map(funct(x) = x * 2): the method's own types are worked out from the arguments, as a
+    // generic function's are, after its struct's, which the value already has
+    const Type *Checker::check_generic_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
+                                                   const ast::FunctionDecl &method) {
+        const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
+        const auto &generic = static_cast<const FunctionType &>(*decl_types_.at(&method));
+        const auto generic_params = all_generic_params(method);
+        std::vector<const Type *> args(generic_params.size(), nullptr);
+        if (generic_extends_.contains(&method)) {
+            const auto &own = static_cast<const StructType *>(owner)->type_args;
+            std::copy(own.begin(), own.end(), args.begin());
+        }
+        if (has_self(method)) report_argument_count(call, generic, 1, method.name_location);
+
+        const std::vector<const Type *> found = infer_type_args(call, generic, has_self(method) ? 1 : 0, args);
+        if (std::ranges::any_of(found, [&](const Type *type) { return type && is_error(type); })) return types_.error();
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i]) continue;
+            diags_.report(Diagnostic::error("cant-infer", std::format("can't work out '{}' for '{}'", generic_params[i]->name, method.name))
+                              .primary(member.member_location)
+                              .because(std::format("none of the arguments say what '{}' is", generic_params[i]->name)));
+            return types_.error();
+        }
+        if (!check_function_bounds(method, method.name, args, member.member_location)) return types_.error();
+        const Instance *instance = instantiate(method, args, member.member_location);
+        if (!instance) return types_.error();
+        facts_->method_instances[&call] = instance;
+        facts_->expression_types[&member] = instance->type;
+
+        if (has_self(method) && method.params.front().by_reference && object->kind != Type::Kind::Pointer) check_self_can_change(member, method);
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const std::size_t param = i + 1;
+            if (param < instance->type->params.size() && call.args[i]) require(*call.args[i], found[i], instance->type->params[param]);
+        }
+        return instance->type->result;
     }
 
     // s.area() on a Circle | Rect, when each has an area(self) with the same parameters and result:
@@ -2824,6 +2878,10 @@ namespace eliz::sema {
         return type;
     }
 
+    namespace {
+        bool contains_type_parameter(const Type *type);
+    }
+
     const Type *Checker::check_lambda(const ast::LambdaExpr &lambda, const Type *expected) {
         const FunctionType *wanted = nullptr;
         if (expected && expected->kind == Type::Kind::Function) wanted = static_cast<const FunctionType *>(expected);
@@ -2841,7 +2899,7 @@ namespace eliz::sema {
             if (param.type) {
                 type = resolve_type(*param.type);
                 if (param.is_variadic) type = types_.slice_of(type);
-            } else if (wanted && i < wanted->params.size()) {
+            } else if (wanted && i < wanted->params.size() && !contains_type_parameter(wanted->params[i])) {
                 type = wanted->params[i];
             } else {
                 diags_.report(Diagnostic::error("untyped-param", std::format("can't tell what type '{}' is", param.name))
@@ -2861,8 +2919,8 @@ namespace eliz::sema {
         // its result: as written, or as the context wants, or from what `= expr` gives, or nothing
         const Type *result = nullptr;
         if (lambda.return_type) result = resolve_type(*lambda.return_type);
-        else if (wanted) result = wanted->result;
-        else if (!lambda.has_expression_body) result = types_.void_type();
+        else if (wanted && !contains_type_parameter(wanted->result)) result = wanted->result;
+        else if (!lambda.has_expression_body && !wanted) result = types_.void_type();
 
         // with &total: each must be a variable around the lambda that can change
         for (const auto &shared : lambda.shared) {
@@ -3458,6 +3516,12 @@ namespace eliz::sema {
             for (std::size_t i = 0; i < params.size(); ++i) out += std::format("{}{}", i > 0 ? ", " : "", params[i].name);
             return out;
         }
+
+        std::string param_list(const std::vector<const ast::GenericParam *> &params) {
+            std::string out;
+            for (std::size_t i = 0; i < params.size(); ++i) out += std::format("{}{}", i > 0 ? ", " : "", params[i]->name);
+            return out;
+        }
     } // namespace
 
     // A type parameter left without a type stays itself, so a part-worked-out type can be asked about
@@ -3628,48 +3692,14 @@ namespace eliz::sema {
     const Type *Checker::check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function,
                                             const Type *expected) {
         const auto &generic = static_cast<const FunctionType &>(*decl_types_.at(&function));
-        const auto &generic_params = generic_params_of(function);
+        const auto generic_params = all_generic_params(function);
         std::string function_name;
         for (const std::string_view part : name.path) function_name += (function_name.empty() ? "" : "::") + std::string(part);
         report_argument_count(call, generic, 0, function.name_location);
 
-        const std::size_t fixed = generic.params.size() - (generic.is_variadic ? 1 : 0);
-        const auto param_for = [&](std::size_t i) -> const Type * {
-            if (i < fixed) return generic.params[i];
-            if (generic.is_variadic) return static_cast<const SliceType *>(generic.params.back())->element;
-            return nullptr;
-        };
-
         std::vector<const Type *> args(generic_params.size(), nullptr);
-        std::vector<const Type *> found(call.args.size(), nullptr);
-        // Values with their own type go first, then float literals, so max(1, 2.5) makes T a
-        // float and not an integer, then the other literals
-        const auto turn_of = [](const ast::Expr &arg) {
-            if (!waits_for_other_arguments(arg)) return 0;
-            const auto *minus = ast::as<ast::UnaryExpr>(&arg);
-            const ast::Expr &literal = minus && minus->operand ? *minus->operand : arg;
-            return literal.kind == ast::Expr::Kind::Float ? 1 : 2;
-        };
-        for (const int turn : {0, 1, 2}) {
-            for (std::size_t i = 0; i < call.args.size(); ++i) {
-                if (!call.args[i] || turn_of(*call.args[i]) != turn) continue;
-                const Type *param = param_for(i);
-                const Type *expected = param ? substitute(param, args) : nullptr;
-                // largest({3, 9, 2}): nothing else says what T is, so the numbers in the list do
-                const auto *list = ast::as<ast::InitListExpr>(call.args[i].get());
-                if (expected && contains_type_parameter(expected) && list && !list->type) {
-                    if (const Type *element = literal_element_type(*list)) {
-                        if (param->kind == Type::Kind::Slice) unify(param, types_.slice_of(element), args);
-                        if (param->kind == Type::Kind::Array)
-                            unify(param, types_.array_of(element, static_cast<const ArrayType *>(param)->length), args);
-                        expected = substitute(param, args);
-                    }
-                }
-                if (expected && contains_type_parameter(expected)) expected = nullptr;
-                found[i] = check_expression(*call.args[i], expected);
-                if (param) unify(param, found[i], args);
-            }
-        }
+        std::vector<const Type *> found = infer_type_args(call, generic, 0, args);
+        const std::size_t fixed = generic.params.size() - (generic.is_variadic ? 1 : 0);
 
         if (std::ranges::any_of(found, [&](const Type *type) { return type && is_error(type); })) return types_.error();
         // var names @List<str> = List::new(): what it's stored as says the rest
@@ -3677,7 +3707,7 @@ namespace eliz::sema {
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (args[i]) continue;
             if (expected && is_error(expected)) return types_.error(); // what it's stored as is already wrong
-            const std::string_view param = generic_params[i].name;
+            const std::string_view param = generic_params[i]->name;
             auto error = Diagnostic::error("cant-infer", std::format("can't work out '{}' for '{}'", param, function_name))
                              .primary(name.span.length ? name.span : name.location)
                              .because(call.args.empty() ? std::format("nothing passed to it says what '{}' is", param)
@@ -3691,7 +3721,7 @@ namespace eliz::sema {
             return types_.error();
         }
 
-        if (!check_bounds(generic_params, function_name, args, name.location)) return types_.error();
+        if (!check_function_bounds(function, function_name, args, name.location)) return types_.error();
         const Instance *instance = instantiate(function, args, name.location);
         if (!instance) return types_.error();
         facts_->instances_called[&name] = instance;
@@ -3709,6 +3739,52 @@ namespace eliz::sema {
             if (wanted && call.args[i]) require(*call.args[i], found[i], wanted);
         }
         return instance->type->result;
+    }
+
+    // Works out a generic function's types from its arguments, as T in max(3, 9), and gives the
+    // arguments' types. first is the parameter the first argument goes to: 1 for a method, after self.
+    std::vector<const Type *> Checker::infer_type_args(const ast::CallExpr &call, const FunctionType &generic, std::size_t first,
+                                                       std::vector<const Type *> &args) {
+        const std::size_t fixed = generic.params.size() - (generic.is_variadic ? 1 : 0);
+        const auto param_for = [&](std::size_t i) -> const Type * {
+            if (first + i < fixed) return generic.params[first + i];
+            if (generic.is_variadic) return static_cast<const SliceType *>(generic.params.back())->element;
+            return nullptr;
+        };
+
+        std::vector<const Type *> found(call.args.size(), nullptr);
+        // Values with their own type go first, then float literals, so max(1, 2.5) makes T a
+        // float and not an integer, then the other literals, then lambdas, which can then be
+        // told what they take: xs.map(funct(x) = x * 2)
+        const auto turn_of = [](const ast::Expr &arg) {
+            if (arg.kind == ast::Expr::Kind::Lambda) return 3;
+            if (!waits_for_other_arguments(arg)) return 0;
+            const auto *minus = ast::as<ast::UnaryExpr>(&arg);
+            const ast::Expr &literal = minus && minus->operand ? *minus->operand : arg;
+            return literal.kind == ast::Expr::Kind::Float ? 1 : 2;
+        };
+        for (const int turn : {0, 1, 2, 3}) {
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                if (!call.args[i] || turn_of(*call.args[i]) != turn) continue;
+                const Type *param = param_for(i);
+                const Type *expected = param ? substitute(param, args) : nullptr;
+                // largest({3, 9, 2}): nothing else says what T is, so the numbers in the list do
+                const auto *list = ast::as<ast::InitListExpr>(call.args[i].get());
+                if (expected && contains_type_parameter(expected) && list && !list->type) {
+                    if (const Type *element = literal_element_type(*list)) {
+                        if (param->kind == Type::Kind::Slice) unify(param, types_.slice_of(element), args);
+                        if (param->kind == Type::Kind::Array)
+                            unify(param, types_.array_of(element, static_cast<const ArrayType *>(param)->length), args);
+                        expected = substitute(param, args);
+                    }
+                }
+                // a lambda takes what's known of it: funct(T) U with T known gives x its type
+                if (expected && contains_type_parameter(expected) && turn != 3) expected = nullptr;
+                found[i] = check_expression(*call.args[i], expected);
+                if (param) unify(param, found[i], args);
+            }
+        }
+        return found;
     }
 
     // What a list of literals holds: i32, or f64 if any has a point; str, rune or bool. Null for
@@ -3738,10 +3814,11 @@ namespace eliz::sema {
     }
 
     bool Checker::check_bounds(const std::vector<ast::GenericParam> &params, std::string_view owner,
-                               const std::vector<const Type *> &args, SourceLocation at) {
+                               const std::vector<const Type *> &args, SourceLocation at, std::size_t first) {
         bool all_met = true;
-        for (std::size_t i = 0; i < params.size() && i < args.size(); ++i) {
-            const auto bounds = bounds_.find(&params[i]);
+        for (std::size_t p = 0; p < params.size() && first + p < args.size(); ++p) {
+            const std::size_t i = first + p;
+            const auto bounds = bounds_.find(&params[p]);
             if (bounds == bounds_.end()) continue;
             for (const ast::InterfaceDecl *interface : bounds->second) {
                 if (implementations_.contains({args[i], interface})) continue;
@@ -3756,14 +3833,14 @@ namespace eliz::sema {
                 if (is_builtin) {
                     if (is_builtin_interface_met(*interface, args[i])) continue;
                     diags_.report(Diagnostic::error("missing-interface", std::format("a '{}' can't be a '{}'", type, interface->name))
-                                      .primary(at, std::format("'{}' needs its {} to be one", owner, params[i].name))
+                                      .primary(at, std::format("'{}' needs its {} to be one", owner, params[p].name))
                                       .because(builtin_interface_rule(*interface)));
                     all_met = false;
                     continue;
                 }
                 diags_.report(Diagnostic::error("missing-interface", std::format("'{}' isn't a '{}'", type, interface->name))
-                                  .primary(at, std::format("'{}' needs its {} to be one", owner, params[i].name))
-                                  .related(params[i].location, std::format("{}: {} asks for it here", params[i].name, interface->name))
+                                  .primary(at, std::format("'{}' needs its {} to be one", owner, params[p].name))
+                                  .related(params[p].location, std::format("{}: {} asks for it here", params[p].name, interface->name))
                                   .suggest(std::format("implement it: extend {}: {} {{ ... }}", type, interface->name)));
                 all_met = false;
             }
@@ -3811,7 +3888,12 @@ namespace eliz::sema {
             const InFile in_file(*this, owner_of(function));
             Scope parameters(scope_);
             scope_ = &parameters;
-            declare_generic_params(parameters, generic_params_of(function), &args);
+            std::size_t first = 0;
+            if (const auto extend = generic_extends_.find(&function); extend != generic_extends_.end()) {
+                declare_generic_params(parameters, extend->second->generic_params, &args);
+                first = extend->second->generic_params.size();
+            }
+            declare_generic_params(parameters, function.generic_params, &args, first);
             check_function_body(function, *type, parameters);
         }
         --instance_depth_;

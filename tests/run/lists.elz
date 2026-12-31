@@ -14,6 +14,13 @@ extend Pair<A, B> {
     }
 }
 
+struct Point { x @i32 }
+
+extend Point {
+    // a method with types of its own, on a struct without any
+    funct<T> paired(self, other @T) @(i32, T) = (self.x, other.copy())
+}
+
 struct Person {
     name @str,
     tags @List<str>
@@ -89,4 +96,22 @@ funct main() {
     var person = @Person { name: "kim", tags: List::new() }
     person.tags.push("tall")
     println(f"{person.name}: {person.tags.len()} tag, empty: {person.tags.is_empty()}")
+
+    // methods that take functions, and their own types
+    const numbers = List::of({5, 3, 8, 1})
+    const tens = numbers.map(funct(x) = x * 10)
+    const labels = numbers.map(funct(x) = f"#{x}")
+    const big = numbers.filter(funct(x) = x > 2)
+    const sum = numbers.fold(0, funct(total, x) = total + x)
+    println(f"{tens} {labels} {big} {sum} {numbers.any(funct(x) = x == 8)} {numbers.all_are(funct(x) = x > 0)}")
+    var sorted = numbers.copy()
+    sorted.sort()
+    println(f"{sorted} {sorted.find(8) else 99} {sorted.contains(4)}")
+    var words = List::of({"pear", "fig", "banana", "kiwi"})
+    words.sort_by(funct(a, b) = a.len < b.len)
+    println(f"{words}")
+    words.reverse()
+    words.sort()
+    println(f"{words} {"ann" < "bo"} {"b" < "B"} {'a' < 'b'}")
+    println(f"{@Point { x: 4 }.paired("four")}")
 }

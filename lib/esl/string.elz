@@ -10,6 +10,7 @@ funct realloc(bytes @*u8, size @u64) @*u8;
 funct memcpy(to @*u8, from @*u8, count @u64) @*u8;
 funct write(file @i32, bytes @*u8, count @u64) @i64;
 funct exit(code @i32);
+funct memcmp(a @*u8, b @*u8, count @u64) @i32;
 
 // A str that owns its bytes, which must come from malloc: they're freed when it's dropped.
 // The compiler writes this one.
@@ -256,6 +257,28 @@ pub funct rune_at(text @str, at @u64) @(rune, u64) {
         value = (value << 6) | (next & 0x3F)
     }
     return (@rune(value), width)
+}
+
+// Below 0 if a goes before b, 0 if they're the same, above 0 if a goes after: byte by byte, so
+// "B" goes before "a". a < b on two str uses it.
+pub funct compare(a @str, b @str) @i32 {
+    var shorter = a.len
+    if b.len < shorter {
+        shorter = b.len
+    }
+    if shorter > 0 {
+        const order = memcmp(a.ptr, b.ptr, shorter)
+        if order != 0 {
+            return order
+        }
+    }
+    if a.len < b.len {
+        return -1
+    }
+    if a.len > b.len {
+        return 1
+    }
+    return 0
 }
 
 // Joins the pieces into one text, with between in each gap: join({"a", "b"}, ", ") is "a, b"

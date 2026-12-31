@@ -143,9 +143,9 @@ namespace eliz::sema {
         // a generic struct's drop, made for this one: List<i32>.drop
         const Instance *drop_instance(const Type *type) const;
         const Instance *method_instance(const ast::CallExpr &call, const Instance *in = nullptr) const;
-        // the function's own <...>, or for a method in extend Pair<A, B>, A and B
-        const std::vector<ast::GenericParam> &generic_params_of(const ast::FunctionDecl &function) const;
-        bool is_generic(const ast::FunctionDecl &function) const { return !generic_params_of(function).empty(); }
+        // for a method in extend Pair<A, B>, A and B, then the function's own <...>
+        std::vector<const ast::GenericParam *> all_generic_params(const ast::FunctionDecl &function) const;
+        bool is_generic(const ast::FunctionDecl &function) const;
         const ast::StructDecl *owner_struct(const ast::FunctionDecl &method) const; // Pair for a method of extend Pair<A, B>
 
     private:
@@ -206,7 +206,7 @@ namespace eliz::sema {
         // T and U in funct<T, U>. Given types, each name stands for one of them, for checking a
         // body; without, they stand for themselves, for a signature.
         void declare_generic_params(Scope &scope, const std::vector<ast::GenericParam> &params,
-                                    const std::vector<const Type *> *bound_to = nullptr);
+                                    const std::vector<const Type *> *bound_to = nullptr, std::size_t first = 0);
         const ast::InterfaceDecl *interface_named(const ast::TypeExpr &type); // Shape in T: Shape
         void check_implements(const ast::ExtendDecl &extend, const Type *self_type);
 
@@ -328,13 +328,17 @@ namespace eliz::sema {
         const Type *generic_function_value(const ast::FunctionDecl &function, const ast::NameExpr &name);
         const Type *check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function,
                                        const Type *expected = nullptr);
+        std::vector<const Type *> infer_type_args(const ast::CallExpr &call, const FunctionType &generic, std::size_t first,
+                                                  std::vector<const Type *> &args);
         // List::new(): a function of extend List<T>, with T worked out like a generic function's
         const Type *generic_type_path(const ast::NameExpr &name, const ast::StructDecl &decl, std::string_view function);
         // the types written in max!<i64>, or null when one of them is wrong (already reported)
         std::optional<std::vector<const Type *>> written_type_args(const ast::NameExpr &name, const ast::FunctionDecl &function);
         // that each type given is what its T: Shape asks for; owner is what the types are for
         bool check_bounds(const std::vector<ast::GenericParam> &params, std::string_view owner,
-                          const std::vector<const Type *> &args, SourceLocation at);
+                          const std::vector<const Type *> &args, SourceLocation at, std::size_t first = 0);
+        bool check_function_bounds(const ast::FunctionDecl &function, std::string_view owner, const std::vector<const Type *> &args,
+                                   SourceLocation at);
         bool is_builtin_interface_met(const ast::InterfaceDecl &interface, const Type *type) const;
         std::string builtin_interface_rule(const ast::InterfaceDecl &interface) const;
         const Instance *instantiate(const ast::FunctionDecl &function, const std::vector<const Type *> &args, SourceLocation at);
@@ -362,6 +366,8 @@ namespace eliz::sema {
         const Type *check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                       const ast::FunctionDecl &method);
         void check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method);
+        const Type *check_generic_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
+                                              const ast::FunctionDecl &method);
         const Type *check_union_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                             const UnionType &owner);
         // Point::origin: function is the name after the type's

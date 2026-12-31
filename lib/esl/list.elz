@@ -107,6 +107,99 @@ extend List<T> {
         self.count = 0
     }
 
+    // A new list of what f gives for each value: List::of({1, 2}).map(funct(x) = x * 10) is {10, 20}
+    pub funct<U> map(self, f @funct(T) U) @List<U> {
+        var mapped @List<U> = List::new()
+        mapped.make_room(self.count)
+        for value in self.all() {
+            mapped.push(f(value))
+        }
+        return mapped
+    }
+
+    // A new list of copies of the values f says yes to
+    pub funct filter(self, keep @funct(T) bool) @List<T> {
+        var kept @List<T> = List::new()
+        for value in self.all() {
+            if keep(value) {
+                kept.push(value)
+            }
+        }
+        return kept
+    }
+
+    // Each value in turn, with what's been made so far: the numbers' sum is
+    // numbers.fold(0, funct(sum, n) = sum + n)
+    pub funct<U> fold(self, start @U, f @funct(U, T) U) @U {
+        var result = start.copy()
+        for value in self.all() {
+            result = f(result, value)
+        }
+        return result
+    }
+
+    pub funct any(self, test @funct(T) bool) @bool {
+        for value in self.all() {
+            if test(value) {
+                return true
+            }
+        }
+        return false
+    }
+
+    pub funct all_are(self, test @funct(T) bool) @bool {
+        for value in self.all() {
+            if !test(value) {
+                return false
+            }
+        }
+        return true
+    }
+
+    // Where the first value equal to it is; null if none is
+    pub funct find(self, wanted @T) @?u64 {
+        for i, value in self.all() {
+            if value == wanted {
+                return i
+            }
+        }
+        return null
+    }
+
+    pub funct contains(self, wanted @T) @bool = self.find(wanted) != null
+
+    pub funct reverse(&self) {
+        if self.count < 2 {
+            return
+        }
+        var low @u64 = 0
+        var high = self.count - 1
+        while low < high {
+            const kept = take(self.items, low)
+            put(self.items, low, take(self.items, high))
+            put(self.items, high, kept)
+            low += 1
+            high -= 1
+        }
+    }
+
+    // Puts the values in order, smallest first, by <. It's a merge sort, so equal values keep
+    // their order, and it never takes more than n log n steps.
+    pub funct sort(&self) {
+        self.sort_by(funct(a, b) = a < b)
+    }
+
+    // Puts the values in order by before, which says whether a goes before b
+    pub funct sort_by(&self, before @funct(T, T) bool) {
+        if self.count < 2 {
+            return
+        }
+        const size = size_of!<T>()
+        const spare = @*T(realloc(null, self.count * size))
+        merge_sort(self.items, spare, 0, self.count, before)
+        free(@*u8(spare))
+    }
+
     pub funct copy(self) @List<T> {
         var copied @List<T> = List::new()
         copied.make_room(self.count)
@@ -137,5 +230,33 @@ extend List<T> {
         }
         self.items = @*T(realloc(@*u8(self.items), capacity * size_of!<T>()))
         self.capacity = capacity
+    }
+}
+
+// Sorts items[from..to], using spare for room; values move, so nothing is copied or dropped
+funct<T> merge_sort(items @*T, spare @*T, from @u64, to @u64, before @funct(T, T) bool) {
+    if to - from < 2 {
+        return
+    }
+    const middle = from + (to - from) / 2
+    merge_sort(items, spare, from, middle, before)
+    merge_sort(items, spare, middle, to, before)
+    var left = from
+    var right = middle
+    var at = from
+    while at < to {
+        // from the right only when it goes strictly before, so equal values keep their order
+        const right_first = left == middle || (right < to && before(items[right], items[left]))
+        if right_first {
+            put(spare, at, take(items, right))
+            right += 1
+        } else {
+            put(spare, at, take(items, left))
+            left += 1
+        }
+        at += 1
+    }
+    for i in from..to {
+        put(items, i, take(spare, i))
     }
 }
