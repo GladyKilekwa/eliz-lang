@@ -49,6 +49,7 @@ namespace eliz::sema {
         std::unordered_map<const ast::NameExpr *, const ast::Decl *> declarations;
         std::unordered_map<const ast::CallExpr *, const ast::FunctionDecl *> methods_called;
         std::unordered_map<const ast::NameExpr *, const Instance *> instances_called; // max(3, 9) is max<i32>
+        std::unordered_map<const ast::CallExpr *, const Instance *> method_instances; // p.swap() on a Pair<i32, f64>
         std::unordered_map<const ast::Expr *, Store> stores; // a variable, field or element stored elsewhere
         // new values that own memory and aren't stored anywhere: dropped after their statement
         std::unordered_set<const ast::Expr *> temporaries;
@@ -113,6 +114,13 @@ namespace eliz::sema {
         // end of its block: a str, or a struct, array or tuple holding one, or with its own drop
         bool needs_drop(const Type *type) const;
         const ast::FunctionDecl *drop_method(const Type *type) const; // funct drop(&self), if it has one
+        // a generic struct's drop, made for this one: List<i32>.drop
+        const Instance *drop_instance(const Type *type) const;
+        const Instance *method_instance(const ast::CallExpr &call, const Instance *in = nullptr) const;
+        // the function's own <...>, or for a method in extend Pair<A, B>, A and B
+        const std::vector<ast::GenericParam> &generic_params_of(const ast::FunctionDecl &function) const;
+        bool is_generic(const ast::FunctionDecl &function) const { return !generic_params_of(function).empty(); }
+        const ast::StructDecl *owner_struct(const ast::FunctionDecl &method) const; // Pair for a method of extend Pair<A, B>
 
     private:
         struct FileState;
@@ -287,11 +295,14 @@ namespace eliz::sema {
         const Type *value_of(const Symbol &symbol, const ast::NameExpr &name, bool outside_lambda);
         const Type *check_unary(const ast::UnaryExpr &unary, const Type *expected);
         const Type *check_binary(const ast::BinaryExpr &binary, const Type *expected);
-        const Type *check_call(const ast::CallExpr &call);
+        const Type *check_call(const ast::CallExpr &call, const Type *expected);
 
         // ---- generics ----
         const Type *generic_function_value(const ast::FunctionDecl &function, const ast::NameExpr &name);
-        const Type *check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function);
+        const Type *check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function,
+                                       const Type *expected = nullptr);
+        // List::new(): a function of extend List<T>, with T worked out like a generic function's
+        const Type *generic_type_path(const ast::NameExpr &name, const ast::StructDecl &decl, std::string_view function);
         // the types written in max!<i64>, or null when one of them is wrong (already reported)
         std::optional<std::vector<const Type *>> written_type_args(const ast::NameExpr &name, const ast::FunctionDecl &function);
         // that each type given is what its T: Shape asks for; owner is what the types are for
@@ -313,6 +324,9 @@ namespace eliz::sema {
 
         // ---- members: fields, .len, methods, and functions named through a type ----
         void register_method(const Type *owner, const ast::FunctionDecl &function);
+        void declare_extend(const ast::ExtendDecl &extend);
+        const Instance *instantiate_method(const ast::FunctionDecl &method, const Type *owner, SourceLocation at);
+        void instantiate_drops(); // for every List<i32> and such that was used, its drop
         const ast::FunctionDecl *find_method(const Type *owner, std::string_view name) const;
         const Type *member_type(const ast::MemberExpr &member, const Type *object);
         const Type *check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
@@ -362,6 +376,12 @@ namespace eliz::sema {
 
         // the functions in each type's extend blocks, in the order written
         std::unordered_map<const Type *, std::vector<const ast::FunctionDecl *>> methods_;
+        // the methods of extend Pair<A, B>, shared by every Pair
+        std::unordered_map<const ast::StructDecl *, std::vector<const ast::FunctionDecl *>> generic_methods_;
+        std::unordered_map<const ast::FunctionDecl *, const ast::ExtendDecl *> generic_extends_;
+        std::vector<const StructType *> struct_instances_; // with all their types known
+        std::unordered_map<const Type *, const Instance *> drop_instances_;
+        std::unordered_map<const ast::AliasDecl *, const ast::StructDecl *> generic_aliases_; // alias List = @list::List
 
         // for code generation: what ordinary code found, and where it's being written now
         Facts root_facts_;

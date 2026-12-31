@@ -1,0 +1,138 @@
+// A list that grows as values are added, written in Eliz. Its memory comes from the C library.
+#(no_prelude)
+module list
+
+funct realloc(bytes @*u8, size @u64) @*u8;
+funct free(bytes @*u8);
+funct memmove(to @*u8, from @*u8, count @u64) @*u8;
+
+// Written by the compiler, as they work on values of any type
+#(builtin) funct<T> size_of() @u64;
+#(builtin) funct<T> put(items @*T, at @u64, value @T); // whatever was at items[at] is forgotten, not dropped
+#(builtin) funct<T> take(items @*T, at @u64) @T; // the value is handed out, and items[at] is left empty
+#(builtin) funct<T> drop_items(items @*T, count @u64);
+
+// The values are kept one after another, with room for more. It owns them: they're dropped
+// with the list.
+pub struct List<T> {
+    items @*T,
+    count @u64,
+    capacity @u64
+}
+
+extend List<T> {
+    pub funct new() @List<T> = @List<T> { items: null, count: 0, capacity: 0 }
+
+    // A list of the values in a slice, each copied: List::of({1, 2, 3})
+    pub funct of(values @[]T) @List<T> {
+        var list @List<T> = List::new()
+        list.make_room(values.len)
+        for value in values {
+            list.push(value)
+        }
+        return list
+    }
+
+    pub funct len(self) @u64 = self.count
+
+    pub funct is_empty(self) @bool = self.count == 0
+
+    // The values as a slice, for a for loop or [i]. It's only good until the list changes.
+    pub funct all(self) @[]T = @[]T(self.items, self.count)
+
+    pub funct push(&self, value @T) {
+        self.make_room(1)
+        put(self.items, self.count, value.copy())
+        self.count += 1
+    }
+
+    // The last value, taken out of the list; null if it's empty
+    pub funct pop(&self) @?T {
+        if self.count == 0 {
+            return null
+        }
+        self.count -= 1
+        return take(self.items, self.count)
+    }
+
+    // A copy of the value at the position; null past the end
+    pub funct get(self, at @u64) @?T {
+        if at >= self.count {
+            return null
+        }
+        return self.items[at].copy()
+    }
+
+    // Puts value at a position that's already in the list, dropping what was there. False
+    // past the end, where nothing changes.
+    pub funct set(&self, at @u64, value @T) @bool {
+        if at >= self.count {
+            return false
+        }
+        self.items[at] = value.copy()
+        return true
+    }
+
+    // Puts value before the one at the position, moving the rest along; at len, it's push
+    pub funct insert(&self, at @u64, value @T) @bool {
+        if at > self.count {
+            return false
+        }
+        self.make_room(1)
+        const size = size_of!<T>()
+        memmove(@*u8(&self.items[at + 1]), @*u8(&self.items[at]), (self.count - at) * size)
+        put(self.items, at, value.copy())
+        self.count += 1
+        return true
+    }
+
+    // The value at the position, taken out, with the rest moved back; null past the end
+    pub funct remove(&self, at @u64) @?T {
+        if at >= self.count {
+            return null
+        }
+        const value = take(self.items, at)
+        const size = size_of!<T>()
+        memmove(@*u8(&self.items[at]), @*u8(&self.items[at + 1]), (self.count - at - 1) * size)
+        self.count -= 1
+        return value
+    }
+
+    // Drops every value, keeping the room for new ones
+    pub funct clear(&self) {
+        drop_items(self.items, self.count)
+        self.count = 0
+    }
+
+    pub funct copy(self) @List<T> {
+        var copied @List<T> = List::new()
+        copied.make_room(self.count)
+        for value in self.all() {
+            copied.push(value)
+        }
+        return copied
+    }
+
+    funct drop(&self) {
+        drop_items(self.items, self.count)
+        free(@*u8(self.items))
+    }
+
+    // Room for more values. It doubles as it grows, so a push at a time doesn't copy everything
+    // each time.
+    funct make_room(&self, more @u64) {
+        const needed = self.count + more
+        if needed <= self.capacity {
+            return
+        }
+        var capacity = self.capacity * 2
+        if capacity < 4 {
+            capacity = 4
+        }
+        if capacity < needed {
+            capacity = needed
+        }
+        self.items = @*T(realloc(@*u8(self.items), capacity * size_of!<T>()))
+        self.capacity = capacity
+    }
+}

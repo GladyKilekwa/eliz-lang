@@ -462,7 +462,21 @@ namespace eliz {
         auto decl = std::make_unique<ast::ExtendDecl>(previous().location); // the extend
 
         // extend Point  or  extend Circle: Shape  (type mode, so no @)
-        decl->type = parse_type();
+        if (check(TokenKind::Identifier) && peek(1).kind == TokenKind::Lt) {
+            // extend Pair<A, B>: the names are new, standing for whatever types a Pair holds
+            const Token &name = advance();
+            auto named = std::make_unique<ast::NamedType>(name.location);
+            named->path.push_back(name.text);
+            decl->generic_params = parse_generic_params();
+            for (const auto &param : decl->generic_params) {
+                auto arg = std::make_unique<ast::NamedType>(param.location);
+                arg->path.push_back(param.name);
+                named->generic_args.push_back(std::move(arg));
+            }
+            decl->type = std::move(named);
+        } else {
+            decl->type = parse_type();
+        }
         if (!decl->type) return nullptr;
         if (match(TokenKind::Colon)) {
             decl->interface = parse_type();

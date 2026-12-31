@@ -46,14 +46,7 @@ namespace eliz::sema {
         in_every_file([&](const ast::Decl &decl) {
             if (const auto *function = ast::as<ast::FunctionDecl>(&decl)) resolve_signature(*function, nullptr);
 
-            if (const auto *extend = ast::as<ast::ExtendDecl>(&decl)) {
-                const Type *self_type = extend->type ? resolve_type(*extend->type) : types_.error();
-                for (const auto &function : extend->functions) {
-                    if (!function) continue;
-                    resolve_signature(*function, self_type);
-                    register_method(self_type, *function);
-                }
-            }
+            if (const auto *extend = ast::as<ast::ExtendDecl>(&decl)) declare_extend(*extend);
 
             if (const auto *interface = ast::as<ast::InterfaceDecl>(&decl)) {
                 for (const auto &function : interface->functions)
@@ -83,6 +76,8 @@ namespace eliz::sema {
                 for (const auto &function : extend->functions)
                     if (function) check_function(*function);
         });
+
+        instantiate_drops();
     }
 
     // ---- files and modules ------------------------------------------------------------------
@@ -468,7 +463,15 @@ namespace eliz::sema {
         aliases_being_resolved_.insert(&alias);
 
         const Type *type = types_.error();
-        if (alias.type) type = resolve_type(*alias.type);
+        // alias List = @list::List names the generic struct itself, so List<i32> still says its type
+        const auto *named = ast::as<ast::NamedType>(alias.type.get());
+        const Symbol *symbol = nullptr;
+        if (named && named->generic_args.empty() && named->path.size() == 1) symbol = scope_->find(named->path[0]);
+        if (named && named->generic_args.empty() && named->path.size() == 2)
+            symbol = find_in_module(named->path[0], named->path[1], named->location).symbol;
+        const auto *structure = symbol && symbol->kind == Symbol::Kind::Struct ? ast::as<ast::StructDecl>(symbol->decl) : nullptr;
+        if (structure && !structure->generic_params.empty()) generic_aliases_[&alias] = structure;
+        else if (alias.type) type = resolve_type(*alias.type);
 
         aliases_being_resolved_.erase(&alias);
         decl_types_[&alias] = type;
@@ -628,7 +631,10 @@ namespace eliz::sema {
             case Symbol::Kind::Alias: {
                 const auto *alias = ast::as<ast::AliasDecl>(symbol.decl);
                 if (!alias->type) break; // alias print = io::println names a function
-                return alias_type(*alias);
+                const Type *type = alias_type(*alias);
+                if (const auto generic = generic_aliases_.find(alias); generic != generic_aliases_.end())
+                    return struct_instance(*generic->second, named);
+                return type;
             }
             case Symbol::Kind::TypeParameter:
                 return symbol.type;
@@ -751,7 +757,7 @@ namespace eliz::sema {
 
     void Checker::check_function(const ast::FunctionDecl &function) {
         if (!function.body) return; // declared only, as with C functions
-        if (!function.generic_params.empty()) return; // checked for each set of types it's used with
+        if (is_generic(function)) return; // checked for each set of types it's used with
 
         // The parameters live in their own scope, around the body's block. Their written types
         // were already checked with the signature.
@@ -1326,7 +1332,7 @@ namespace eliz::sema {
             case ast::Expr::Kind::Binary:
                 return check_binary(*ast::as<ast::BinaryExpr>(&expr), expected);
             case ast::Expr::Kind::Call:
-                return check_call(*ast::as<ast::CallExpr>(&expr));
+                return check_call(*ast::as<ast::CallExpr>(&expr), expected);
             case ast::Expr::Kind::Member:
                 return check_member(*ast::as<ast::MemberExpr>(&expr));
             case ast::Expr::Kind::Index:
@@ -1672,6 +1678,11 @@ namespace eliz::sema {
     }
 
     namespace {
+        bool has_field(const Type *type, std::string_view name) {
+            if (type->kind != Type::Kind::Struct) return false;
+            return std::ranges::any_of(static_cast<const StructType *>(type)->fields, [&](const auto &field) { return field.name == name; });
+        }
+
         bool is_comparison(TokenKind op) {
             return op == TokenKind::EqEq || op == TokenKind::BangEq || op == TokenKind::Lt || op == TokenKind::LtEq ||
                    op == TokenKind::Gt || op == TokenKind::GtEq;
@@ -1785,7 +1796,7 @@ namespace eliz::sema {
         return comparison ? types_.bool_type() : lhs;
     }
 
-    const Type *Checker::check_call(const ast::CallExpr &call) {
+    const Type *Checker::check_call(const ast::CallExpr &call, const Type *expected) {
         // p.move(1, 2) calls a method; anything else is a value that should be a function
         const Type *callee = nullptr;
         if (const auto *member = ast::as<ast::MemberExpr>(call.callee.get())) {
@@ -1798,7 +1809,8 @@ namespace eliz::sema {
                                   .suggest("to drop it sooner, put it in a smaller { } block"));
                 return types_.error();
             }
-            if (member->member == "copy" && call.args.empty() && needs_drop(owner) && !find_method(owner, "copy")) {
+            // any value can be copied, so generic code can copy a T whatever it turns out to be
+            if (member->member == "copy" && call.args.empty() && !find_method(owner, "copy") && !has_field(owner, "copy")) {
                 if (has_own_drop(owner)) {
                     diags_.report(Diagnostic::error("cant-copy", std::format("a '{}' can't be copied", to_string(*owner)))
                                       .primary(member->member_location)
@@ -1812,9 +1824,7 @@ namespace eliz::sema {
             }
             if (const ast::FunctionDecl *method = find_method(owner, member->member)) {
                 facts_->methods_called[&call] = method;
-                const Type *result = check_method_call(call, *member, object, *method);
-                facts_->expression_types[member] = decl_types_.at(method);
-                return result;
+                return check_method_call(call, *member, object, *method);
             }
             callee = member_type(*member, object); // a field that holds a function
             facts_->expression_types[member] = callee;
@@ -1825,7 +1835,7 @@ namespace eliz::sema {
             callee = check_child(call.callee);
             calling_ = nullptr;
             if (const ast::FunctionDecl *generic = std::exchange(generic_callee_, nullptr))
-                return check_generic_call(call, *callee_name, *generic);
+                return check_generic_call(call, *callee_name, *generic, expected);
         }
 
         if (is_error(callee)) {
@@ -1944,16 +1954,88 @@ namespace eliz::sema {
                               .related(earlier->name_location, "first declared here"));
             return;
         }
-        methods_[owner].push_back(&function);
+        if (generic_extends_.contains(&function)) generic_methods_[&static_cast<const StructType *>(owner)->decl].push_back(&function);
+        else methods_[owner].push_back(&function);
         if (function.name == "drop") check_drop_method(function, owner);
     }
 
+    // extend Pair<A, B>: A and B stand for whatever types a Pair holds, in the header and in
+    // every method
+    void Checker::declare_extend(const ast::ExtendDecl &extend) {
+        Scope generics(scope_);
+        Scope *outer = scope_;
+        scope_ = &generics;
+        declare_generic_params(generics, extend.generic_params);
+
+        const Type *self_type = extend.type ? resolve_type(*extend.type) : types_.error();
+        if (!extend.generic_params.empty() && !is_error(self_type) && self_type->kind != Type::Kind::Struct) {
+            diags_.report(Diagnostic::error("not-generic", std::format("'{}' has no types of its own to name", to_string(*self_type)))
+                              .primary(extend.type->location)
+                              .because("only a generic struct, such as struct Pair<A, B>, can be extended with <...>"));
+            self_type = types_.error();
+        }
+        for (const auto &function : extend.functions) {
+            if (!function) continue;
+            if (!extend.generic_params.empty()) generic_extends_[function.get()] = &extend;
+            resolve_signature(*function, self_type);
+            register_method(self_type, *function);
+        }
+        scope_ = outer;
+    }
+
     const ast::FunctionDecl *Checker::find_method(const Type *owner, std::string_view name) const {
-        const auto found = methods_.find(owner);
-        if (found == methods_.end()) return nullptr;
-        for (const ast::FunctionDecl *method : found->second)
+        if (const auto found = methods_.find(owner); found != methods_.end())
+            for (const ast::FunctionDecl *method : found->second)
+                if (method->name == name) return method;
+
+        // a Pair<i32, f64> has what extend Pair<A, B> gives every Pair
+        if (owner->kind != Type::Kind::Struct) return nullptr;
+        const auto generic = generic_methods_.find(&static_cast<const StructType *>(owner)->decl);
+        if (generic == generic_methods_.end()) return nullptr;
+        for (const ast::FunctionDecl *method : generic->second)
             if (method->name == name) return method;
         return nullptr;
+    }
+
+    const std::vector<ast::GenericParam> &Checker::generic_params_of(const ast::FunctionDecl &function) const {
+        const auto extend = generic_extends_.find(&function);
+        return extend != generic_extends_.end() ? extend->second->generic_params : function.generic_params;
+    }
+
+    const ast::StructDecl *Checker::owner_struct(const ast::FunctionDecl &method) const {
+        const auto extend = generic_extends_.find(&method);
+        if (extend == generic_extends_.end()) return nullptr;
+        const auto *named = ast::as<ast::NamedType>(extend->second->type.get());
+        const auto found = named ? facts_for(nullptr).written_types.find(named) : facts_for(nullptr).written_types.end();
+        if (found == facts_for(nullptr).written_types.end() || found->second->kind != Type::Kind::Struct) return nullptr;
+        return &static_cast<const StructType *>(found->second)->decl;
+    }
+
+    // p.swap() on a Pair<i32, f64>: swap made with A as i32 and B as f64
+    const Instance *Checker::instantiate_method(const ast::FunctionDecl &method, const Type *owner, SourceLocation at) {
+        const auto &args = static_cast<const StructType *>(owner)->type_args;
+        return instantiate(method, args, at);
+    }
+
+    void Checker::instantiate_drops() {
+        // a drop can use more types, each with its own drop, so this goes on until none are new
+        for (std::size_t i = 0; i < struct_instances_.size(); ++i) {
+            const StructType *type = struct_instances_[i];
+            const ast::FunctionDecl *drop = drop_method(type);
+            if (!drop || !generic_extends_.contains(drop)) continue;
+            if (const Instance *instance = instantiate_method(*drop, type, drop->name_location)) drop_instances_[type] = instance;
+        }
+    }
+
+    const Instance *Checker::drop_instance(const Type *type) const {
+        const auto found = drop_instances_.find(type);
+        return found != drop_instances_.end() ? found->second : nullptr;
+    }
+
+    const Instance *Checker::method_instance(const ast::CallExpr &call, const Instance *in) const {
+        const auto &instances = facts_for(in).method_instances;
+        const auto found = instances.find(&call);
+        return found != instances.end() ? found->second : nullptr;
     }
 
     namespace {
@@ -2101,9 +2183,19 @@ namespace eliz::sema {
 
     const Type *Checker::check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                            const ast::FunctionDecl &method) {
-        const auto *function = static_cast<const FunctionType *>(decl_types_.at(&method));
+        auto *function = static_cast<const FunctionType *>(decl_types_.at(&method));
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
         check_method_is_visible(method, member.member_location);
+        if (generic_extends_.contains(&method)) {
+            const Instance *instance = instantiate_method(method, owner, member.member_location);
+            if (!instance) {
+                for (const auto &arg : call.args) check_child(arg);
+                return types_.error();
+            }
+            facts_->method_instances[&call] = instance;
+            function = instance->type;
+        }
+        facts_->expression_types[&member] = function;
         if (!method.generic_params.empty()) {
             diags_.report(Diagnostic::error("not-supported", "methods with their own types can't be called yet")
                               .primary(member.member_location)
@@ -2161,7 +2253,7 @@ namespace eliz::sema {
         switch (owner.kind) {
             case Symbol::Kind::Struct: {
                 const auto *decl = ast::as<ast::StructDecl>(owner.decl);
-                if (!decl->generic_params.empty()) return types_.error(); // generics come later
+                if (!decl->generic_params.empty()) return generic_type_path(name, *decl, function);
                 type = struct_types_.at(decl);
                 break;
             }
@@ -2169,6 +2261,8 @@ namespace eliz::sema {
                 const auto *alias = ast::as<ast::AliasDecl>(owner.decl);
                 if (!alias->type) return types_.error(); // an alias of a module, which come with imports
                 type = alias_type(*alias);
+                if (const auto generic = generic_aliases_.find(alias); generic != generic_aliases_.end())
+                    return generic_type_path(name, *generic->second, function);
                 break;
             }
             case Symbol::Kind::Enum: {
@@ -2432,6 +2526,22 @@ namespace eliz::sema {
                 if (construct.args[i]) require(*construct.args[i], value, fields[i].type, fields[i].location);
                 if (construct.args[i]) note_stored(*construct.args[i]);
             }
+            return type;
+        }
+
+        // @[]i32(items, count): a slice of count values, starting where items points
+        if (type->kind == Type::Kind::Slice) {
+            if (construct.args.size() != 2) {
+                wrong_count(2);
+                check_args_quietly();
+                return type;
+            }
+            const Type *items_type = types_.pointer_to(static_cast<const SliceType *>(type)->element);
+            const Type *count_type = types_.builtin("u64");
+            const Type *items = check_child(construct.args[0], items_type);
+            const Type *count = check_child(construct.args[1], count_type);
+            if (construct.args[0]) require(*construct.args[0], items, items_type);
+            if (construct.args[1]) require(*construct.args[1], count, count_type);
             return type;
         }
 
@@ -3055,11 +3165,24 @@ namespace eliz::sema {
             const Type *type = facts_->expression_types.at(stored.name);
             const std::string quoted = std::format("'{}'", stored.name->path.back());
             if (has_own_drop(type)) {
-                diags_.report(Diagnostic::error("cant-copy", std::format("{} can't be copied", quoted))
-                                  .primary(stored.name->location)
-                                  .related(again ? again->at : stored.name->location, again ? "used again here" : "")
-                                  .because("it has its own drop, so a copy would close or free the same thing twice")
-                                  .suggest("make this its last use, so it's handed over"));
+                // a List knows how to copy itself, but that's never done without saying so
+                const SourceLocation at = stored.name->span.length ? stored.name->span : stored.name->location;
+                const bool has_copy = find_method(type, "copy") && at.length > 0;
+                auto error = Diagnostic::error("cant-copy", has_copy ? std::format("{} has to be copied with .copy()", quoted)
+                                                                     : std::format("{} can't be copied", quoted))
+                                 .primary(stored.name->location)
+                                 .related(again ? again->at : stored.name->location, again ? "used again here" : "");
+                if (has_copy) {
+                    SourceLocation end = at;
+                    end.column += at.length;
+                    end.length = 0;
+                    error.because(std::format("it can't be handed over, and a '{}' is only copied when asked", to_string(*type)))
+                        .fix("copy it", {Edit{end, ".copy()"}});
+                } else {
+                    error.because("it has its own drop, so a copy would close or free the same thing twice")
+                        .suggest("make this its last use, so it's handed over");
+                }
+                diags_.report(std::move(error));
                 continue;
             }
             if (!local.may_own || in_defer) continue; // a literal costs nothing to copy
@@ -3279,6 +3402,7 @@ namespace eliz::sema {
 
         // Box<T> holding a Box<T> is only known to never end once T is known
         if (contains_type_parameter(type)) return type;
+        struct_instances_.push_back(type);
         for (const auto &field : type->fields) {
             std::unordered_set<const Type *> visited;
             if (!holds_by_value(field.type, type, visited)) continue;
@@ -3289,6 +3413,27 @@ namespace eliz::sema {
             break;
         }
         return type;
+    }
+
+    const Type *Checker::generic_type_path(const ast::NameExpr &name, const ast::StructDecl &decl, std::string_view function) {
+        const ast::FunctionDecl *method = nullptr;
+        if (const auto methods = generic_methods_.find(&decl); methods != generic_methods_.end())
+            for (const ast::FunctionDecl *candidate : methods->second)
+                if (candidate->name == function) method = candidate;
+        if (!method) {
+            diags_.report(Diagnostic::error("unknown-member", std::format("'{}' has no function '{}'", decl.name, function))
+                              .primary(name.span));
+            return types_.error();
+        }
+        check_method_is_visible(*method, name.span);
+        if (calling_ == &name) {
+            generic_callee_ = method; // check_call works the types out
+            return decl_types_.at(method);
+        }
+        diags_.report(Diagnostic::error("missing-types", std::format("'{}::{}' needs its types here", decl.name, function))
+                          .primary(name.span)
+                          .because(std::format("'{}' is generic, and it isn't called here, so nothing says what its types are", decl.name)));
+        return types_.error();
     }
 
     // max used without being called needs its types written: max!<i32>
@@ -3333,8 +3478,12 @@ namespace eliz::sema {
     }
 
     // max(3, 9): T is worked out from the arguments, then max<i32> is checked and called
-    const Type *Checker::check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function) {
+    const Type *Checker::check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function,
+                                            const Type *expected) {
         const auto &generic = static_cast<const FunctionType &>(*decl_types_.at(&function));
+        const auto &generic_params = generic_params_of(function);
+        std::string function_name;
+        for (const std::string_view part : name.path) function_name += (function_name.empty() ? "" : "::") + std::string(part);
         report_argument_count(call, generic, 0, function.name_location);
 
         const std::size_t fixed = generic.params.size() - (generic.is_variadic ? 1 : 0);
@@ -3344,7 +3493,7 @@ namespace eliz::sema {
             return nullptr;
         };
 
-        std::vector<const Type *> args(function.generic_params.size(), nullptr);
+        std::vector<const Type *> args(generic_params.size(), nullptr);
         std::vector<const Type *> found(call.args.size(), nullptr);
         // Values with their own type go first, then float literals, so max(1, 2.5) makes T a
         // float and not an integer, then the other literals
@@ -3376,21 +3525,32 @@ namespace eliz::sema {
         }
 
         if (std::ranges::any_of(found, [&](const Type *type) { return type && is_error(type); })) return types_.error();
+        // var names @List<str> = List::new(): what it's stored as says the rest
+        if (expected && !is_error(expected)) unify(generic.result, expected, args);
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (args[i]) continue;
-            const std::string_view param = function.generic_params[i].name;
-            diags_.report(Diagnostic::error("cant-infer", std::format("can't work out '{}' for '{}'", param, function.name))
-                              .primary(name.location)
-                              .because(std::format("none of the arguments say what '{}' is", param))
-                              .suggest(std::format("give it: {}!<{}>(...)", function.name, param_list(function.generic_params))));
+            const std::string_view param = generic_params[i].name;
+            auto error = Diagnostic::error("cant-infer", std::format("can't work out '{}' for '{}'", param, function_name))
+                             .primary(name.span.length ? name.span : name.location)
+                             .because(call.args.empty() ? std::format("nothing passed to it says what '{}' is", param)
+                                                        : std::format("none of the arguments say what '{}' is", param));
+            if (generic_extends_.contains(&function))
+                error.suggest(std::format("write the type where it's kept, as in @{}<i32>", name.path.front()));
+            else
+                error.suggest(std::format("give it: {}!<{}>(...)", function.name, param_list(generic_params)));
+            diags_.report(std::move(error));
             return types_.error();
         }
 
-        if (!check_bounds(function.generic_params, function.name, args, name.location)) return types_.error();
+        if (!check_bounds(generic_params, function_name, args, name.location)) return types_.error();
         const Instance *instance = instantiate(function, args, name.location);
         if (!instance) return types_.error();
         facts_->instances_called[&name] = instance;
         facts_->expression_types[&name] = instance->type;
+
+        // put(items, at, value) keeps the value, as storing it in a variable would
+        const bool is_builtin = std::ranges::any_of(function.attributes, [](const auto &a) { return a.name == "builtin"; });
+        if (is_builtin && function.name == "put" && call.args.size() == 3 && call.args[2]) note_stored(*call.args[2]);
 
         // each argument against what its parameter turned out to be
         for (std::size_t i = 0; i < call.args.size(); ++i) {
@@ -3474,7 +3634,7 @@ namespace eliz::sema {
             const InFile in_file(*this, owner_of(function));
             Scope parameters(scope_);
             scope_ = &parameters;
-            declare_generic_params(parameters, function.generic_params, &args);
+            declare_generic_params(parameters, generic_params_of(function), &args);
             check_function_body(function, *type, parameters);
         }
         --instance_depth_;

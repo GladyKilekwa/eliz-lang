@@ -180,6 +180,7 @@ namespace eliz::codegen {
         // eliz.drop.T frees what a T owns; eliz.copy.T makes a T that owns copies of it. Both take
         // the value's address, and are made the first time a type needs them.
         llvm::Function *drop_function(const sema::Type &type);
+        void define_builtin_instance(const sema::Instance &instance, llvm::Function *into);
         llvm::Function *copy_function(const sema::Type &type);
         void drop(llvm::Value *address, const sema::Type &type);
         llvm::Value *str_length(llvm::Value *text); // .len, without the bit that says it owns its bytes

@@ -116,6 +116,7 @@ namespace eliz::codegen {
                     const Type *owner = extend->type ? written_type(*extend->type) : nullptr;
                     if (!owner || contains_error(*owner)) continue; // a generic type: generics come later
                     for (const auto &method : extend->functions) {
+                        if (method) name_prefixes_[method.get()] = prefix;
                         if (!method || !can_generate(*method)) continue;
                         declare_function(*method, std::format("{}{}.{}", prefix, sema::to_string(*owner), method->name));
                     }
@@ -127,11 +128,14 @@ namespace eliz::codegen {
 
         // each generic function used, once for each set of types: app.max<i32>
         for (const sema::Instance &instance : checker_.instances()) {
-            const std::string name = std::format("{}{}<", name_prefixes_[instance.decl], instance.decl->name);
             std::string types;
             for (const sema::Type *arg : instance.type_args) types += (types.empty() ? "" : ", ") + sema::to_string(*arg);
+            // max<i32>, or for a method of a generic struct, Pair<i32, f64>.swap
+            std::string name = std::format("{}{}<{}>", name_prefixes_[instance.decl], instance.decl->name, types);
+            if (const ast::StructDecl *owner = checker_.owner_struct(*instance.decl))
+                name = std::format("{}{}<{}>.{}", name_prefixes_[instance.decl], owner->name, types, instance.decl->name);
             instance_functions_[&instance] = llvm::Function::Create(types_.lower_function(*instance.type), llvm::Function::InternalLinkage,
-                                                                    name + types + ">", module_.get());
+                                                                    name, module_.get());
         }
 
         emit_global_initialisers(units);
@@ -156,7 +160,7 @@ namespace eliz::codegen {
 
     // Generic functions, and anything using a generic type, aren't generated yet
     bool CodeGen::can_generate(const ast::FunctionDecl &function) const {
-        if (!function.generic_params.empty()) return false;
+        if (checker_.is_generic(function)) return false;
         return !contains_error(*type_of(function));
     }
 
@@ -167,6 +171,12 @@ namespace eliz::codegen {
         const bool is_builtin = std::ranges::any_of(function.attributes, [](const auto &a) { return a.name == "builtin"; });
         const auto linkage = function.body || is_builtin ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage;
         llvm::FunctionType *lowered = function.body || is_builtin ? types_.lower_function(type) : types_.lower_c_function(type);
+        // two modules can both declare C's realloc; there's still only one
+        if (linkage == llvm::Function::ExternalLinkage)
+            if (llvm::Function *known = module_->getFunction(name); known && known->getFunctionType() == lowered) {
+                functions_[&function] = known;
+                return;
+            }
         llvm::Function *made = llvm::Function::Create(lowered, linkage, name, module_.get());
         functions_[&function] = made;
         if (is_builtin) define_builtin(function, made);
@@ -217,7 +227,10 @@ namespace eliz::codegen {
     // Each instance's body is generated with what the checker found for its types
     void CodeGen::emit_instances() {
         for (const auto &[instance, function] : instance_functions_) {
-            if (!instance->decl->body) continue;
+            if (!instance->decl->body) {
+                define_builtin_instance(*instance, function);
+                continue;
+            }
             instance_ = instance;
             emit_body(*instance->decl, function, *instance->type);
             instance_ = nullptr;
@@ -1090,6 +1103,10 @@ namespace eliz::codegen {
             const Type &object = *type_of(*member.object);
             const bool through_pointer = object.kind == Type::Kind::Pointer;
             const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
+            if (!checker_.needs_drop(&owner)) {
+                llvm::Value *value = emit_value(*member.object);
+                return through_pointer ? builder_.CreateLoad(types_.lower(owner), value) : value;
+            }
             llvm::Value *address = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
             return builder_.CreateCall(copy_function(owner), {address});
         }
@@ -1097,9 +1114,15 @@ namespace eliz::codegen {
         // p.move(1, 2): the value before the dot is self
         if (const ast::FunctionDecl *method = method_called(call)) {
             const auto &member = *ast::as<ast::MemberExpr>(call.callee.get());
-            const auto &type = static_cast<const sema::FunctionType &>(*type_of(*method));
-            const auto function = functions_.find(method);
-            if (function == functions_.end() || !has_self(*method)) {
+            const sema::Instance *instance = checker_.method_instance(call, instance_);
+            const auto &type = instance ? *instance->type : static_cast<const sema::FunctionType &>(*type_of(*method));
+            llvm::Function *callee = nullptr;
+            if (instance) {
+                callee = instance_functions_.at(instance);
+            } else if (const auto function = functions_.find(method); function != functions_.end()) {
+                callee = function->second;
+            }
+            if (!callee || !has_self(*method)) {
                 report_unsupported("methods of generic types", member.member_location);
                 return llvm::UndefValue::get(types_.lower(*type.result));
             }
@@ -1117,7 +1140,7 @@ namespace eliz::codegen {
 
             std::vector<llvm::Value *> args{self};
             for (llvm::Value *arg : emit_arguments(call, type, 1)) args.push_back(arg);
-            return builder_.CreateCall(function->second, args);
+            return builder_.CreateCall(callee, args);
         }
 
         const auto &type = static_cast<const sema::FunctionType &>(*type_of(*call.callee));
@@ -1248,6 +1271,14 @@ namespace eliz::codegen {
             const Type &from = *type_of(*construct.args[0]);
             llvm::Value *value = emit_value(*construct.args[0]);
             return from.kind == Type::Kind::Str ? value : c_string_to_str(value);
+        }
+
+        if (type.kind == Type::Kind::Slice) {
+            llvm::Value *items = emit_value(*construct.args[0]);
+            llvm::Value *count = to_index(emit_value(*construct.args[1]), *type_of(*construct.args[1]));
+            llvm::Value *slice = llvm::UndefValue::get(types_.lower(type));
+            slice = builder_.CreateInsertValue(slice, items, {0});
+            return builder_.CreateInsertValue(slice, count, {1});
         }
 
         if (type.kind == Type::Kind::Struct) {
@@ -1608,7 +1639,9 @@ namespace eliz::codegen {
             }
             case Type::Kind::Struct: {
                 const auto &structure = static_cast<const sema::StructType &>(type);
-                if (const ast::FunctionDecl *own = checker_.drop_method(&type)) {
+                if (const sema::Instance *own = checker_.drop_instance(&type)) {
+                    build.CreateCall(instance_functions_.at(own), {address});
+                } else if (const ast::FunctionDecl *own = checker_.drop_method(&type)) {
                     if (const auto found = functions_.find(own); found != functions_.end()) build.CreateCall(found->second, {address});
                 }
                 for (std::size_t i = 0; i < structure.fields.size(); ++i)
@@ -1757,6 +1790,50 @@ namespace eliz::codegen {
                           .primary(function.name_location)
                           .because("#(builtin) is for the standard library's functions that only the compiler can write"));
         build.CreateUnreachable();
+    }
+
+    // The generic builtins, which work on memory holding values of any type: what List is made of
+    void CodeGen::define_builtin_instance(const sema::Instance &instance, llvm::Function *into) {
+        const ast::FunctionDecl &function = *instance.decl;
+        llvm::IRBuilder<> build(llvm::BasicBlock::Create(context_, "entry", into));
+        const Type &item = *instance.type_args.front();
+        llvm::Type *lowered = types_.lower(item);
+        llvm::Type *i64 = llvm::Type::getInt64Ty(context_);
+
+        if (function.name == "size_of") { // size_of!<T>(): the bytes one T takes, in a list of them
+            build.CreateRet(llvm::ConstantInt::get(i64, layout_.getTypeAllocSize(lowered)));
+            return;
+        }
+        if (function.name == "put") { // put(items, at, value): value goes there, and whatever was there is forgotten
+            build.CreateStore(into->getArg(2), build.CreateGEP(lowered, into->getArg(0), into->getArg(1)));
+            build.CreateRetVoid();
+            return;
+        }
+        if (function.name == "take") { // take(items, at): the value comes out, and the place is left as empty
+            build.CreateRet(build.CreateLoad(lowered, build.CreateGEP(lowered, into->getArg(0), into->getArg(1))));
+            return;
+        }
+        if (function.name == "drop_items") { // drop_items(items, count): each value dropped, in order
+            if (checker_.needs_drop(&item)) {
+                llvm::BasicBlock *entry = build.GetInsertBlock();
+                auto *loop = llvm::BasicBlock::Create(context_, "loop", into);
+                auto *body = llvm::BasicBlock::Create(context_, "body", into);
+                auto *done = llvm::BasicBlock::Create(context_, "done", into);
+                build.CreateBr(loop);
+                build.SetInsertPoint(loop);
+                llvm::PHINode *at = build.CreatePHI(i64, 2, "at");
+                at->addIncoming(llvm::ConstantInt::get(i64, 0), entry);
+                build.CreateCondBr(build.CreateICmpULT(at, into->getArg(1)), body, done);
+                build.SetInsertPoint(body);
+                build.CreateCall(drop_function(item), {build.CreateGEP(lowered, into->getArg(0), at)});
+                at->addIncoming(build.CreateAdd(at, llvm::ConstantInt::get(i64, 1)), body);
+                build.CreateBr(loop);
+                build.SetInsertPoint(done);
+            }
+            build.CreateRetVoid();
+            return;
+        }
+        define_builtin(function, into); // not a generic one the compiler knows
     }
 
     // ---- conversions ------------------------------------------------------------------------------

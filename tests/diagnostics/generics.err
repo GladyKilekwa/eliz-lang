@@ -51,7 +51,7 @@
 │ 25 │     var c = nothing()
 │    │             ━━━━━━━
 │
-├ why: none of the arguments say what 'T' is
+├ why: nothing passed to it says what 'T' is
 ╰ try: give it: nothing!<T>(...)
 
 

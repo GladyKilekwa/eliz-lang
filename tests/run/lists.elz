@@ -1,0 +1,92 @@
+// Methods of generic structs, and List, which is made of them
+
+import "esl/string"
+
+struct Pair<A, B> { first @A, second @B }
+
+extend Pair<A, B> {
+    funct of(first @A, second @B) @Pair<A, B> = @Pair<A, B> { first, second: second.copy() }
+
+    funct swapped(self) @Pair<B, A> = @Pair<B, A> { first: self.second.copy(), second: self.first.copy() }
+
+    funct set_first(&self, value @A) {
+        self.first = value.copy()
+    }
+}
+
+struct Person {
+    name @str,
+    tags @List<str>
+}
+
+funct<T> total(values @[]T) @T {
+    var sum @T = 0
+    for value in values {
+        sum += value
+    }
+    return sum
+}
+
+funct show(names @List<str>) {
+    var line = string::Builder::new()
+    for i, name in names.all() {
+        if i > 0 {
+            line.add(", ")
+        }
+        line.add(name)
+    }
+    println(line.finish())
+}
+
+funct main() {
+    // generic methods
+    var pair = Pair::of(1, "one")
+    const swapped = pair.swapped()
+    println(f"{pair.first} {pair.second} / {swapped.first} {swapped.second}")
+    pair.set_first(2)
+    const typed @Pair<f64, bool> = Pair::of(2.5, true)
+    println(f"{pair.first} {typed.first} {typed.second}")
+
+    // numbers
+    var squares @List<i32> = List::new()
+    for i in 0..8 {
+        squares.push(i * i)
+    }
+    println(f"{squares.len()} squares, adding to {total(squares.all())}")
+    const last = squares.pop() else -1
+    squares.insert(0, 100)
+    const removed = squares.remove(2) else -1
+    const missing = squares.get(50) else -1
+    println(f"popped {last}, removed {removed}, got {missing}, first {squares.all()[0]}")
+    squares.set(1, 7)
+    println(f"{total(List::of({1, 2, 3}).all())} {squares.get(1) else 0}")
+
+    // text, which the list owns and drops
+    var names @List<str> = List::new()
+    names.push("ann")
+    for i in 0..3 {
+        names.push(f"name {i}")
+    }
+    names.set(0, f"ann {1}")
+    const copied = names.copy()
+    names.clear()
+    names.push("new")
+    show(names)
+    show(copied)
+
+    // lists in lists, and in structs
+    var grid @List<List<str>> = List::new()
+    for row in 0..2 {
+        var cells @List<str> = List::new()
+        for column in 0..3 {
+            cells.push(f"{row}{column}")
+        }
+        grid.push(cells)
+    }
+    for row in grid.all() {
+        show(row)
+    }
+    var person = @Person { name: "kim", tags: List::new() }
+    person.tags.push("tall")
+    println(f"{person.name}: {person.tags.len()} tag, empty: {person.tags.is_empty()}")
+}

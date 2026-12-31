@@ -1,0 +1,45 @@
+╭─ [error] 1/5  'i32' has no types of its own to name [not-generic]             lists.elz:7:8
+│
+│ 7 │ extend i32<T> {
+│   │        ━━━
+│
+╰ why: only a generic struct, such as struct Pair<A, B>, can be extended with <...>
+
+
+╭─ [error] 2/5  'a' has to be copied with .copy() [cant-copy]                   lists.elz:12:15
+│
+│ 12 │     const b = a
+│    │               ━
+│ 13 │     println(f"{a.len()} {b.len()}")
+│    │                ─ used again here
+│
+├ why: it can't be handed over, and a 'List<str>' is only copied when asked
+╰ fix: copy it
+  12 │ +     const b = a.copy()
+     │                  ^^^^^^^
+
+
+╭─ [error] 3/5  can't work out 'T' for 'List::new' [cant-infer]                 lists.elz:15:15
+│
+│ 15 │     const c = List::new()
+│    │               ━━━━━━━━━
+│
+├ why: nothing passed to it says what 'T' is
+╰ try: write the type where it's kept, as in @List<i32>
+
+
+╭─ [error] 4/5  'Box::empty' needs its types here [missing-types]               lists.elz:16:15
+│
+│ 16 │     const d = Box::empty
+│    │               ━━━━━━━━━━
+│
+╰ why: 'Box' is generic, and it isn't called here, so nothing says what its types are
+
+
+╭─ [error] 5/5  'Box' has no function 'full' [unknown-member]                   lists.elz:17:15
+│
+│ 17 │     const e = Box::full()
+│    │               ━━━━━━━━━
+╰─
+
+✖ build failed: 5 errors

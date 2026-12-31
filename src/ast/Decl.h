@@ -118,6 +118,7 @@ namespace eliz::ast {
     struct ExtendDecl : Decl { // extend Circle: Shape { ... }
         static constexpr auto Kind = Decl::Kind::Extend;
         Ptr<TypeExpr> type;
+        std::vector<GenericParam> generic_params; // A and B in extend Pair<A, B>
         Ptr<TypeExpr> interface; // null for plain methods
         std::vector<Ptr<FunctionDecl>> functions;
 

@@ -4,8 +4,11 @@
 module prelude
 
 import "esl/io"
+import "esl/list"
 
 pub alias print = io::print
 pub alias println = io::println
 pub alias eprint = io::eprint
 pub alias eprintln = io::eprintln
+
+pub alias List = @list::List
