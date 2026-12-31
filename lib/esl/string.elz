@@ -8,6 +8,8 @@ alias List = @list::List
 
 funct realloc(bytes @*u8, size @u64) @*u8;
 funct memcpy(to @*u8, from @*u8, count @u64) @*u8;
+funct write(file @i32, bytes @*u8, count @u64) @i64;
+funct exit(code @i32);
 
 // A str that owns its bytes, which must come from malloc: they're freed when it's dropped.
 // The compiler writes this one.
@@ -463,3 +465,18 @@ funct same_bytes(text @str, at @u64, part @str) @bool {
 }
 
 funct is_space(byte @u8) @bool = byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
+
+// The program stops here when a [i] is past the end. The compiler calls it, with where the [i] is.
+funct out_of_range(at @u64, len @u64, place @str) {
+    var text = Builder::new()
+    text.add("error: index ")
+    text.add_uint(at)
+    text.add(" is out of range, as the length is ")
+    text.add_uint(len)
+    text.add(", at ")
+    text.add(place)
+    text.add_byte('\n')
+    const message = text.finish()
+    write(2, message.ptr, message.len)
+    exit(1)
+}

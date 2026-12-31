@@ -154,11 +154,12 @@ endif()
 # ---- Tests ----------------------------------------------------------------------------
 # tests/run/*.elz must run and exit with 0, printing <name>.out when there is one.
 # tests/diagnostics/*.elz must give exactly the messages in <name>.err.
+# tests/stops/*.elz must build, then stop with exit code 1 and the error output in <name>.err.
 # examples/*.elz with a main must run and exit with 0.
 # Files in their subfolders are helpers to import, not tests.
 # ELIZ_UPDATE=1 ctest --preset debug rewrites the expected files.
 enable_testing()
-foreach(_kind run diagnostics)
+foreach(_kind run diagnostics stops)
     file(GLOB _tests CONFIGURE_DEPENDS tests/${_kind}/*.elz)
     foreach(_test ${_tests})
         get_filename_component(_name ${_test} NAME_WE)

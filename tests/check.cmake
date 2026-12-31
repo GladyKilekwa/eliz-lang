@@ -3,6 +3,7 @@
 #
 # run:          `eliz run` must succeed; if <name>.out exists, the output must match it.
 # diagnostics:  `eliz build` is run and its messages must match <name>.err.
+# stops:        it must build, then exit with 1, and what it says on the error output must match <name>.err.
 #
 # With ELIZ_UPDATE=1 in the environment, the expected files are rewritten instead.
 
@@ -20,6 +21,22 @@ if(KIND STREQUAL "run")
     endif()
     if(NOT EXISTS ${expected_file} AND NOT DEFINED ENV{ELIZ_UPDATE})
         return()
+    endif()
+elseif(KIND STREQUAL "stops")
+    set(expected_file ${folder}/${name}.err)
+    set(output ${CMAKE_CURRENT_BINARY_DIR}/${name}.stops-test)
+    execute_process(COMMAND ${ELIZ} build ${file} -o ${output}
+        WORKING_DIRECTORY ${folder}
+        OUTPUT_QUIET ERROR_VARIABLE messages RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "didn't build\n${messages}")
+    endif()
+    execute_process(COMMAND ${output}
+        WORKING_DIRECTORY ${folder}
+        OUTPUT_QUIET ERROR_VARIABLE actual RESULT_VARIABLE result)
+    file(REMOVE ${output})
+    if(NOT result EQUAL 1)
+        message(FATAL_ERROR "exited with ${result}, not 1\n${actual}")
     endif()
 else()
     set(expected_file ${folder}/${name}.err)

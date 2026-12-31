@@ -1,0 +1,5 @@
+funct main() {
+    const text = "abc"
+    const at = text.len
+    println(f"{text[at]}")
+}

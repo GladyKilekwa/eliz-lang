@@ -1,5 +1,6 @@
 #include "codegen/CodeGen.h"
 #include "lexer/Token.h"
+#include <llvm/IR/MDBuilder.h>
 #include <algorithm>
 #include <cstdlib>
 #include <format>
@@ -961,11 +962,17 @@ namespace eliz::codegen {
                 if (object.kind == Type::Kind::Array) {
                     llvm::Value *array = emit_address(*index.object);
                     llvm::Value *zero = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 0);
+                    const auto length = static_cast<const sema::ArrayType &>(object).length;
+                    check_in_range(position, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), length), index.location);
                     return builder_.CreateInBoundsGEP(types_.lower(object), array, {zero, position});
                 }
-                // a pointer, or a slice or str's pointer to its first element
+                // a pointer, or a slice or str's pointer to its first element; only a pointer has no end
                 llvm::Value *start = emit_value(*index.object);
-                if (object.kind == Type::Kind::Slice || object.kind == Type::Kind::Str) start = builder_.CreateExtractValue(start, 0);
+                if (object.kind == Type::Kind::Slice || object.kind == Type::Kind::Str) {
+                    llvm::Value *length = object.kind == Type::Kind::Str ? str_length(start) : builder_.CreateExtractValue(start, 1);
+                    check_in_range(position, length, index.location);
+                    start = builder_.CreateExtractValue(start, 0);
+                }
                 return builder_.CreateInBoundsGEP(element, start, position);
             }
             case ast::Expr::Kind::Unary: {
@@ -983,6 +990,26 @@ namespace eliz::codegen {
         llvm::AllocaInst *temporary = create_local(value->getType(), "temporary");
         builder_.CreateStore(value, temporary);
         return temporary;
+    }
+
+    // xs[i] stops the program when i is past the end, saying where
+    void CodeGen::check_in_range(llvm::Value *at, llvm::Value *length, SourceLocation where) {
+        const auto *known_at = llvm::dyn_cast<llvm::ConstantInt>(at);
+        const auto *known_length = llvm::dyn_cast<llvm::ConstantInt>(length);
+        if (known_at && known_length && known_at->getZExtValue() < known_length->getZExtValue()) return;
+        llvm::Function *out_of_range = runtime_function("out_of_range");
+        if (!out_of_range) return;
+
+        auto *bad = llvm::BasicBlock::Create(context_, "out_of_range", current_->function);
+        auto *good = llvm::BasicBlock::Create(context_, "in_range", current_->function);
+        builder_.CreateCondBr(builder_.CreateICmpULT(at, length), good, bad, llvm::MDBuilder(context_).createLikelyBranchWeights());
+
+        builder_.SetInsertPoint(bad);
+        const std::string place = std::format("{}:{}:{}", where.file, where.line, where.column);
+        llvm::Constant *bytes = builder_.CreateGlobalString(place, "place", 0, module_.get());
+        builder_.CreateCall(out_of_range, {at, length, make_str(bytes, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), place.size()))});
+        builder_.CreateUnreachable();
+        builder_.SetInsertPoint(good);
     }
 
     llvm::Value *CodeGen::emit_unary(const ast::UnaryExpr &unary) {

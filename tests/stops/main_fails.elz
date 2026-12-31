@@ -1,0 +1,15 @@
+// main can fail: the error is named on the error output, and the exit code is 1
+
+struct NotFound { name @str }
+
+funct find(name @str) @i32 fails NotFound {
+    if name == "ann" {
+        return 1
+    }
+    fail @NotFound { name }
+}
+
+funct main() fails NotFound {
+    println(f"{try find("ann")}")
+    println(f"{try find("bo")}")
+}

@@ -1,0 +1,11 @@
+// A [i] past the end stops the program, saying where
+
+funct main() {
+    const names @[]str = {"ann", "bo"}
+    var at @u64 = 0
+    for name in names {
+        println(f"{at}: {name}")
+        at += 1
+    }
+    println(names[at])
+}
