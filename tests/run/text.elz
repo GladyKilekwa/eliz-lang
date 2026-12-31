@@ -1,0 +1,46 @@
+// The functions every str has, from esl/string
+
+import "esl/string"
+
+// handed back from inside an if, though it's used again below
+funct words(text @str) @List<str> {
+    var found @List<str> = List::new()
+    if text.is_empty() {
+        return found
+    }
+    for word in text.split(" ").all() {
+        found.push(word)
+    }
+    return found
+}
+
+funct greetings() @[2]str = {f"hi {1}", f"hey {2}"}
+
+funct main() {
+    const text = "  Hello, World, again  "
+    const t = text.trim()
+    println(f"[{t}] {t.contains("World")} {t.starts_with("Hello")} {t.ends_with("again")} {t.find("o") else 99}")
+    for piece in t.split(", ").all() {
+        println(f"<{piece}>")
+    }
+    println(t.replace("o", "0"))
+    println(t.to_upper())
+    println(t.to_lower())
+    println("ab".repeat(3))
+    println(t.part(7, 12))
+    for line in "one\ntwo\r\nthree\n".lines().all() {
+        println(f"line {line}")
+    }
+    println(f"{"42".to_int() else 0} {"-17".to_int() else 0} {"x1".to_int() else -1} {"9223372036854775807".to_int() else 0} {"-9223372036854775808".to_int() else 0} {"9223372036854775808".to_int() else -1}")
+    println(string::join({"a", "b", "c"}, " + "))
+    println(f"{words("").len()} {words("a few words").len()}")
+
+    // a loop over a new text keeps it until the loop ends
+    for i, r in f"{t.part(0, 2)}é" {
+        print(f"{i}:{r} ")
+    }
+    for greeting in greetings() {
+        print(f"{greeting}; ")
+    }
+    println("")
+}

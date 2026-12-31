@@ -2,6 +2,10 @@
 #(no_prelude)
 module string
 
+import "esl/list"
+
+alias List = @list::List
+
 funct realloc(bytes @*u8, size @u64) @*u8;
 funct memcpy(to @*u8, from @*u8, count @u64) @*u8;
 
@@ -251,3 +255,211 @@ pub funct rune_at(text @str, at @u64) @(rune, u64) {
     }
     return (@rune(value), width)
 }
+
+// Joins the pieces into one text, with between in each gap: join({"a", "b"}, ", ") is "a, b"
+pub funct join(pieces @[]str, between @str) @str {
+    var text = Builder::new()
+    for i, piece in pieces {
+        if i > 0 {
+            text.add(between)
+        }
+        text.add(piece)
+    }
+    return text.finish()
+}
+
+// Byte positions count from 0. Upper and lower case are only for a to z, for now.
+extend str {
+    pub funct is_empty(self) @bool = self.len == 0
+
+    // Where part first starts, in bytes; null if it isn't there
+    pub funct find(self, part @str) @?u64 {
+        return self.find_from(part, 0)
+    }
+
+    pub funct find_from(self, part @str, start @u64) @?u64 {
+        if part.len > self.len {
+            return null
+        }
+        var at = start
+        while at + part.len <= self.len {
+            if same_bytes(self, at, part) {
+                return at
+            }
+            at += 1
+        }
+        return null
+    }
+
+    pub funct contains(self, part @str) @bool = self.find(part) != null
+
+    pub funct starts_with(self, start @str) @bool = start.len <= self.len && same_bytes(self, 0, start)
+
+    pub funct ends_with(self, end @str) @bool = end.len <= self.len && same_bytes(self, self.len - end.len, end)
+
+    // The bytes from from up to to, not including to, as a new text. Past the end stops at the end.
+    pub funct part(self, from @u64, to @u64) @str {
+        var end = to
+        if end > self.len {
+            end = self.len
+        }
+        if from >= end {
+            return ""
+        }
+        var text = Builder::new()
+        text.add(@str(&self.ptr[from], end - from))
+        return text.finish()
+    }
+
+    // The pieces between each by: "a,b,,c".split(",") is "a", "b", "", "c"
+    pub funct split(self, by @str) @List<str> {
+        var pieces @List<str> = List::new()
+        if by.len == 0 {
+            pieces.push(self.part(0, self.len))
+            return pieces
+        }
+        var start @u64 = 0
+        while true {
+            const found = self.find_from(by, start)
+            if found == null {
+                break
+            }
+            pieces.push(self.part(start, found))
+            start = found + by.len
+        }
+        pieces.push(self.part(start, self.len))
+        return pieces
+    }
+
+    // Each line, without its \n or \r\n; a last empty line isn't counted
+    pub funct lines(self) @List<str> {
+        var lines @List<str> = List::new()
+        var start @u64 = 0
+        for i in 0..self.len {
+            if self[i] == '\n' {
+                var end = i
+                if end > start && self[end - 1] == '\r' {
+                    end -= 1
+                }
+                lines.push(self.part(start, end))
+                start = i + 1
+            }
+        }
+        if start < self.len {
+            lines.push(self.part(start, self.len))
+        }
+        return lines
+    }
+
+    // Without spaces, tabs and line breaks at either end
+    pub funct trim(self) @str {
+        var start @u64 = 0
+        while start < self.len && is_space(self[start]) {
+            start += 1
+        }
+        var end = self.len
+        while end > start && is_space(self[end - 1]) {
+            end -= 1
+        }
+        return self.part(start, end)
+    }
+
+    pub funct replace(self, old @str, new @str) @str {
+        if old.len == 0 {
+            return self.part(0, self.len)
+        }
+        var text = Builder::new()
+        var start @u64 = 0
+        while true {
+            const found = self.find_from(old, start)
+            if found == null {
+                break
+            }
+            text.add(@str(&self.ptr[start], found - start))
+            text.add(new)
+            start = found + old.len
+        }
+        text.add(@str(&self.ptr[start], self.len - start))
+        return text.finish()
+    }
+
+    pub funct repeat(self, times @u64) @str {
+        var text = Builder::new()
+        for _ in 0..times {
+            text.add(self)
+        }
+        return text.finish()
+    }
+
+    pub funct to_upper(self) @str {
+        var text = Builder::new()
+        for i in 0..self.len {
+            const byte = self[i]
+            if byte >= 'a' && byte <= 'z' {
+                text.add_byte(byte - 32)
+            } else {
+                text.add_byte(byte)
+            }
+        }
+        return text.finish()
+    }
+
+    pub funct to_lower(self) @str {
+        var text = Builder::new()
+        for i in 0..self.len {
+            const byte = self[i]
+            if byte >= 'A' && byte <= 'Z' {
+                text.add_byte(byte + 32)
+            } else {
+                text.add_byte(byte)
+            }
+        }
+        return text.finish()
+    }
+
+    // A whole number, written in base 10 with an optional - or + first; null if it isn't one
+    pub funct to_int(self) @?i64 {
+        if self.len == 0 {
+            return null
+        }
+        var at @u64 = 0
+        const negative = self[0] == '-'
+        if negative || self[0] == '+' {
+            at = 1
+        }
+        if at == self.len {
+            return null
+        }
+        var value @u64 = 0
+        while at < self.len {
+            const byte = self[at]
+            if byte < '0' || byte > '9' {
+                return null
+            }
+            const digit = @u64(byte - '0')
+            if value > (0x8000000000000000 - digit) / 10 {
+                return null // too big for an i64
+            }
+            value = value * 10 + digit
+            at += 1
+        }
+        if negative {
+            return @i64(0 - value)
+        }
+        if value > 0x7FFFFFFFFFFFFFFF {
+            return null
+        }
+        return @i64(value)
+    }
+}
+
+funct same_bytes(text @str, at @u64, part @str) @bool {
+    for i in 0..part.len {
+        if text[at + i] != part[i] {
+            return false
+        }
+    }
+    return true
+}
+
+funct is_space(byte @u8) @bool = byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
