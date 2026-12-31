@@ -828,6 +828,16 @@ namespace eliz::sema {
                 const auto *condition = ast::as<ast::BoolExpr>(ast::as<ast::WhileStmt>(&stmt)->condition.get());
                 return condition && condition->value;
             }
+            case ast::Stmt::Kind::Expr: {
+                // a switch where every case returns, and some case always runs: it has an else,
+                // or it's on an enum or union, where every part must have a case
+                const auto *switch_expr = ast::as<ast::SwitchExpr>(ast::as<ast::ExprStmt>(&stmt)->expr.get());
+                if (!switch_expr || !switch_expr->subject || switch_expr->cases.empty()) return false;
+                const bool has_else = std::ranges::any_of(switch_expr->cases, [](const auto &arm) { return arm.is_else(); });
+                const Type::Kind subject = checked_type(*switch_expr->subject)->kind;
+                if (!has_else && subject != Type::Kind::Enum && subject != Type::Kind::Union) return false;
+                return std::ranges::all_of(switch_expr->cases, [&](const auto &arm) { return arm.body && always_returns(*arm.body); });
+            }
             default:
                 return false;
         }
@@ -1090,7 +1100,11 @@ namespace eliz::sema {
     // for x in list: the elements of an array or slice
     const Type *Checker::check_list(const ast::ForStmt &loop) {
         const ast::Expr &list = *loop.iterable;
-        const Type *type = check_expression(list);
+        // for word in {"a", "b"}: an array of what the items are
+        const Type *expected = nullptr;
+        if (const auto *items = ast::as<ast::InitListExpr>(&list); items && !items->type && !items->elements.empty())
+            if (const Type *element = literal_element_type(*items)) expected = types_.array_of(element, items->elements.size());
+        const Type *type = check_expression(list, expected);
         if (is_error(type)) return type;
 
         switch (type->kind) {
@@ -2906,7 +2920,7 @@ namespace eliz::sema {
         if (!type) {
             diags_.report(Diagnostic::error("untyped-list", "can't tell what this { ... } makes")
                               .primary(list.span)
-                              .suggest("write the type before it, as in @Point { x: 1, y: 2 }"));
+                              .suggest("write the type before it, as in @Point { x: 1, y: 2 } or @[]str {\"a\", \"b\"}"));
             check_elements_quietly();
             return types_.error();
         }

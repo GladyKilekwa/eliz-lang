@@ -1,0 +1,118 @@
+// A calculator: tokens in a union, errors passed up with try, and a recursive parser
+
+import "esl/io"
+
+struct Num { value @f64 }
+struct Op { symbol @rune }
+struct Open {}
+struct Close {}
+alias Token = @Num | Op | Open | Close
+
+struct ParseError { message @str, at @u64 }
+
+funct tokenize(text @str) @List<Token> fails ParseError {
+    var tokens @List<Token> = List::new()
+    var i @u64 = 0
+    while i < text.len {
+        const c = @rune(text[i])
+        if c.is_space() {
+            i += 1
+            continue
+        }
+        if c.is_digit() {
+            var j = i
+            while j < text.len && (@rune(text[j]).is_digit() || text[j] == '.') { j += 1 }
+            const number = text.part(i, j).to_float() else {
+                fail @ParseError { message: "bad number", at: i }
+            }
+            tokens.push(@Num { value: number })
+            i = j
+            continue
+        }
+        switch c {
+            case '(' { tokens.push(@Open {}) }
+            case ')' { tokens.push(@Close {}) }
+            case '+', '-', '*', '/' { tokens.push(@Op { symbol: c }) }
+            else { fail @ParseError { message: f"unexpected '{c}'", at: i } }
+        }
+        i += 1
+    }
+    return tokens
+}
+
+struct Parser {
+    tokens @List<Token>
+    at @u64
+}
+
+extend Parser {
+    funct peek(self) @?Token = self.tokens.get(self.at)
+
+    funct expression(&self) @f64 fails ParseError {
+        var left = try self.term()
+        while true {
+            const next = self.peek()
+            if next is Op && (next.symbol == '+' || next.symbol == '-') {
+                self.at += 1
+                const right = try self.term()
+                left = if next.symbol == '+' { left + right } else { left - right }
+            } else {
+                break
+            }
+        }
+        return left
+    }
+
+    funct term(&self) @f64 fails ParseError {
+        var left = try self.factor()
+        while true {
+            const next = self.peek()
+            if next is Op && (next.symbol == '*' || next.symbol == '/') {
+                self.at += 1
+                const right = try self.factor()
+                left = if next.symbol == '*' { left * right } else { left / right }
+            } else {
+                break
+            }
+        }
+        return left
+    }
+
+    funct factor(&self) @f64 fails ParseError {
+        const next = self.peek() else {
+            fail @ParseError { message: "expected a number", at: self.at }
+        }
+        self.at += 1
+        switch next {
+            case Num as n { return n.value }
+            case Open {
+                const inside = try self.expression()
+                if !(self.peek() is Close) {
+                    fail @ParseError { message: "expected )", at: self.at }
+                }
+                self.at += 1
+                return inside
+            }
+            case Op as o {
+                if o.symbol == '-' { return -(try self.factor()) }
+                fail @ParseError { message: f"unexpected '{o.symbol}'", at: self.at }
+            }
+            case Close { fail @ParseError { message: "unexpected )", at: self.at } }
+        }
+    }
+}
+
+funct evaluate(text @str) @f64 fails ParseError {
+    var parser = @Parser { tokens: try tokenize(text), at: 0 }
+    return try parser.expression()
+}
+
+funct main() {
+    for line in {"1 + 2 * 3", "(1 + 2) * 3", "-4 / 2", "2 * (3", "7 $ 2", "1.5 * 4"} {
+        const result = evaluate(line) else as e {
+            io::println(f"{line}: error: {e.message} at {e.at}")
+            continue
+        }
+        io::println(f"{line} = {result}")
+    }
+}

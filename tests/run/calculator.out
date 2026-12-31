@@ -1,0 +1,6 @@
+1 + 2 * 3 = 7.0
+(1 + 2) * 3 = 9.0
+-4 / 2 = -2.0
+2 * (3: error: expected ) at 4
+7 $ 2: error: unexpected '$' at 2
+1.5 * 4 = 6.0
