@@ -1578,11 +1578,22 @@ namespace eliz::codegen {
         if (type.kind == Type::Kind::Struct) {
             const auto &structure = static_cast<const sema::StructType &>(type);
             llvm::Value *value = llvm::Constant::getNullValue(types_.lower(type));
+            std::vector<bool> given(structure.fields.size(), false);
             for (std::size_t i = 0; i < list.elements.size(); ++i) {
                 const auto &element = list.elements[i];
                 const std::string_view field_name = sema::Checker::element_field(list, i, structure);
                 const std::size_t index = field_name.empty() ? i : field_index(structure, field_name);
                 llvm::Value *field = emit_value_as(*element.value, *structure.fields[index].type);
+                value = builder_.CreateInsertValue(value, field, {static_cast<unsigned>(index)});
+                given[index] = true;
+            }
+            // the rest have defaults, made anew each time; they were checked outside any generic code
+            for (std::size_t index = 0; index < structure.fields.size(); ++index) {
+                const auto &default_value = structure.decl.fields[index].default_value;
+                if (given[index] || !default_value) continue;
+                const sema::Instance *outer = std::exchange(instance_, nullptr);
+                llvm::Value *field = emit_value_as(*default_value, *structure.fields[index].type);
+                instance_ = outer;
                 value = builder_.CreateInsertValue(value, field, {static_cast<unsigned>(index)});
             }
             return value;

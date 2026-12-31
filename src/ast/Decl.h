@@ -80,6 +80,7 @@ namespace eliz::ast {
         struct Field {
             std::string_view name;
             Ptr<TypeExpr> type;
+            Ptr<Expr> default_value; // level @i32 = 1, for when it's left out
             bool is_pub = false;
             SourceLocation location;
         };

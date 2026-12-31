@@ -70,6 +70,10 @@ namespace eliz::sema {
         });
 
         in_every_file([&](const ast::Decl &decl) {
+            if (const auto *structure = ast::as<ast::StructDecl>(&decl)) check_field_defaults(*structure);
+        });
+
+        in_every_file([&](const ast::Decl &decl) {
             if (const auto *function = ast::as<ast::FunctionDecl>(&decl)) check_function(*function);
 
             if (const auto *extend = ast::as<ast::ExtendDecl>(&decl))
@@ -728,6 +732,24 @@ namespace eliz::sema {
         diags_.report(Diagnostic::error("not-a-type", std::format("'{}' is {}, not a type", symbol.name, what))
                           .primary(named.location)
                           .related(symbol.location, "declared here"));
+    }
+
+    // level @i32 = 1: checked once, here, and made again for each value that leaves it out
+    void Checker::check_field_defaults(const ast::StructDecl &decl) {
+        const auto &fields = struct_types_.at(&decl)->fields;
+        for (std::size_t i = 0; i < decl.fields.size() && i < fields.size(); ++i) {
+            const auto &value = decl.fields[i].default_value;
+            if (!value) continue;
+            if (!decl.generic_params.empty()) {
+                diags_.report(Diagnostic::error("generic-default", "a field of a generic struct can't have a default yet")
+                                  .primary(value->span.length ? value->span : value->location)
+                                  .because("what it is could depend on the struct's types"));
+                continue;
+            }
+            const Type *type = check_expression(*value, fields[i].type);
+            require(*value, type, fields[i].type, decl.fields[i].location);
+            note_stored(*value);
+        }
     }
 
     const Type *Checker::global_type(const ast::VarDecl &global) {
@@ -3036,8 +3058,9 @@ namespace eliz::sema {
                                                                                list.elements.size()))
                                   .primary(list.span));
             }
-            for (const auto &field : fields) {
-                if (given.contains(field.name)) continue;
+            for (std::size_t i = 0; i < fields.size(); ++i) {
+                const auto &field = fields[i];
+                if (given.contains(field.name) || structure.decl.fields[i].default_value) continue;
                 diags_.report(Diagnostic::error("missing-field", std::format("'{}' needs a value for '{}'", to_string(*type),
                                                                              field.name))
                                   .primary(list.span)
@@ -3557,6 +3580,11 @@ namespace eliz::sema {
                     report_implicit_copy(expr, quoted, std::format("{} is still part of the list being looped over", quoted),
                                          std::nullopt);
                 } else if (!symbol || symbol->kind == Symbol::Kind::Global) {
+                    // const GREETING = "hi" owns no memory, so copying it costs nothing
+                    const auto *global = ast::as<ast::VarDecl>(declaration_of(name));
+                    const bool literal = global && global->variable.is_const && global->variable.value &&
+                                         global->variable.value->kind == ast::Expr::Kind::String;
+                    if (literal) return;
                     report_implicit_copy(expr, quoted, std::format("{} is a global, which keeps its own", quoted), std::nullopt);
                 }
                 return;

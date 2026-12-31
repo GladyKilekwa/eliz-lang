@@ -231,6 +231,7 @@ namespace eliz::sema {
         const Type *resolve_type(const ast::TypeExpr &type); // remembers it, then resolve_type_by_kind
         const Type *resolve_type_once(const ast::TypeExpr &type);
         const Type *check_slice(const ast::SliceExpr &slice);
+        void check_field_defaults(const ast::StructDecl &decl);
         std::vector<Edit> copy_edits(const ast::Expr &expr, SourceLocation at) const;
         std::optional<std::pair<LoopSource, const Type *>> items_of(const ast::Expr &object, const Type *type);
         const Type *check_owned_name(const ast::NameExpr &name);

@@ -379,6 +379,10 @@ namespace eliz {
             if (!expect(TokenKind::At, "'@' and the field's type")) return nullptr;
             field.type = parse_type();
             if (!field.type) return nullptr;
+            if (match(TokenKind::Eq)) {
+                field.default_value = parse_expression();
+                if (!field.default_value) return nullptr;
+            }
             decl->fields.push_back(std::move(field));
 
             if (!match(TokenKind::Comma) && !check(TokenKind::RBrace) && !peek().newline_before) {

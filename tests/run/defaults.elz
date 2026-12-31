@@ -1,0 +1,19 @@
+// A field with a default can be left out; the default is made again for each value
+
+const GREETING = "hi"
+struct Opt {
+    verbose @bool = false
+    level @i32 = 1
+    name @str = GREETING
+    tags @List<str> = List::new()
+    label @str
+}
+funct main() {
+    const a = @Opt { level: 3, label: "a" }
+    var b = @Opt { label: "b".to_upper() }
+    b.tags.push("x")
+    const c = @Opt {true, 2, "n", List::of({"t"}), "c"}
+    println(f"{a}")
+    println(f"{b}")
+    println(f"{c}")
+}

@@ -1,0 +1,12 @@
+struct Opt {
+    level @i32 = "high"
+    label @str
+}
+
+struct Box<T> {
+    value @T = 0
+}
+
+funct main() {
+    const a = @Opt { level: 3 }
+}
