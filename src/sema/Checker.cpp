@@ -1509,7 +1509,7 @@ namespace eliz::sema {
                     const Instance *instance = generic_extends_.contains(method) ? instantiate_method(*method, type, method->name_location) : nullptr;
                     const Type *result = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(method))->result;
                     if (result == types_.str()) {
-                        text_methods_[type] = TextMethod{.method = method, .instance = instance};
+                        text_methods_[type] = StructMethod{.method = method, .instance = instance};
                         return true;
                     }
                 }
@@ -1530,7 +1530,7 @@ namespace eliz::sema {
         }
     }
 
-    std::optional<TextMethod> Checker::text_method(const Type *type) const {
+    std::optional<StructMethod> Checker::text_method(const Type *type) const {
         const auto found = text_methods_.find(type);
         if (found == text_methods_.end()) return std::nullopt;
         return found->second;
@@ -2000,11 +2000,12 @@ namespace eliz::sema {
             }
             // any value can be copied, so generic code can copy a T whatever it turns out to be
             if (member->member == "copy" && call.args.empty() && !find_method(owner, "copy") && !has_field(owner, "copy")) {
-                if (has_own_drop(owner)) {
-                    diags_.report(Diagnostic::error("cant-copy", std::format("a '{}' can't be copied", to_string(*owner)))
+                if (const Type *part = uncopyable_part(owner, member->member_location)) {
+                    const std::string holds = part == owner ? "" : std::format(", as it holds a '{}'", to_string(*part));
+                    diags_.report(Diagnostic::error("cant-copy", std::format("a '{}' can't be copied{}", to_string(*owner), holds))
                                       .primary(member->member_location)
-                                      .because("it has its own drop, so a copy would close or free the same thing twice")
-                                      .suggest("give it a funct copy(self) that knows how, or pass a pointer to it"));
+                                      .because(std::format("'{}' has its own drop, so a copy would close or free the same thing twice", to_string(*part)))
+                                      .suggest(std::format("give '{}' a funct copy(self) that knows how, or pass a pointer to it", to_string(*part))));
                     return types_.error();
                 }
                 facts_->builtin_copies.insert(&call);
@@ -3359,6 +3360,45 @@ namespace eliz::sema {
 
     const ast::FunctionDecl *Checker::drop_method(const Type *type) const {
         return type->kind == Type::Kind::Struct ? find_method(type, "drop") : nullptr;
+    }
+
+    // The first part of type that .copy() can't copy: one with its own drop and no funct
+    // copy(self) of its own. Null if there's none. The copy methods found are kept for codegen,
+    // so copying a (str, List<str>) copies the List with List's copy.
+    const Type *Checker::uncopyable_part(const Type *type, SourceLocation at) {
+        const auto first_of = [&](const auto &types) -> const Type * {
+            for (const Type *each : types)
+                if (const Type *part = uncopyable_part(each, at)) return part;
+            return nullptr;
+        };
+        switch (type->kind) {
+            case Type::Kind::Array: return uncopyable_part(static_cast<const ArrayType *>(type)->element, at);
+            case Type::Kind::Tuple: return first_of(static_cast<const TupleType *>(type)->elements);
+            case Type::Kind::Union: return first_of(static_cast<const UnionType *>(type)->parts);
+            case Type::Kind::Struct: {
+                if (copy_methods_.contains(type)) return nullptr;
+                if (const ast::FunctionDecl *copy = find_method(type, "copy");
+                    copy && copy->params.size() == 1 && copy->params.front().is_self) {
+                    const Instance *instance = generic_extends_.contains(copy) ? instantiate_method(*copy, type, at) : nullptr;
+                    const Type *result = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(copy))->result;
+                    if (result == type) {
+                        copy_methods_[type] = StructMethod{.method = copy, .instance = instance};
+                        return nullptr;
+                    }
+                }
+                if (drop_method(type)) return type;
+                std::vector<const Type *> fields;
+                for (const auto &field : static_cast<const StructType *>(type)->fields) fields.push_back(field.type);
+                return first_of(fields);
+            }
+            default: return nullptr;
+        }
+    }
+
+    std::optional<StructMethod> Checker::copy_method(const Type *type) const {
+        const auto found = copy_methods_.find(type);
+        if (found == copy_methods_.end()) return std::nullopt;
+        return found->second;
     }
 
     bool Checker::has_own_drop(const Type *type) const {

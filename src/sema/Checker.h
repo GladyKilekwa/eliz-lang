@@ -48,8 +48,9 @@ namespace eliz::sema {
         const FunctionType *type;
     };
 
-    // funct to_text(self) @str, which says how a struct looks in an f-string
-    struct TextMethod {
+    // A struct's own funct to_text(self) @str, for how it looks in an f-string, or funct
+    // copy(self), for how it's copied when something holding it is
+    struct StructMethod {
         const ast::FunctionDecl *method;
         const Instance *instance; // for a generic struct
     };
@@ -120,7 +121,8 @@ namespace eliz::sema {
         std::optional<LoopSource> loop_source(const ast::ForStmt &loop, const Instance *in = nullptr) const;
         std::optional<LoopSource> index_source(const ast::IndexExpr &index, const Instance *in = nullptr) const;
         static std::string_view element_field(const ast::InitListExpr &list, std::size_t i, const StructType &type);
-        std::optional<TextMethod> text_method(const Type *type) const;
+        std::optional<StructMethod> text_method(const Type *type) const;
+        std::optional<StructMethod> copy_method(const Type *type) const;
         const std::vector<PartMethod> *union_call(const ast::CallExpr &call, const Instance *in = nullptr) const;
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
@@ -263,6 +265,7 @@ namespace eliz::sema {
         void report_implicit_copy(const ast::Expr &expr, std::string what, std::string why,
                                   std::optional<SourceLocation> used_again);
         bool has_own_drop(const Type *type) const; // it or something in it has funct drop
+        const Type *uncopyable_part(const Type *type, SourceLocation at);
         const Type *incomparable_part(const Type *type) const;
         void check_comparable(const ast::BinaryExpr &binary, const Type *type);
         void check_drop_method(const ast::FunctionDecl &method, const Type *owner);
@@ -434,7 +437,8 @@ namespace eliz::sema {
         std::unordered_map<const ast::FunctionDecl *, const ast::ExtendDecl *> generic_extends_;
         std::vector<const StructType *> struct_instances_; // with all their types known
         std::unordered_map<const Type *, const Instance *> drop_instances_;
-        std::unordered_map<const Type *, TextMethod> text_methods_;
+        std::unordered_map<const Type *, StructMethod> text_methods_;
+        std::unordered_map<const Type *, StructMethod> copy_methods_;
         std::unordered_map<const ast::AliasDecl *, const ast::StructDecl *> generic_aliases_; // alias List = @list::List
 
         // for code generation: what ordinary code found, and where it's being written now

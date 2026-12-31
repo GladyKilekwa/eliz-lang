@@ -1,0 +1,72 @@
+// Interfaces as bounds, a Map of Lists, a List of Lists, closures and defer together
+
+import "esl/io"
+
+interface Shape {
+    funct area(self) @f64
+    funct name(self) @str
+}
+
+struct Square { side @f64 }
+struct Circle { radius @f64 }
+
+extend Square: Shape {
+    funct area(self) @f64 = self.side * self.side
+    funct name(self) @str = "square"
+}
+
+extend Circle: Shape {
+    funct area(self) @f64 = 3.14159 * self.radius * self.radius
+    funct name(self) @str = "circle"
+}
+
+funct<T: Shape> describe(shape @T) @str = f"{shape.name()} of area {shape.area()}"
+
+funct<T> largest(items @[]T, size @funct(T) f64) @?T {
+    var best @?T = null
+    var best_size = 0.0
+    for item in items {
+        const s = size(item)
+        if best == null || s > best_size {
+            best = item.copy()
+            best_size = s
+        }
+    }
+    return best
+}
+
+funct main() {
+    io::println(describe(@Square { side: 2.0 }))
+    io::println(describe(@Circle { radius: 1.0 }))
+
+    var groups @Map<str, List<str>> = Map::new()
+    for word in {"apple", "avocado", "banana", "blueberry", "cherry"} {
+        const key = word.part(0, 1)
+        var group = groups.get(key) else List::new()
+        group.push(word)
+        groups.set(key, group)
+    }
+    for (key, words) in groups.entries() {
+        io::println(f"{key}: {words}")
+    }
+
+    var grid @List<List<i32>> = List::new()
+    for row in 0..3 {
+        var cells @List<i32> = List::new()
+        for col in 0..3 { cells.push(row * 3 + col) }
+        grid.push(cells)
+    }
+    io::println(f"{grid} {grid[1][2]}")
+
+    var counter = 0
+    const bump = funct() with &counter { counter += 1 }
+    bump()
+    bump()
+    io::println(f"counter {counter}")
+
+    const big = largest(@[]str {"fig", "banana", "kiwi"}, funct(s) = @f64(s.len))
+    io::println(f"{big}")
+
+    defer io::println("done")
+    io::println("last")
+}

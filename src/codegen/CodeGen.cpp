@@ -2058,6 +2058,12 @@ namespace eliz::codegen {
 
         llvm::IRBuilder<> build(llvm::BasicBlock::Create(context_, "entry", function));
         llvm::Value *value = build.CreateLoad(lowered, address);
+        // a struct with a funct copy(self) of its own, such as a List inside a tuple being copied
+        if (const auto own = type.kind == Type::Kind::Struct ? checker_.copy_method(&type) : std::nullopt) {
+            llvm::Function *copy = own->instance ? instance_functions_.at(own->instance) : functions_.at(own->method);
+            build.CreateRet(build.CreateCall(copy, {own->method->params.front().by_reference ? address : value}));
+            return function;
+        }
         const auto copy_part = [&](const Type &part, llvm::Value *part_address, unsigned index) {
             if (checker_.needs_drop(&part)) value = build.CreateInsertValue(value, build.CreateCall(copy_function(part), {part_address}), {index});
         };
