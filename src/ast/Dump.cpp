@@ -179,7 +179,9 @@ namespace eliz::ast {
                     case Decl::Kind::Enum: {
                         const auto &e = *as<EnumDecl>(d);
                         for (const auto &member : e.members) {
-                            if (member.value) children.push_back([&](bool l) { expr(member.value.get(), l, std::format("{} = ", member.name)); });
+                            // the text is made out here: inside the lambda, Clang with libstdc++ refuses std::format
+                            const std::string tag = std::format("{} = ", member.name);
+                            if (member.value) children.push_back([&, tag](bool l) { expr(member.value.get(), l, tag); });
                             else children.push_back([&](bool l) { node(l, std::string(member.name)); });
                         }
                         const std::string backing = e.backing ? " @" + type_text(e.backing.get()) : "";
@@ -401,7 +403,8 @@ namespace eliz::ast {
                         std::vector<Child> children;
                         for (const auto &part : as<FormatExpr>(e)->parts) {
                             if (!part.value) {
-                                children.push_back([&](bool l) { node(l, std::format("Text {:?}", part.text)); });
+                                const std::string text = std::format("Text {:?}", part.text);
+                                children.push_back([&, text](bool l) { node(l, text); });
                                 continue;
                             }
                             const std::string tag = part.decimals ? std::format(".{}: ", *part.decimals) : "";

@@ -13,6 +13,7 @@ function(frame json out)
 endfunction()
 
 file(READ ${TEST} text)
+string(REPLACE "\r" "" text "${text}")
 string(REPLACE "\\" "\\\\" text "${text}")
 string(REPLACE "\"" "\\\"" text "${text}")
 string(REPLACE "\n" "\\n" text "${text}")

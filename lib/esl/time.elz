@@ -8,7 +8,7 @@ struct Timespec {
 }
 
 funct timespec_get(at @*Timespec, base @i32) @i32;
-funct nanosleep(wanted @*Timespec, left @*Timespec) @i32;
+#(builtin) funct wait(nanoseconds @i64);
 
 const TIME_UTC @i32 = 1
 
@@ -32,7 +32,5 @@ pub funct sleep(seconds @f64) {
     if seconds <= 0.0 {
         return
     }
-    const whole = @i64(seconds)
-    var wanted = @Timespec { seconds: whole, nanoseconds: @i64((seconds - @f64(whole)) * 1000000000.0) }
-    nanosleep(&wanted, null)
+    wait(@i64(seconds * 1000000000.0))
 }

@@ -2278,6 +2278,29 @@ namespace eliz::codegen {
             build.CreateRet(build.CreateLoad(llvm::Type::getInt32Ty(context_), address));
             return;
         }
+        if (function.name == "wait") {
+            // wait(nanoseconds): Windows has no nanosleep, so there it's Sleep, in milliseconds
+            const llvm::Triple host(llvm::sys::getProcessTriple());
+            llvm::Type *i32 = llvm::Type::getInt32Ty(context_);
+            llvm::Type *i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Value *nanoseconds = into->getArg(0);
+            if (host.isOSWindows()) {
+                llvm::Value *milliseconds = build.CreateSDiv(nanoseconds, llvm::ConstantInt::get(i64, 1000000));
+                build.CreateCall(c_function("Sleep", llvm::Type::getVoidTy(context_), {i32}),
+                                 {build.CreateTrunc(milliseconds, i32)});
+            } else {
+                auto *timespec = llvm::StructType::get(context_, {i64, i64});
+                llvm::Value *wanted = build.CreateAlloca(timespec);
+                llvm::Value *billion = llvm::ConstantInt::get(i64, 1000000000);
+                build.CreateStore(build.CreateSDiv(nanoseconds, billion), build.CreateStructGEP(timespec, wanted, 0));
+                build.CreateStore(build.CreateSRem(nanoseconds, billion), build.CreateStructGEP(timespec, wanted, 1));
+                auto *pointer = llvm::PointerType::getUnqual(context_);
+                build.CreateCall(c_function("nanosleep", i32, {pointer, pointer}),
+                                 {wanted, llvm::ConstantPointerNull::get(pointer)});
+            }
+            build.CreateRetVoid();
+            return;
+        }
         diags_.report(Diagnostic::error("unknown-builtin", std::format("'{}' isn't a builtin the compiler knows", function.name))
                           .primary(function.name_location)
                           .because("#(builtin) is for the standard library's functions that only the compiler can write"));
