@@ -1,0 +1,16 @@
+// A function written = expr without a return type returns what expr gives
+struct Circle { r @f64 }
+extend Circle {
+    funct area(self) = 3.0 * self.r * self.r
+}
+funct main() {
+    const twice = funct(n @i32) = n * 2
+    println(f"{add(1, 2)} {twice(3)} {half(7.0)} {@Circle { r: 2.0 }.area()} {first({"a", "b"})}")
+    greet("kim")
+    println(f"{describe(4)}")
+}
+funct add(a @i32, b @i32) = a + b
+funct half(x @f64) = x / 2.0
+funct<T> first(items @[]T) = items[0].copy()
+funct greet(name @str) = println(f"hi {name}")
+funct describe(n @i32) = f"{n} doubled is {add(n, n)}"

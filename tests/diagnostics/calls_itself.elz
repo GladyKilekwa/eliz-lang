@@ -1,0 +1,6 @@
+funct fact(n @i64) = if n <= 1 { 1 } else { n * fact(n - 1) }
+funct ping(n @i32) = pong(n)
+funct pong(n @i32) = ping(n)
+funct main() {
+    println(f"{fact(5)} {ping(1)}")
+}

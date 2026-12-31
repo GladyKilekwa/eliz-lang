@@ -80,7 +80,7 @@ funct add(a @i32, b @i32) @i32 {
     return a + b
 }
 
-funct double(x @i32) @i32 = x * 2         // a body that's one expression
+funct double(x @i32) = x * 2              // one expression: it returns what that gives, an i32
 
 funct divide(a @i32, b @i32) @(i32, i32) = (a / b, a % b)
 
@@ -95,6 +95,10 @@ funct main() {
     println(f"{add(1, 2)} {double(4)} {q} {r} {total(1, 2, 3)}")
 }
 ```
+
+A function written `= expr` can leave out its return type, and returns what the expression gives.
+One that calls itself needs it written, as its type would depend on itself. A body in `{ }`
+always says what it returns, or returns nothing.
 
 A tuple's parts can also be read with `.0` and `.1`, though unpacking them into names reads better.
 

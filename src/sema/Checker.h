@@ -255,8 +255,16 @@ namespace eliz::sema {
 
         // ---- functions and statements ----
         void check_function(const ast::FunctionDecl &function);
-        void check_function_body(const ast::FunctionDecl &function, const FunctionType &type, Scope &parameters);
-        void check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result);
+        // gives back what it returns: as written, or from the `= expr` when the type has none
+        const Type *check_function_body(const ast::FunctionDecl &function, const FunctionType &type, Scope &parameters);
+        const Type *check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result);
+        // funct add(a @i32, b @i32) = a + b: what it returns comes from a + b
+        static bool infers_result(const ast::FunctionDecl &function);
+        // A function's type, worked out first when it comes from its `= expr`: always use this,
+        // never decl_types_, for a function
+        const FunctionType &function_type(const ast::FunctionDecl &function);
+        void infer_result(const ast::FunctionDecl &function);
+        void report_calls_itself(const ast::FunctionDecl &function);
         void check_statement(const ast::Stmt &stmt);
         void check_block(const ast::BlockStmt &block);
         void check_if(const ast::IfStmt &if_stmt);
@@ -444,6 +452,10 @@ namespace eliz::sema {
         std::unordered_map<const ast::Decl *, const Type *> decl_types_; // aliases, functions, globals
         std::unordered_set<const ast::AliasDecl *> aliases_being_resolved_; // to catch alias A = @B, alias B = @A
         std::unordered_set<const ast::VarDecl *> globals_being_resolved_;
+        std::unordered_set<const ast::FunctionDecl *> results_to_infer_;      // known once their body is checked
+        std::unordered_set<const ast::FunctionDecl *> results_being_inferred_; // to catch one that calls itself
+        std::unordered_set<const ast::FunctionDecl *> checked_functions_;     // checked early, for their result
+        std::unordered_set<const Instance *> instances_being_inferred_;
 
         // the functions in each type's extend blocks, in the order written
         std::unordered_map<const Type *, std::vector<const ast::FunctionDecl *>> methods_;

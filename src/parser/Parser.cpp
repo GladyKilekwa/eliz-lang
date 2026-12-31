@@ -338,6 +338,7 @@ namespace eliz {
         } else if (match(TokenKind::Eq)) {
             func->body = parse_expression_body();
             if (!func->body) return nullptr;
+            func->has_expression_body = true;
             expect_statement_end();
         } else {
             expect_statement_end(); // declared only: funct puts(s @*u8) @i32;

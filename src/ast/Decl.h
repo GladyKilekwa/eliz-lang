@@ -72,6 +72,7 @@ namespace eliz::ast {
         bool is_c_variadic = false; // a bare ... at the end; only without a body
         Ptr<TypeExpr> return_type;  // null means void
         Ptr<Stmt> body;             // null when declared with ';'; `= expr` becomes a block with a return
+        bool has_expression_body = false; // = expr: without a return type, it returns what expr gives
 
         explicit FunctionDecl(SourceLocation at) : Decl(Kind, at) {}
     };

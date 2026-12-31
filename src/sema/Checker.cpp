@@ -447,7 +447,12 @@ namespace eliz::sema {
             params.push_back(type);
         }
 
+        // an inferred result is the error type until the body says what it is, so nothing complains meanwhile
         const Type *result = function.return_type ? resolve_type(*function.return_type) : types_.void_type();
+        if (infers_result(function)) {
+            result = types_.error();
+            if (!is_generic(function)) results_to_infer_.insert(&function);
+        }
         const bool is_variadic = !function.params.empty() && function.params.back().is_variadic;
         decl_types_[&function] = types_.function(std::move(params), result, is_variadic, function.is_c_variadic);
 
@@ -791,20 +796,76 @@ namespace eliz::sema {
 
     // ---- functions and statements ------------------------------------------------------------------
 
+    bool Checker::infers_result(const ast::FunctionDecl &function) {
+        return function.body && function.has_expression_body && !function.return_type;
+    }
+
+    const FunctionType &Checker::function_type(const ast::FunctionDecl &function) {
+        if (results_to_infer_.contains(&function)) infer_result(function);
+        return static_cast<const FunctionType &>(*decl_types_.at(&function));
+    }
+
+    // Checked now, wherever the checker had got to, so what's being checked there is put aside
+    void Checker::infer_result(const ast::FunctionDecl &function) {
+        if (!results_being_inferred_.insert(&function).second) {
+            report_calls_itself(function);
+            return;
+        }
+        const Body outer_body = std::exchange(body_, Body{});
+        const auto outer_narrowed = std::exchange(narrowed_, {});
+        const auto outer_late = std::exchange(late_, {});
+        const auto outer_lambdas = std::exchange(lambdas_, {});
+        Facts *outer_facts = std::exchange(facts_, &root_facts_);
+        const auto *outer_calling = std::exchange(calling_, nullptr);
+        const auto *outer_callee = std::exchange(generic_callee_, nullptr);
+        const int outer_depth = std::exchange(instance_depth_, 0);
+        {
+            const InFile in_file(*this, owner_of(function));
+            Scope parameters(scope_);
+            scope_ = &parameters;
+            const auto &placeholder = static_cast<const FunctionType &>(*decl_types_.at(&function));
+            const Type *result = check_function_body(function, placeholder, parameters);
+            decl_types_[&function] = types_.function(placeholder.params, result, placeholder.is_variadic, placeholder.is_c_variadic);
+        }
+        instance_depth_ = outer_depth;
+        generic_callee_ = outer_callee;
+        calling_ = outer_calling;
+        facts_ = outer_facts;
+        lambdas_ = outer_lambdas;
+        late_ = outer_late;
+        narrowed_ = outer_narrowed;
+        body_ = outer_body;
+        results_being_inferred_.erase(&function);
+        results_to_infer_.erase(&function);
+        checked_functions_.insert(&function);
+    }
+
+    void Checker::report_calls_itself(const ast::FunctionDecl &function) {
+        diags_.report(Diagnostic::error("calls-itself", std::format("'{}' needs its return type written", function.name))
+                          .primary(function.name_location, "its type comes from what it returns, which needs that type first")
+                          .because("a function written = expr gets its type from expr, and this one calls itself to work it out")
+                          .suggest(std::format("write the type it returns after the parameters: funct {}(...) @Type = ...", function.name)));
+    }
+
     void Checker::check_function(const ast::FunctionDecl &function) {
         if (!function.body) return; // declared only, as with C functions
         if (is_generic(function)) return; // checked for each set of types it's used with
+        if (checked_functions_.contains(&function)) return;
+        if (results_to_infer_.contains(&function)) {
+            infer_result(function);
+            return;
+        }
 
         // The parameters live in their own scope, around the body's block. Their written types
         // were already checked with the signature.
         Scope parameters(scope_);
         Scope *outer = scope_;
         scope_ = &parameters;
-        check_function_body(function, static_cast<const FunctionType &>(*decl_types_.at(&function)), parameters);
+        check_function_body(function, function_type(function), parameters);
         scope_ = outer;
     }
 
-    void Checker::check_function_body(const ast::FunctionDecl &function, const FunctionType &type, Scope &parameters) {
+    const Type *Checker::check_function_body(const ast::FunctionDecl &function, const FunctionType &type, Scope &parameters) {
         for (std::size_t i = 0; i < function.params.size(); ++i) {
             const auto &param = function.params[i];
             declare(parameters, Symbol{.kind = Symbol::Kind::Parameter,
@@ -813,26 +874,29 @@ namespace eliz::sema {
                                        .type = type.params[i]});
         }
 
-        check_body(*function.body, type.result, function.return_type.get());
+        const Type *result = check_body(*function.body, infers_result(function) ? nullptr : type.result, function.return_type.get());
 
-        if (!gives_nothing(type.result) && !always_returns(*function.body)) {
+        if (!gives_nothing(result) && !always_returns(*function.body)) {
             auto error = Diagnostic::error("missing-return",
                                            std::format("'{}' can reach its end without returning a value", function.name))
                              .primary(function.name_location);
             if (function.return_type)
-                error.related(function.return_type->location, std::format("it returns '{}'", to_string(*type.result)));
+                error.related(function.return_type->location, std::format("it returns '{}'", to_string(*result)));
             diags_.report(std::move(error.suggest("add a return at the end")));
         }
+        return result;
     }
 
-    void Checker::check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result) {
+    const Type *Checker::check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result) {
         const Body outer = body_;
         body_ = Body{.result = result, .written_result = written_result, .loop_depth = 0};
         const std::size_t errors_before = diags_.error_count();
         check_statement(body);
         decide_moves();
         if (diags_.error_count() == errors_before) warn_unchanged_vars(); // a lint: only for code that's otherwise fine
+        const Type *found = body_.result ? body_.result : types_.void_type();
         body_ = outer;
+        return found;
     }
 
     bool Checker::always_returns(const ast::Stmt &stmt) const {
@@ -1182,7 +1246,7 @@ namespace eliz::sema {
         const ast::FunctionDecl *all = find_method(type, "all");
         if (!all || all->params.size() != 1 || !all->params.front().is_self) return std::nullopt;
         const Instance *instance = generic_extends_.contains(all) ? instantiate_method(*all, type, object.location) : nullptr;
-        const Type *values = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(all))->result;
+        const Type *values = instance ? instance->type->result : function_type(*all).result;
         if (values->kind != Type::Kind::Slice) return std::nullopt;
         check_method_is_visible(*all, object.span);
         if (all->params.front().by_reference) mark_changed(object);
@@ -1554,7 +1618,7 @@ namespace eliz::sema {
                 // only when the interface asks each type for its funct to_text(self) @str
                 for (const ast::FunctionDecl *method : interface_methods(static_cast<const InterfaceType *>(type)->decl))
                     if (method->name == "to_text" && method->params.size() == 1 &&
-                        static_cast<const FunctionType *>(decl_types_.at(method))->result == types_.str())
+                        function_type(*method).result == types_.str())
                         return true;
                 blocker = type;
                 return false;
@@ -1566,7 +1630,7 @@ namespace eliz::sema {
                 if (const ast::FunctionDecl *method = find_method(type, "to_text");
                     method && method->params.size() == 1 && method->params.front().is_self) {
                     const Instance *instance = generic_extends_.contains(method) ? instantiate_method(*method, type, method->name_location) : nullptr;
-                    const Type *result = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(method))->result;
+                    const Type *result = instance ? instance->type->result : function_type(*method).result;
                     if (result == types_.str()) {
                         text_methods_[type] = StructMethod{.method = method, .instance = instance};
                         return true;
@@ -1793,7 +1857,7 @@ namespace eliz::sema {
                 const auto *function = ast::as<ast::FunctionDecl>(symbol.decl);
                 if (function && !function->generic_params.empty()) return generic_function_value(*function, name);
                 facts_->declarations[&name] = symbol.decl;
-                return decl_types_.at(symbol.decl);
+                return function ? &function_type(*function) : decl_types_.at(symbol.decl);
             }
             case Symbol::Kind::Enum: {
                 const EnumType &type = *enum_types_.at(ast::as<ast::EnumDecl>(symbol.decl));
@@ -2508,7 +2572,7 @@ namespace eliz::sema {
 
     const Type *Checker::check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                            const ast::FunctionDecl &method) {
-        auto *function = static_cast<const FunctionType *>(decl_types_.at(&method));
+        auto *function = &function_type(method);
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
         check_method_is_visible(method, member.member_location);
         if (!method.generic_params.empty() && has_self(method)) return check_generic_method_call(call, member, object, method);
@@ -2546,7 +2610,7 @@ namespace eliz::sema {
     const Type *Checker::check_generic_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                                    const ast::FunctionDecl &method) {
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
-        const auto &generic = static_cast<const FunctionType &>(*decl_types_.at(&method));
+        const auto &generic = function_type(method);
         const auto generic_params = all_generic_params(method);
         std::vector<const Type *> args(generic_params.size(), nullptr);
         if (generic_extends_.contains(&method)) {
@@ -2589,7 +2653,7 @@ namespace eliz::sema {
             if (!method || !has_self(*method) || !method->generic_params.empty()) return nullptr;
             const Instance *instance = generic_extends_.contains(method) ? instantiate_method(*method, part, member.member_location) : nullptr;
             if (generic_extends_.contains(method) && !instance) return types_.error();
-            const auto *type = instance ? instance->type : static_cast<const FunctionType *>(decl_types_.at(method));
+            const auto *type = instance ? instance->type : &function_type(*method);
             parts.push_back(PartMethod{.method = method, .instance = instance, .type = type});
         }
 
@@ -2710,7 +2774,7 @@ namespace eliz::sema {
         if (const ast::FunctionDecl *method = find_method(type, function)) {
             check_method_is_visible(*method, name.span);
             facts_->declarations[&name] = method;
-            return decl_types_.at(method);
+            return &function_type(*method);
         }
 
         auto error = Diagnostic::error("unknown-member", std::format("'{}' has no function '{}'", to_string(*type), function))
@@ -3345,7 +3409,7 @@ namespace eliz::sema {
         const std::vector<const ast::FunctionDecl *> methods = interface_methods(owner.decl);
         for (std::size_t i = 0; i < methods.size(); ++i) {
             if (methods[i]->name != member.member) continue;
-            const auto &type = static_cast<const FunctionType &>(*decl_types_.at(methods[i]));
+            const auto &type = function_type(*methods[i]);
             if (methods[i]->params.front().by_reference) check_self_can_change(member, *methods[i]);
             facts_->interface_calls[&call] = i;
             facts_->expression_types[&member] = &type;
@@ -3615,7 +3679,7 @@ namespace eliz::sema {
                 if (const ast::FunctionDecl *copy = find_method(type, "copy");
                     copy && copy->params.size() == 1 && copy->params.front().is_self) {
                     const Instance *instance = generic_extends_.contains(copy) ? instantiate_method(*copy, type, at) : nullptr;
-                    const Type *result = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(copy))->result;
+                    const Type *result = instance ? instance->type->result : function_type(*copy).result;
                     if (result == type) {
                         copy_methods_[type] = StructMethod{.method = copy, .instance = instance};
                         return nullptr;
@@ -4080,7 +4144,7 @@ namespace eliz::sema {
         check_method_is_visible(*method, name.span);
         if (calling_ == &name) {
             generic_callee_ = method; // check_call works the types out
-            return decl_types_.at(method);
+            return &function_type(*method);
         }
         diags_.report(Diagnostic::error("missing-types", std::format("'{}::{}' needs its types here", decl.name, function))
                           .primary(name.span)
@@ -4100,7 +4164,7 @@ namespace eliz::sema {
         }
         if (calling_ == &name) {
             generic_callee_ = &function; // check_call works the types out from the arguments
-            return decl_types_.at(&function);
+            return &function_type(function);
         }
 
         diags_.report(Diagnostic::error("missing-types", std::format("'{}' needs its types here", function.name))
@@ -4132,7 +4196,7 @@ namespace eliz::sema {
     // max(3, 9): T is worked out from the arguments, then max<i32> is checked and called
     const Type *Checker::check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function,
                                             const Type *expected) {
-        const auto &generic = static_cast<const FunctionType &>(*decl_types_.at(&function));
+        const auto &generic = function_type(function);
         const auto generic_params = all_generic_params(function);
         std::string function_name;
         for (const std::string_view part : name.path) function_name += (function_name.empty() ? "" : "::") + std::string(part);
@@ -4325,7 +4389,10 @@ namespace eliz::sema {
     // code generation then makes its own copy of
     const Instance *Checker::instantiate(const ast::FunctionDecl &function, const std::vector<const Type *> &args, SourceLocation at) {
         const auto key = std::make_pair(&function, args);
-        if (const auto known = instance_keys_.find(key); known != instance_keys_.end()) return known->second;
+        if (const auto known = instance_keys_.find(key); known != instance_keys_.end()) {
+            if (instances_being_inferred_.contains(known->second)) report_calls_itself(function);
+            return known->second;
+        }
 
         const std::string full_name = std::format("{}<{}>", function.name, type_list(args));
         if (instance_depth_ >= 64) {
@@ -4335,7 +4402,7 @@ namespace eliz::sema {
             return nullptr;
         }
 
-        const auto *type = static_cast<const FunctionType *>(substitute(decl_types_.at(&function), args));
+        const auto *type = static_cast<const FunctionType *>(substitute(&function_type(function), args));
         Instance &instance = instances_.emplace_back(Instance{.decl = &function, .type_args = args, .type = type, .facts = {}});
         instance_keys_[key] = &instance; // before the body, so a call to itself finds it
         if (!function.body) return &instance;
@@ -4354,7 +4421,10 @@ namespace eliz::sema {
                 first = extend->second->generic_params.size();
             }
             declare_generic_params(parameters, function.generic_params, &args, first);
-            check_function_body(function, *type, parameters);
+            if (infers_result(function)) instances_being_inferred_.insert(&instance);
+            const Type *result = check_function_body(function, *type, parameters);
+            if (infers_result(function)) instance.type = types_.function(type->params, result, type->is_variadic, type->is_c_variadic);
+            instances_being_inferred_.erase(&instance);
         }
         --instance_depth_;
         body_ = outer_body;
@@ -4410,7 +4480,7 @@ namespace eliz::sema {
 
         // how a function looks without its self: funct() f64
         const auto shape_of = [&](const ast::FunctionDecl &function) {
-            const auto &type = static_cast<const FunctionType &>(*decl_types_.at(&function));
+            const auto &type = function_type(function);
             std::vector<const Type *> params(type.params.begin() + (has_self(function) ? 1 : 0), type.params.end());
             return types_.function(std::move(params), type.result, type.is_variadic);
         };

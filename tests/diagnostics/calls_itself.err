@@ -1,0 +1,18 @@
+╭─ [error] 1/2  'fact' needs its return type written [calls-itself]             calls_itself.elz:1:7
+│
+│ 1 │ funct fact(n @i64) = if n <= 1 { 1 } else { n * fact(n - 1) }
+│   │       ━━━━ its type comes from what it returns, which needs that type first
+│
+├ why: a function written = expr gets its type from expr, and this one calls itself to work it out
+╰ try: write the type it returns after the parameters: funct fact(...) @Type = ...
+
+
+╭─ [error] 2/2  'ping' needs its return type written [calls-itself]             calls_itself.elz:2:7
+│
+│ 2 │ funct ping(n @i32) = pong(n)
+│   │       ━━━━ its type comes from what it returns, which needs that type first
+│
+├ why: a function written = expr gets its type from expr, and this one calls itself to work it out
+╰ try: write the type it returns after the parameters: funct ping(...) @Type = ...
+
+✖ build failed: 2 errors
