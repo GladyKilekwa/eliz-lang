@@ -1,4 +1,5 @@
 #include "parser/Parser.h"
+#include "lexer/Lexer.h"
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
@@ -879,6 +880,9 @@ namespace eliz {
                 literal->text = token.text;
                 return literal;
             }
+            case TokenKind::FString:
+                advance();
+                return parse_format_string(token);
             case TokenKind::Char: {
                 advance();
                 auto literal = std::make_unique<ast::CharExpr>(at);
@@ -932,6 +936,162 @@ namespace eliz {
                 diags_.error("expected-expression", std::format("Expected an expression but found '{}' instead", token.text), at);
                 return nullptr;
         }
+    }
+
+    namespace {
+        bool is_known_escape(char letter) {
+            return letter == 'n' || letter == 't' || letter == 'r' || letter == '0' || letter == '\\' || letter == '\'' ||
+                   letter == '"';
+        }
+
+        // Where the } that closes the { at open is. Brackets inside nest, and quoted text is
+        // skipped, so f"{greet("}")}" closes at the last }. npos if it never closes.
+        std::size_t closing_brace(std::string_view text, std::size_t open) {
+            int depth = 0;
+            for (std::size_t i = open; i < text.size(); ++i) {
+                const char c = text[i];
+                if (c == '"' || c == '\'') {
+                    for (++i; i < text.size() && text[i] != c; ++i)
+                        if (text[i] == '\\') ++i;
+                } else if (c == '{') {
+                    ++depth;
+                } else if (c == '}' && --depth == 0) {
+                    return i;
+                }
+            }
+            return std::string_view::npos;
+        }
+
+        // The : before a format such as .2, if there is one. Not one of a ::, and not one inside
+        // brackets or quotes.
+        std::size_t format_colon(std::string_view inside) {
+            int depth = 0;
+            for (std::size_t i = 0; i < inside.size(); ++i) {
+                const char c = inside[i];
+                if (c == '"' || c == '\'') {
+                    for (++i; i < inside.size() && inside[i] != c; ++i)
+                        if (inside[i] == '\\') ++i;
+                } else if (c == '(' || c == '[' || c == '{') {
+                    ++depth;
+                } else if (c == ')' || c == ']' || c == '}') {
+                    --depth;
+                } else if (c == ':' && depth == 0) {
+                    if (i + 1 < inside.size() && inside[i + 1] == ':') {
+                        ++i; // Point::origin
+                        continue;
+                    }
+                    return i;
+                }
+            }
+            return std::string_view::npos;
+        }
+
+        SourceLocation at_offset(SourceLocation start, std::size_t offset, std::size_t length) {
+            start.column += static_cast<std::uint32_t>(offset);
+            start.length = static_cast<std::uint32_t>(length);
+            return start;
+        }
+    } // namespace
+
+    ast::Ptr<ast::Expr> Parser::parse_lone_expression() {
+        auto expr = parse_expression();
+        if (expr && !check(TokenKind::EndOfFile)) {
+            diags_.report(Diagnostic::error("one-value", "Only one value fits between { and }")
+                              .primary(peek().location, "this is more")
+                              .suggest("put each value in its own { }"));
+            return nullptr;
+        }
+        return expr;
+    }
+
+    // f"sum is {a + b}": text parts and value parts, in order. The f-string is on one line, so
+    // a place in it is its column plus how far in it is.
+    ast::Ptr<ast::Expr> Parser::parse_format_string(const Token &token) {
+        auto format = std::make_unique<ast::FormatExpr>(token.location);
+        format->span = token.location;
+        const std::string_view text = token.text;
+        const std::size_t end = text.size() - 1; // the closing quote
+
+        std::string pending; // the text so far, since the last value
+        auto finish_text = [&] {
+            if (pending.empty()) return;
+            format->parts.push_back(ast::FormatExpr::Part{.text = std::move(pending)});
+            pending.clear();
+        };
+
+        std::size_t i = 2; // after f"
+        while (i < end) {
+            const char c = text[i];
+            const char next = i + 1 < end ? text[i + 1] : '\0';
+
+            if (c == '\\') {
+                if (!is_known_escape(next))
+                    diags_.error("unknown-escape", std::format("Unknown escape '\\{}'", next), at_offset(token.location, i, 2));
+                pending += unescape(text.substr(i, 2));
+                i += 2;
+            } else if ((c == '{' && next == '{') || (c == '}' && next == '}')) {
+                pending += c; // {{ and }} are a { and a } in the text
+                i += 2;
+            } else if (c == '}') {
+                diags_.report(Diagnostic::error("lone-brace", "A } on its own in an f-string")
+                                  .primary(at_offset(token.location, i, 1), "there's no { before it")
+                                  .fix("write }} for a } in the text", {Edit{at_offset(token.location, i, 1), "}}"}}));
+                ++i;
+            } else if (c == '{') {
+                const std::size_t close = closing_brace(text.substr(0, end), i);
+                if (close == std::string_view::npos) break; // the lexer already said it's missing
+                finish_text();
+                const SourceLocation inside_at = at_offset(token.location, i + 1, close - i - 1);
+                parse_format_value(*format, text.substr(i + 1, close - i - 1), inside_at);
+                i = close + 1;
+            } else {
+                pending += c;
+                ++i;
+            }
+        }
+        finish_text();
+        return format;
+    }
+
+    // The a + b:.2 between { and }
+    void Parser::parse_format_value(ast::FormatExpr &format, std::string_view inside, SourceLocation at) {
+        ast::FormatExpr::Part part;
+
+        const std::size_t colon = format_colon(inside);
+        std::string_view code = inside.substr(0, colon);
+        if (colon != std::string_view::npos) {
+            const std::string_view spec = inside.substr(colon + 1);
+            part.format_location = at_offset(at, colon, spec.size() + 1);
+
+            const bool all_digits = spec.size() > 1 && std::ranges::all_of(spec.substr(1), [](char d) { return d >= '0' && d <= '9'; });
+            if (spec.starts_with('.') && all_digits && spec.size() <= 3) {
+                part.decimals = static_cast<std::uint32_t>(std::stoul(std::string(spec.substr(1))));
+            } else {
+                diags_.report(Diagnostic::error("bad-format", std::format("'{}' isn't a format", spec))
+                                  .primary(part.format_location)
+                                  .because("after the : comes the number of decimals, as in {x:.2}"));
+                return;
+            }
+        }
+
+        if (std::ranges::all_of(code, [](char c) { return c == ' ' || c == '\t'; })) {
+            SourceLocation braces = at;
+            braces.column -= 1;
+            braces.length = static_cast<std::uint32_t>(inside.size() + 2);
+            diags_.report(Diagnostic::error("empty-value", "There's nothing between { and }")
+                              .primary(braces)
+                              .suggest("put a value in, as in {x}, or write {{ for a { in the text"));
+            return;
+        }
+
+        const auto errors = diags_.error_count();
+        Lexer lexer(code, at, diags_);
+        const std::vector<Token> tokens = lexer.tokenise();
+        if (diags_.error_count() > errors) return;
+
+        Parser parser(tokens, diags_);
+        part.value = parser.parse_lone_expression();
+        if (part.value) format.parts.push_back(std::move(part));
     }
 
     // funct(a @i32, b) @bool = a < b, or with a { } body. The funct is already consumed.

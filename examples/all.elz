@@ -146,19 +146,19 @@ funct main(argc @i32, argv @**u8) @i32 {
         } else if i == 5 {
             shout()
         } else {
-            print("odd {i}")
+            print(f"odd {i}")
         }
     }
 
-    defer print("done after {calls} calls")
+    defer print(f"done after {calls} calls")
 
     // A line that ends with an operator carries on to the next one
     var sum = add(2, 3) + square(4) +
         factorial(5)
 
     // Semicolons are optional; these lines use them
-    print("{name} has {name.len} bytes");
-    print("{sum} {PI} {area}");
+    print(f"{name} has {name.len} bytes");
+    print(f"{sum} {PI} {area}");
 
     return 0
 }

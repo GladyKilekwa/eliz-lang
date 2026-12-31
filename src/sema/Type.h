@@ -30,6 +30,7 @@ namespace eliz::sema {
             Tuple,
             Struct,
             Function,
+            TypeParameter, // the T of funct<T>, in its signature; checking a body uses the real type
         };
 
         const Kind kind;
@@ -112,9 +113,19 @@ namespace eliz::sema {
 
         static constexpr auto Kind = Type::Kind::Struct;
         const ast::StructDecl &decl;
+        std::vector<const Type *> type_args; // i32 and f64 in Pair<i32, f64>; empty if it isn't generic
         std::vector<Field> fields; // filled in after the struct is created, once field types are known
 
-        explicit StructType(const ast::StructDecl &decl) : Type(Kind), decl(decl) {}
+        StructType(const ast::StructDecl &decl, std::vector<const Type *> type_args)
+            : Type(Kind), decl(decl), type_args(std::move(type_args)) {}
+    };
+
+    struct TypeParameterType : Type {
+        static constexpr auto Kind = Type::Kind::TypeParameter;
+        const ast::GenericParam &param;
+        std::size_t index; // its place in the <...>
+
+        TypeParameterType(const ast::GenericParam &param, std::size_t index) : Type(Kind), param(param), index(index) {}
     };
 
     // Creates and owns every type. Asking for the same type twice gives the same object back, so
@@ -147,6 +158,10 @@ namespace eliz::sema {
         const FunctionType *function(std::vector<const Type *> params, const Type *result, bool is_variadic = false,
                                      bool is_c_variadic = false);
         StructType *new_struct(const ast::StructDecl &decl);
+        // Pair<i32, f64>: made once for each set of types. made is false when it already existed,
+        // so its fields are filled in only the first time.
+        StructType *struct_instance(const ast::StructDecl &decl, const std::vector<const Type *> &args, bool &made);
+        const TypeParameterType *type_parameter(const ast::GenericParam &param, std::size_t index);
 
     private:
         // Takes ownership and hands back a plain pointer for the caller to keep.
@@ -173,6 +188,8 @@ namespace eliz::sema {
         std::map<const Type *, const SliceType *> slices_;
         std::map<std::vector<const Type *>, const TupleType *> tuples_;
         std::map<std::tuple<std::vector<const Type *>, const Type *, bool, bool>, const FunctionType *> functions_;
+        std::map<std::pair<const ast::StructDecl *, std::vector<const Type *>>, StructType *> struct_instances_;
+        std::map<const ast::GenericParam *, const TypeParameterType *> type_parameters_;
     };
 
     inline bool is_error(const Type *type) { return type->kind == Type::Kind::Error; }

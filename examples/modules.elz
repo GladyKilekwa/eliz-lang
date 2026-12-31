@@ -10,7 +10,7 @@ funct main() @int {
     var a = @Vec { x: 1.0, y: 2.0 }
     var b = @geometry::Point { x: 3.0, y: 4.0 }
     var c = a.add(b)
-    say("{c.x} {c.y} {c.length_squared()}")
+    say(f"{c.x} {c.y} {c.length_squared()}")
     out::println("done")
     return 0
 }

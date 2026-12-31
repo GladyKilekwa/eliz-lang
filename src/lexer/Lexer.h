@@ -9,6 +9,8 @@ namespace eliz {
     class Lexer {
     public:
         Lexer(std::string_view source, std::string_view file, Diagnostics &diags);
+        // for text that starts partway into a file, such as the x in f"{x}"
+        Lexer(std::string_view source, SourceLocation start, Diagnostics &diags);
         std::vector<Token> tokenise(); // always ends with EndOfFile
 
     private:

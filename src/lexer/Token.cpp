@@ -5,12 +5,44 @@
 #include <system_error>
 
 namespace eliz {
+std::string_view spelling(TokenKind kind) {
+        switch (kind) {
+            case TokenKind::Plus: return "+";
+            case TokenKind::Minus: return "-";
+            case TokenKind::Star: return "*";
+            case TokenKind::Slash: return "/";
+            case TokenKind::Percent: return "%";
+            case TokenKind::Amp: return "&";
+            case TokenKind::Pipe: return "|";
+            case TokenKind::Caret: return "^";
+            case TokenKind::Tilde: return "~";
+            case TokenKind::Bang: return "!";
+            case TokenKind::LtLt: return "<<";
+            case TokenKind::GtGt: return ">>";
+            case TokenKind::EqEq: return "==";
+            case TokenKind::BangEq: return "!=";
+            case TokenKind::Lt: return "<";
+            case TokenKind::LtEq: return "<=";
+            case TokenKind::Gt: return ">";
+            case TokenKind::GtEq: return ">=";
+            case TokenKind::AmpAmp: return "&&";
+            case TokenKind::PipePipe: return "||";
+            case TokenKind::Eq: return "=";
+            case TokenKind::PlusEq: return "+=";
+            case TokenKind::MinusEq: return "-=";
+            case TokenKind::StarEq: return "*=";
+            case TokenKind::SlashEq: return "/=";
+            default: return to_string(kind);
+        }
+    }
+
     std::string_view to_string(TokenKind kind) {
         switch (kind) {
             case TokenKind::Identifier: return "Identifier";
             case TokenKind::Integer: return "Integer";
             case TokenKind::Float: return "Float";
             case TokenKind::String: return "String";
+            case TokenKind::FString: return "FString";
             case TokenKind::Char: return "Char";
             case TokenKind::Module: return "Module";
             case TokenKind::Import: return "Import";
@@ -97,5 +129,58 @@ namespace eliz {
         auto [stopped_at, error] = std::from_chars(digits.data(), end, value, base);
         if (error != std::errc{} || stopped_at != end) return std::nullopt;
         return value;
+    }
+
+    namespace {
+        // what \n, \t and the others stand for; the lexer already rejected any other escape
+        char escaped_char(char letter) {
+            switch (letter) {
+                case 'n': return '\n';
+                case 't': return '\t';
+                case 'r': return '\r';
+                case '0': return '\0';
+                default: return letter; // \\ \' \"
+            }
+        }
+    } // namespace
+
+    std::uint32_t char_value(std::string_view text) {
+        const std::string_view inside = text.substr(1, text.size() - 2);
+        if (inside.size() == 2 && inside[0] == '\\') return static_cast<unsigned char>(escaped_char(inside[1]));
+
+        // UTF-8: the first byte says how many follow, and each one after it adds 6 bits
+        const auto first = static_cast<unsigned char>(inside[0]);
+        if (first < 0x80) return first;
+        std::uint32_t value = 0;
+        std::size_t following = 0;
+        if ((first >> 5) == 0b110) {
+            value = first & 0x1F;
+            following = 1;
+        } else if ((first >> 4) == 0b1110) {
+            value = first & 0x0F;
+            following = 2;
+        } else {
+            value = first & 0x07;
+            following = 3;
+        }
+        for (std::size_t i = 1; i <= following && i < inside.size(); ++i)
+            value = (value << 6) | (static_cast<unsigned char>(inside[i]) & 0x3F);
+        return value;
+    }
+
+    std::string string_value(std::string_view text) {
+        return unescape(text.substr(1, text.size() - 2));
+    }
+
+    std::string unescape(std::string_view inside) {
+        std::string bytes;
+        for (std::size_t i = 0; i < inside.size(); ++i) {
+            if (inside[i] == '\\' && i + 1 < inside.size()) {
+                bytes += escaped_char(inside[++i]);
+                continue;
+            }
+            bytes += inside[i];
+        }
+        return bytes;
     }
 } // namespace eliz

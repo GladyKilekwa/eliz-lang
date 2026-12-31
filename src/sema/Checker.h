@@ -5,6 +5,8 @@
 #include "sema/Type.h"
 #include "support/Diagnostic.h"
 #include <deque>
+#include <map>
+#include <set>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -18,6 +20,35 @@ namespace eliz::sema {
         bool is_prelude = false;                // its pub names are visible in every file, with no import
     };
 
+    struct Instance;
+
+    // A value that owns memory, stored somewhere else: handed over when it's its last use, so
+    // the old place no longer drops it, or else copied
+    enum class Store { Move, Copy };
+
+    // What checking found in one stretch of code, for code generation. A generic function's
+    // body is checked once for each set of types it's used with, and each of those has its own.
+    struct Facts {
+        std::unordered_map<const ast::Expr *, const Type *> expression_types;
+        std::unordered_map<const ast::TypeExpr *, const Type *> written_types;
+        std::unordered_map<const ast::Variable *, const Type *> variable_types;
+        std::unordered_map<const ast::NameExpr *, const ast::Decl *> declarations;
+        std::unordered_map<const ast::CallExpr *, const ast::FunctionDecl *> methods_called;
+        std::unordered_map<const ast::NameExpr *, const Instance *> instances_called; // max(3, 9) is max<i32>
+        std::unordered_map<const ast::Expr *, Store> stores; // a variable, field or element stored elsewhere
+        // new values that own memory and aren't stored anywhere: dropped after their statement
+        std::unordered_set<const ast::Expr *> temporaries;
+        std::unordered_set<const ast::CallExpr *> builtin_copies; // s.copy()
+    };
+
+    // A generic function made for one set of types: max<i32>
+    struct Instance {
+        const ast::FunctionDecl *decl;
+        std::vector<const Type *> type_args;
+        const FunctionType *type; // with the types put in
+        Facts facts;
+    };
+
     // Checks that parsed files make sense: names, written types, and the type of every
     // expression, statement and function. All the files of a program are checked together, so a
     // type is the same object in every file that uses it.
@@ -26,6 +57,28 @@ namespace eliz::sema {
         explicit Checker(Diagnostics &diags) : diags_(diags) {}
 
         void check(std::span<const SourceUnit> units);
+
+        // ---- what checking found, for code generation; valid while the checker exists ----
+        // `in` is the generic instance the code belongs to, or null for ordinary code.
+        const Type *type_of(const ast::Expr &expr, const Instance *in = nullptr) const; // the error type if it wasn't checked
+        const Type *type_of(const ast::Decl &decl) const; // a function's, global's or alias's
+        const Type *written_type(const ast::TypeExpr &type, const Instance *in = nullptr) const;
+        const Type *variable_type(const ast::Variable &variable, const Instance *in = nullptr) const;
+        const StructType *struct_type(const ast::StructDecl &decl) const;
+        // the top-level declaration or method a name stands for, with aliases followed; null for
+        // locals and parameters
+        const ast::Decl *declaration_of(const ast::NameExpr &name, const Instance *in = nullptr) const;
+        const ast::FunctionDecl *method_called(const ast::CallExpr &call, const Instance *in = nullptr) const; // p.move(1, 2)
+        const Instance *instance_called(const ast::NameExpr &name, const Instance *in = nullptr) const; // max in max(3, 9)
+        const std::deque<Instance> &instances() const { return instances_; }
+        std::optional<Store> store_of(const ast::Expr &expr, const Instance *in = nullptr) const;
+        bool is_temporary(const ast::Expr &expr, const Instance *in = nullptr) const;
+        bool is_builtin_copy(const ast::CallExpr &call, const Instance *in = nullptr) const;
+
+        // Whether a value of the type owns memory, which is freed when the value is dropped at the
+        // end of its block: a str, or a struct, array or tuple holding one, or with its own drop
+        bool needs_drop(const Type *type) const;
+        const ast::FunctionDecl *drop_method(const Type *type) const; // funct drop(&self), if it has one
 
     private:
         struct FileState;
@@ -82,7 +135,12 @@ namespace eliz::sema {
         bool declare(Scope &scope, Symbol symbol); // false, with an error, if the name is taken there
         void declare_local(Symbol symbol);          // into scope_, warning when it hides a local
         void declare_top_level(const ast::File &file);
-        void declare_generic_params(Scope &scope, const std::vector<ast::GenericParam> &params);
+        // T and U in funct<T, U>. Given types, each name stands for one of them, for checking a
+        // body; without, they stand for themselves, for a signature.
+        void declare_generic_params(Scope &scope, const std::vector<ast::GenericParam> &params,
+                                    const std::vector<const Type *> *bound_to = nullptr);
+        const ast::InterfaceDecl *interface_named(const ast::TypeExpr &type); // Shape in T: Shape
+        void check_implements(const ast::ExtendDecl &extend, const Type *self_type);
 
         // ---- types of declarations ----
         void resolve_struct_fields(const ast::StructDecl &decl);
@@ -93,15 +151,19 @@ namespace eliz::sema {
         const Type *global_type(const ast::VarDecl &global);
 
         // ---- written types ----
-        const Type *resolve_type(const ast::TypeExpr &type);
+        const Type *resolve_type(const ast::TypeExpr &type); // remembers it, then resolve_type_by_kind
+        const Type *resolve_type_by_kind(const ast::TypeExpr &type);
         const Type *resolve_named_type(const ast::NamedType &named);
         const Type *type_named_by(const Symbol &symbol, const ast::NamedType &named);
+        const Type *struct_instance(const ast::StructDecl &decl, const ast::NamedType &named); // Pair<i32, f64>
+        const StructType *instance_of_struct(const ast::StructDecl &decl, const std::vector<const Type *> &args);
         bool report_bad_integer_width(const ast::NamedType &named); // true if it was one
         void report_unknown_type(const ast::NamedType &named);
         void report_not_a_type(const ast::NamedType &named, const Symbol &symbol);
 
         // ---- functions and statements ----
         void check_function(const ast::FunctionDecl &function);
+        void check_function_body(const ast::FunctionDecl &function, const FunctionType &type, Scope &parameters);
         void check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result);
         void check_statement(const ast::Stmt &stmt);
         void check_block(const ast::BlockStmt &block);
@@ -109,6 +171,16 @@ namespace eliz::sema {
         void check_assign(const ast::AssignStmt &assign);
         void check_condition(const ast::Ptr<ast::Expr> &condition);
         void check_return(const ast::ReturnStmt &stmt);
+
+        // ---- ownership ----
+        // expr's value is kept somewhere: a variable, a field, an element, or what's returned
+        void note_stored(const ast::Expr &expr);
+        void decide_moves(); // at the end of a body, when every use of its variables is known
+        void report_implicit_copy(const ast::Expr &expr, std::string what, std::string why,
+                                  std::optional<SourceLocation> used_again);
+        bool has_own_drop(const Type *type) const; // it or something in it has funct drop
+        void check_drop_method(const ast::FunctionDecl &method, const Type *owner);
+        bool is_new_value(const ast::Expr &expr) const; // made here, such as a call's result or an f-string
         bool always_returns(const ast::Stmt &stmt) const;
 
         // ---- expressions: each returns the expression's type; expected, if given, is the type
@@ -126,6 +198,19 @@ namespace eliz::sema {
         const Type *check_unary(const ast::UnaryExpr &unary, const Type *expected);
         const Type *check_binary(const ast::BinaryExpr &binary, const Type *expected);
         const Type *check_call(const ast::CallExpr &call);
+
+        // ---- generics ----
+        const Type *generic_function_value(const ast::FunctionDecl &function, const ast::NameExpr &name);
+        const Type *check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function);
+        // the types written in max!<i64>, or null when one of them is wrong (already reported)
+        std::optional<std::vector<const Type *>> written_type_args(const ast::NameExpr &name, const ast::FunctionDecl &function);
+        // that each type given is what its T: Shape asks for; owner is what the types are for
+        bool check_bounds(const std::vector<ast::GenericParam> &params, std::string_view owner,
+                          const std::vector<const Type *> &args, SourceLocation at);
+        const Instance *instantiate(const ast::FunctionDecl &function, const std::vector<const Type *> &args, SourceLocation at);
+        const Type *substitute(const Type *type, const std::vector<const Type *> &args); // T becomes args[T's index]
+        void report_argument_count(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,
+                                   std::optional<SourceLocation> declared_at);
         const Type *check_member(const ast::MemberExpr &member);
         const Type *check_index(const ast::IndexExpr &index);
         const Type *check_if_expression(const ast::IfExpr &if_expr, const Type *expected);
@@ -133,6 +218,8 @@ namespace eliz::sema {
         const Type *check_construct(const ast::ConstructExpr &construct);
         const Type *check_init_list(const ast::InitListExpr &list, const Type *expected);
         const Type *check_lambda(const ast::LambdaExpr &lambda, const Type *expected);
+        const Type *check_format(const ast::FormatExpr &format);
+        void warn_if_meant_as_format(const ast::StringExpr &literal);
 
         // ---- members: fields, .len, methods, and functions named through a type ----
         void register_method(const Type *owner, const ast::FunctionDecl &function);
@@ -161,7 +248,6 @@ namespace eliz::sema {
         void warn_c_string_conversion(const ast::Expr &expr);
         void report_str_to_c_string(const ast::Expr &expr, std::optional<SourceLocation> wanted_from);
         bool is_assignable(const ast::Expr &target, const Symbol **constant) const;
-        const Type *type_of(const ast::Expr &expr) const; // as already checked; the error type if it wasn't
 
         Diagnostics &diags_;
         TypeContext types_;
@@ -183,13 +269,50 @@ namespace eliz::sema {
         // the functions in each type's extend blocks, in the order written
         std::unordered_map<const Type *, std::vector<const ast::FunctionDecl *>> methods_;
 
-        std::unordered_map<const ast::Expr *, const Type *> expression_types_; // for code generation
+        // for code generation: what ordinary code found, and where it's being written now
+        Facts root_facts_;
+        Facts *facts_ = &root_facts_;
+        const Facts &facts_for(const Instance *in) const { return in ? in->facts : root_facts_; }
+
+        // generics
+        std::deque<Instance> instances_; // a deque, so an Instance never moves: codegen keeps pointers
+        std::map<std::pair<const ast::FunctionDecl *, std::vector<const Type *>>, Instance *> instance_keys_;
+        int instance_depth_ = 0;                         // instances being checked inside each other
+        const ast::NameExpr *calling_ = nullptr;          // the callee being checked, which may leave out its types
+        const ast::FunctionDecl *generic_callee_ = nullptr; // set when that callee is a generic function
+        // which interfaces a type implements, from extend Circle: Shape
+        std::set<std::pair<const Type *, const ast::InterfaceDecl *>> implementations_;
+        std::unordered_map<const ast::GenericParam *, std::vector<const ast::InterfaceDecl *>> bounds_; // T: Shape
+        mutable std::unordered_map<const Type *, bool> needs_drop_; // worked out once for each type
 
         // the function or lambda whose body is being checked
         struct Body {
             const Type *result = nullptr; // null while it's still being worked out from `= expr`
             const ast::TypeExpr *written_result = nullptr;
             int loop_depth = 0;
+
+            // for deciding moves: every read of each local variable, in the order they happen
+            struct Read {
+                std::size_t order;
+                int loop_depth;
+                bool in_defer; // runs at the end of the block, after everything written below it
+                SourceLocation at;
+            };
+            struct Local {
+                int loop_depth = 0;   // where it was declared
+                bool may_own = false; // it was given something other than a literal, so copying it costs
+                std::vector<Read> reads;
+            };
+            struct StoredRead {
+                const ast::NameExpr *name;
+                const ast::Variable *variable;
+                std::size_t order;
+            };
+            std::unordered_map<const ast::Variable *, Local> locals;
+            std::unordered_map<const ast::NameExpr *, std::pair<const ast::Variable *, std::size_t>> reads; // by order
+            std::vector<StoredRead> stored;
+            std::size_t next_order = 0;
+            bool in_defer = false;
         };
         Body body_;
     };

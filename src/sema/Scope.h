@@ -19,6 +19,7 @@ namespace eliz::sema {
         const ast::Decl *decl = nullptr; // the declaration, for top-level names
         const Type *type = nullptr;      // for variables and parameters; others get theirs from decl
         bool is_const = false;
+        const ast::Variable *variable = nullptr; // for local variables, whose uses decide when a value moves
     };
 
     // The names declared in one block, function or file. Looking a name up tries this scope

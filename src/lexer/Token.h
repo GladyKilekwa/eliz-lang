@@ -11,6 +11,7 @@ namespace eliz {
         Integer,
         Float,
         String,
+        FString, // f"x is {x}"
         Char,
         // keywords
         Module,
@@ -88,9 +89,19 @@ namespace eliz {
     };
 
     std::string_view to_string(TokenKind kind);
+    std::string_view spelling(TokenKind kind); // as it's written, "+" for Plus; to_string's name for the rest
 
     // An Integer token's value: "1_000", "0xFF", "0b1010", "0d99". Nullopt if it doesn't fit in 64 bits.
     std::optional<std::uint64_t> integer_value(std::string_view text);
+
+    // A Char token's code point: 'a', '\n', 'é'. The text keeps its quotes.
+    std::uint32_t char_value(std::string_view text);
+
+    // A String token's bytes, with its quotes gone and escapes such as \n turned into the real thing
+    std::string string_value(std::string_view text);
+
+    // Text as written between quotes, with escapes such as \n turned into the real thing
+    std::string unescape(std::string_view inside);
 
     struct Token {
         TokenKind kind;

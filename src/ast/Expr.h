@@ -4,6 +4,8 @@
 #include "ast/Type.h"
 #include "lexer/Token.h"
 #include "support/Diagnostic.h"
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -12,7 +14,7 @@ namespace eliz::ast {
         enum class Kind {
             Integer, Float, String, Char, Bool, Null,
             Name, Unary, Binary, Call, Member, Index,
-            If, Tuple, Construct, InitList, Sizeof, Lambda,
+            If, Tuple, Construct, InitList, Sizeof, Lambda, Format,
         };
 
         const Kind kind;
@@ -45,6 +47,21 @@ namespace eliz::ast {
         std::string_view text;
 
         explicit StringExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    // f"sum is {a + b:.2}!": text and values, in order
+    struct FormatExpr : Expr {
+        struct Part {
+            std::string text;                    // with escapes and {{ }} already turned into what they mean
+            Ptr<Expr> value;                     // null for a text part
+            std::optional<std::uint32_t> decimals; // {x:.2}
+            SourceLocation format_location;      // the :.2, for errors
+        };
+
+        static constexpr auto Kind = Expr::Kind::Format;
+        std::vector<Part> parts;
+
+        explicit FormatExpr(SourceLocation at) : Expr(Kind, at) {}
     };
 
     struct CharExpr : Expr {

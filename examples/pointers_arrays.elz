@@ -15,14 +15,14 @@ funct main() @i32 {
     var x @i32 = 1
     var y @i32 = 2
     swap(&x, &y)                          // & takes the address
-    println("{x} {y}")          // 2 1
+    println(f"{x} {y}")          // 2 1
 
     var numbers @[4]i32 = {10, 20, 30, 40}
     numbers[0] = 5
-    println("{numbers[0] + numbers[3]}")
+    println(f"{numbers[0] + numbers[3]}")
 
     var qr = divmod(17, 5)
     var args @**u8 = null                 // pointer to pointer
-    println("{sizeof @i64} bytes")
+    println(f"{sizeof @i64} bytes")
     return 0
 }

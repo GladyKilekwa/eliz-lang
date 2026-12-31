@@ -108,7 +108,24 @@ namespace eliz::sema {
     }
 
     StructType *TypeContext::new_struct(const ast::StructDecl &decl) {
-        return keep(std::make_unique<StructType>(decl));
+        return keep(std::make_unique<StructType>(decl, std::vector<const Type *>{}));
+    }
+
+    StructType *TypeContext::struct_instance(const ast::StructDecl &decl, const std::vector<const Type *> &args, bool &made) {
+        const auto key = std::make_pair(&decl, args);
+        made = false;
+        if (const auto found = struct_instances_.find(key); found != struct_instances_.end()) return found->second;
+        made = true;
+        StructType *instance = keep(std::make_unique<StructType>(decl, args));
+        struct_instances_[key] = instance;
+        return instance;
+    }
+
+    const TypeParameterType *TypeContext::type_parameter(const ast::GenericParam &param, std::size_t index) {
+        if (const auto found = type_parameters_.find(&param); found != type_parameters_.end()) return found->second;
+        const TypeParameterType *made = keep(std::make_unique<TypeParameterType>(param, index));
+        type_parameters_[&param] = made;
+        return made;
     }
 
     namespace {
@@ -146,8 +163,13 @@ namespace eliz::sema {
                 return "[]" + to_string(*static_cast<const SliceType &>(type).element);
             case Type::Kind::Tuple:
                 return "(" + joined(static_cast<const TupleType &>(type).elements) + ")";
-            case Type::Kind::Struct:
-                return std::string(static_cast<const StructType &>(type).decl.name);
+            case Type::Kind::Struct: {
+                const auto &structure = static_cast<const StructType &>(type);
+                if (structure.type_args.empty()) return std::string(structure.decl.name);
+                return std::format("{}<{}>", structure.decl.name, joined(structure.type_args));
+            }
+            case Type::Kind::TypeParameter:
+                return std::string(static_cast<const TypeParameterType &>(type).param.name);
             case Type::Kind::Function: {
                 const auto &function = static_cast<const FunctionType &>(type);
                 std::string out = "funct(";

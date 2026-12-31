@@ -28,6 +28,7 @@ namespace eliz {
                 case TokenKind::Defer: return Colour::Magenta;
 
                 case TokenKind::String:
+                case TokenKind::FString:
                 case TokenKind::Char: return Colour::Green;
 
                 case TokenKind::Integer:

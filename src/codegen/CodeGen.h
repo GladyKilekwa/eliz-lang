@@ -1,0 +1,181 @@
+#pragma once
+
+#include "ast/Ast.h"
+#include "codegen/Types.h"
+#include "sema/Checker.h"
+#include "support/Diagnostic.h"
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace eliz::codegen {
+    // Turns checked files into one LLVM module: the whole program, the library files included.
+    class CodeGen {
+    public:
+        CodeGen(llvm::LLVMContext &context, const llvm::DataLayout &layout, const sema::Checker &checker,
+                Diagnostics &diags);
+
+        // entry is the file whose main starts the program; runtime is esl/string, which f-strings
+        // are built with (null if it didn't load)
+        std::unique_ptr<llvm::Module> generate(std::span<const sema::SourceUnit> units, const ast::File &entry,
+                                               const ast::File *runtime);
+
+    private:
+        // A variable or parameter: where it's stored, and its type
+        struct Local {
+            llvm::Value *address;
+            const sema::Type *type;
+        };
+
+        // What a block does when it ends: run a defer, or drop a variable that owns memory
+        struct Cleanup {
+            const ast::Stmt *defer = nullptr;
+            llvm::Value *address = nullptr; // the variable to drop, when it isn't a defer
+            const sema::Type *type = nullptr;
+        };
+
+        // One block's names, and its cleanups, in the order they were added
+        struct BlockScope {
+            std::unordered_map<std::string_view, Local> locals;
+            std::vector<Cleanup> cleanups;
+        };
+
+        // A new value that nothing keeps, such as f"..." passed to println: dropped when its
+        // statement is done
+        struct Temporary {
+            llvm::Value *address;
+            const sema::Type *type;
+        };
+
+        struct Loop {
+            llvm::BasicBlock *continue_to; // where continue goes: the condition
+            llvm::BasicBlock *break_to;    // where break goes: after the loop
+            std::size_t scope_depth;       // the scopes outside the loop, which break doesn't leave
+        };
+
+        // The function or lambda being generated. A lambda inside a function gets its own, and the
+        // function's comes back after it.
+        struct FunctionState {
+            llvm::Function *function = nullptr;
+            const sema::Type *result = nullptr;
+            bool reported_generics = false; // once per function is enough
+            std::vector<BlockScope> scopes;
+            std::vector<Loop> loops;
+            std::vector<std::vector<Temporary>> temporaries; // one list for each statement being generated
+        };
+
+        // ---- declarations ----
+        void declare_function(const ast::FunctionDecl &function, std::string name);
+        void declare_global(const ast::VarDecl &global, std::string name);
+        void emit_function(const ast::FunctionDecl &function);
+        void emit_body(const ast::FunctionDecl &function, llvm::Function *into, const sema::FunctionType &type);
+        void emit_instances(); // generic functions, one copy for each set of types
+        void emit_global_initialisers(std::span<const sema::SourceUnit> units);
+        void emit_program_main(const ast::FunctionDecl &main);
+        bool can_generate(const ast::FunctionDecl &function) const;
+
+        // ---- functions and statements ----
+        void begin_function(FunctionState &state, llvm::Function *function, const sema::Type *result);
+        void finish_function();
+        llvm::AllocaInst *create_local(llvm::Type *type, std::string_view name); // in the entry block
+        void declare_local(std::string_view name, llvm::Value *address, const sema::Type *type);
+        const Local *find_local(std::string_view name) const;
+        bool block_is_open() const; // false after a return, break or continue
+        void emit_statement(const ast::Stmt &stmt);
+        void emit_block(const ast::BlockStmt &block);
+        void emit_variable(const ast::Variable &variable);
+        void emit_assign(const ast::AssignStmt &assign);
+        void emit_if(const ast::IfStmt &if_stmt);
+        void emit_while(const ast::WhileStmt &while_stmt);
+        void emit_return(const ast::ReturnStmt &stmt);
+        void run_cleanups_down_to(std::size_t depth); // the cleanups of every scope deeper than depth
+        // Around a statement, a condition, or one side of && or an if: the temporaries made in
+        // between are dropped at the end
+        void begin_temporaries();
+        void end_temporaries();
+
+        // ---- expressions ----
+        llvm::Value *emit_value(const ast::Expr &expr);
+        llvm::Value *emit_value_by_kind(const ast::Expr &expr, const sema::Type &type);
+        llvm::Value *emit_stored(const ast::Expr &expr, const sema::Type &type, sema::Store store); // moved or copied
+        llvm::Value *emit_value_as(const ast::Expr &expr, const sema::Type &type); // converted if it isn't already
+        llvm::Value *emit_address(const ast::Expr &expr); // where a place is; a temporary for any other value
+        llvm::Value *emit_literal(const ast::Expr &expr, const sema::Type &type);
+        llvm::Value *emit_name(const ast::NameExpr &name);
+        llvm::Value *emit_unary(const ast::UnaryExpr &unary);
+        llvm::Value *emit_binary(const ast::BinaryExpr &binary);
+        llvm::Value *emit_logical(const ast::BinaryExpr &binary); // && and ||, which may skip the right side
+        llvm::Value *emit_arithmetic(TokenKind op, llvm::Value *lhs, llvm::Value *rhs, const sema::Type &type);
+        llvm::Value *emit_comparison(TokenKind op, llvm::Value *lhs, llvm::Value *rhs, const sema::Type &type);
+        llvm::Value *emit_call(const ast::CallExpr &call);
+        std::vector<llvm::Value *> emit_arguments(const ast::CallExpr &call, const sema::FunctionType &function,
+                                                  std::size_t first_param);
+        llvm::Value *emit_member(const ast::MemberExpr &member);
+        llvm::Value *emit_if_expression(const ast::IfExpr &if_expr);
+        llvm::Value *emit_tuple(const ast::TupleExpr &tuple);
+        llvm::Value *emit_construct(const ast::ConstructExpr &construct);
+        llvm::Value *emit_init_list(const ast::InitListExpr &list);
+        llvm::Value *emit_lambda(const ast::LambdaExpr &lambda);
+        llvm::Value *emit_format(const ast::FormatExpr &format);
+        void emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part);
+        llvm::Function *builder_method(std::string_view name); // string::Builder's, for f-strings
+        llvm::Value *make_slice(const sema::Type &element, std::span<llvm::Value *const> values);
+        llvm::Value *make_str(llvm::Value *bytes, llvm::Value *count);
+        llvm::Value *c_string_to_str(llvm::Value *c_string); // counts the bytes up to the \0
+
+        // ---- conversions ----
+        llvm::Value *convert(llvm::Value *value, const sema::Type &from, const sema::Type &to);
+        llvm::Value *to_index(llvm::Value *value, const sema::Type &type); // any integer, as an i64
+
+        // A function from the C library, such as strlen, declared the first time it's needed
+        llvm::FunctionCallee c_function(std::string_view name, llvm::Type *result, std::vector<llvm::Type *> params);
+        llvm::Function *str_equal(); // made the first time a == compares two str
+
+        void report_unsupported(std::string_view what, SourceLocation at);
+
+        // ---- memory: values that own it ----
+        // eliz.drop.T frees what a T owns; eliz.copy.T makes a T that owns copies of it. Both take
+        // the value's address, and are made the first time a type needs them.
+        llvm::Function *drop_function(const sema::Type &type);
+        llvm::Function *copy_function(const sema::Type &type);
+        void drop(llvm::Value *address, const sema::Type &type);
+        llvm::Value *str_length(llvm::Value *text); // .len, without the bit that says it owns its bytes
+        void define_builtin(const ast::FunctionDecl &function, llvm::Function *into); // #(builtin) in the library
+
+        // What the checker found, in the generic instance being generated, if any
+        const sema::Type *type_of(const ast::Expr &expr) const { return checker_.type_of(expr, instance_); }
+        const sema::Type *type_of(const ast::Decl &decl) const { return checker_.type_of(decl); }
+        const sema::Type *written_type(const ast::TypeExpr &type) const { return checker_.written_type(type, instance_); }
+        const sema::Type *variable_type(const ast::Variable &variable) const { return checker_.variable_type(variable, instance_); }
+        const ast::Decl *declaration_of(const ast::NameExpr &name) const { return checker_.declaration_of(name, instance_); }
+        const ast::FunctionDecl *method_called(const ast::CallExpr &call) const { return checker_.method_called(call, instance_); }
+        llvm::Function *instance_function(const ast::NameExpr &name) const; // max in max(3, 9); null if it isn't generic
+
+        llvm::LLVMContext &context_;
+        const llvm::DataLayout layout_; // a copy: the target gives out temporaries
+        const sema::Checker &checker_;
+        Diagnostics &diags_;
+        std::unique_ptr<llvm::Module> module_;
+        llvm::IRBuilder<> builder_;
+        TypeLowering types_;
+
+        std::unordered_map<const ast::Decl *, llvm::Function *> functions_; // functions and methods
+        std::unordered_map<const ast::Decl *, llvm::GlobalVariable *> globals_;
+        std::unordered_map<const sema::Instance *, llvm::Function *> instance_functions_;
+        std::unordered_map<const sema::Type *, llvm::Function *> drop_functions_;
+        std::unordered_map<const sema::Type *, llvm::Function *> copy_functions_;
+        std::unordered_map<const ast::Decl *, std::string> name_prefixes_; // app. or io., for instances' names
+        const sema::Instance *instance_ = nullptr; // the generic instance being generated
+        llvm::Function *str_equal_ = nullptr;
+        const ast::File *runtime_ = nullptr;
+        std::unordered_map<std::string_view, llvm::Function *> builder_methods_;
+        llvm::Function *globals_init_ = nullptr; // sets globals whose values aren't known until the program runs
+        FunctionState *current_ = nullptr;
+        std::size_t lambda_count_ = 0;
+    };
+} // namespace eliz::codegen

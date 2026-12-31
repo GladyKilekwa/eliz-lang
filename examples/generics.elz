@@ -15,6 +15,6 @@ funct main() @i32 {
     var m = max(3, 9)                     // T is worked out from the arguments
     var n = max!<i64>(3, 9)               // `!<...>` gives it explicitly
 
-    println("{p.first} {p.second} {m} {n}")
+    println(f"{p.first} {p.second} {m} {n}")
     return 0
 }

@@ -1,5 +1,7 @@
 #include "sema/Checker.h"
 #include "support/String.h"
+#include <algorithm>
+#include <cctype>
 
 #include <array>
 #include <format>
@@ -45,7 +47,6 @@ namespace eliz::sema {
 
             if (const auto *extend = ast::as<ast::ExtendDecl>(&decl)) {
                 const Type *self_type = extend->type ? resolve_type(*extend->type) : types_.error();
-                if (extend->interface) resolve_type(*extend->interface);
                 for (const auto &function : extend->functions) {
                     if (!function) continue;
                     resolve_signature(*function, self_type);
@@ -57,6 +58,12 @@ namespace eliz::sema {
                 for (const auto &function : interface->functions)
                     if (function) resolve_signature(*function, types_.error()); // self's type depends on who implements it
             }
+        });
+
+        // after every signature, so an interface's and its implementations' can be compared
+        in_every_file([&](const ast::Decl &decl) {
+            const auto *extend = ast::as<ast::ExtendDecl>(&decl);
+            if (extend && extend->interface && extend->type) check_implements(*extend, written_type(*extend->type));
         });
 
         in_every_file([&](const ast::Decl &decl) {
@@ -313,11 +320,19 @@ namespace eliz::sema {
         }
     }
 
-    void Checker::declare_generic_params(Scope &scope, const std::vector<ast::GenericParam> &params) {
-        for (const auto &param : params) {
-            declare(scope, Symbol{.kind = Symbol::Kind::TypeParameter, .name = param.name, .location = param.location});
+    void Checker::declare_generic_params(Scope &scope, const std::vector<ast::GenericParam> &params,
+                                         const std::vector<const Type *> *bound_to) {
+        for (std::size_t i = 0; i < params.size(); ++i) {
+            const auto &param = params[i];
+            const Type *type = bound_to ? (*bound_to)[i] : types_.type_parameter(param, i);
+            declare(scope, Symbol{.kind = Symbol::Kind::TypeParameter, .name = param.name, .location = param.location, .type = type});
+            if (bound_to) continue; // its bounds were already found, with the signature
+
+            auto &bounds = bounds_[&param];
+            bounds.clear();
             for (const auto &constraint : param.constraints)
-                if (constraint) resolve_type(*constraint);
+                if (constraint)
+                    if (const ast::InterfaceDecl *interface = interface_named(*constraint)) bounds.push_back(interface);
         }
     }
 
@@ -460,6 +475,12 @@ namespace eliz::sema {
     // ---- written types ----------------------------------------------------------------------------
 
     const Type *Checker::resolve_type(const ast::TypeExpr &type) {
+        const Type *resolved = resolve_type_by_kind(type);
+        facts_->written_types[&type] = resolved;
+        return resolved;
+    }
+
+    const Type *Checker::resolve_type_by_kind(const ast::TypeExpr &type) {
         // the parser leaves null where it gave up; those already have an error
         const auto resolve = [&](const ast::Ptr<ast::TypeExpr> &part) -> const Type * {
             if (!part) return types_.error();
@@ -539,7 +560,7 @@ namespace eliz::sema {
         switch (symbol.kind) {
             case Symbol::Kind::Struct: {
                 const auto *decl = ast::as<ast::StructDecl>(symbol.decl);
-                if (!decl->generic_params.empty()) return types_.error(); // generics come later
+                if (!decl->generic_params.empty() || !named.generic_args.empty()) return struct_instance(*decl, named);
                 return struct_types_.at(decl);
             }
             case Symbol::Kind::Alias: {
@@ -547,9 +568,14 @@ namespace eliz::sema {
                 if (!alias->type) break; // alias print = io::println names a function
                 return alias_type(*alias);
             }
-            case Symbol::Kind::Interface:
             case Symbol::Kind::TypeParameter:
-                return types_.error(); // interfaces as types, and generics, come later
+                return symbol.type;
+            case Symbol::Kind::Interface:
+                diags_.report(Diagnostic::error("interface-as-type", std::format("'{}' is an interface, not a type", symbol.name))
+                                  .primary(named.location)
+                                  .because("a value needs one exact type; interfaces as types come later")
+                                  .suggest(std::format("take any type that is one: funct<T: {}>(value @T)", symbol.name)));
+                return types_.error();
             case Symbol::Kind::Variable:
             case Symbol::Kind::Parameter:
             case Symbol::Kind::Global:
@@ -646,10 +672,12 @@ namespace eliz::sema {
             const Type *value_type = check_expression(*variable.value, type);
             if (type) require(*variable.value, value_type, type, variable.type->location);
             else type = value_type;
+            note_stored(*variable.value);
         }
         if (!type) type = types_.error(); // the parser already said it needs a type or a value
 
         globals_being_resolved_.erase(&global);
+        facts_->variable_types[&global.variable] = type;
 
         decl_types_[&global] = type;
         return type;
@@ -659,42 +687,43 @@ namespace eliz::sema {
 
     void Checker::check_function(const ast::FunctionDecl &function) {
         if (!function.body) return; // declared only, as with C functions
-        const auto *type = static_cast<const FunctionType *>(decl_types_.at(&function));
+        if (!function.generic_params.empty()) return; // checked for each set of types it's used with
 
-        // The type parameters and parameters live in their own scope, around the body's block.
-        // Their written types were already checked with the signature.
+        // The parameters live in their own scope, around the body's block. Their written types
+        // were already checked with the signature.
         Scope parameters(scope_);
         Scope *outer = scope_;
         scope_ = &parameters;
+        check_function_body(function, static_cast<const FunctionType &>(*decl_types_.at(&function)), parameters);
+        scope_ = outer;
+    }
 
-        for (const auto &generic : function.generic_params)
-            declare(parameters, Symbol{.kind = Symbol::Kind::TypeParameter, .name = generic.name, .location = generic.location});
+    void Checker::check_function_body(const ast::FunctionDecl &function, const FunctionType &type, Scope &parameters) {
         for (std::size_t i = 0; i < function.params.size(); ++i) {
             const auto &param = function.params[i];
             declare(parameters, Symbol{.kind = Symbol::Kind::Parameter,
                                        .name = param.name,
                                        .location = param.name_location,
-                                       .type = type->params[i]});
+                                       .type = type.params[i]});
         }
 
-        check_body(*function.body, type->result, function.return_type.get());
+        check_body(*function.body, type.result, function.return_type.get());
 
-        if (!is_void(type->result) && !always_returns(*function.body)) {
+        if (!is_void(type.result) && !always_returns(*function.body)) {
             auto error = Diagnostic::error("missing-return",
                                            std::format("'{}' can reach its end without returning a value", function.name))
                              .primary(function.name_location);
             if (function.return_type)
-                error.related(function.return_type->location, std::format("it returns '{}'", to_string(*type->result)));
+                error.related(function.return_type->location, std::format("it returns '{}'", to_string(*type.result)));
             diags_.report(std::move(error.suggest("add a return at the end")));
         }
-
-        scope_ = outer;
     }
 
     void Checker::check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result) {
         const Body outer = body_;
         body_ = Body{.result = result, .written_result = written_result, .loop_depth = 0};
         check_statement(body);
+        decide_moves();
         body_ = outer;
     }
 
@@ -767,7 +796,9 @@ namespace eliz::sema {
                 break;
             case ast::Stmt::Kind::Defer: {
                 const auto &body = ast::as<ast::DeferStmt>(&stmt)->body;
+                const bool outer_in_defer = std::exchange(body_.in_defer, true);
                 if (body) check_statement(*body);
+                body_.in_defer = outer_in_defer;
                 break;
             }
             case ast::Stmt::Kind::Break:
@@ -796,18 +827,34 @@ namespace eliz::sema {
             }
         }
         if (!type) type = types_.error(); // the parser already said it needs a type or a value
+        facts_->variable_types[&variable] = type;
+        if (variable.value) note_stored(*variable.value);
 
+        const bool is_literal = !variable.value || variable.value->kind == ast::Expr::Kind::String ||
+                                variable.value->kind == ast::Expr::Kind::Construct;
+        body_.locals[&variable] = Body::Local{.loop_depth = body_.loop_depth, .may_own = !is_literal, .reads = {}};
         declare_local(Symbol{.kind = Symbol::Kind::Variable,
                              .name = variable.name,
                              .location = variable.name_location,
                              .type = type,
-                             .is_const = variable.is_const});
+                             .is_const = variable.is_const,
+                             .variable = &variable});
     }
 
     void Checker::check_assign(const ast::AssignStmt &assign) {
         if (!assign.target || !assign.value) return;
         const Type *target = check_expression(*assign.target);
         const Type *value = check_expression(*assign.value, target);
+
+        // s = ... writes s; it doesn't read what was there, so it doesn't keep s from moving earlier
+        if (const auto *name = ast::as<ast::NameExpr>(assign.target.get()); name && assign.op == TokenKind::Eq) {
+            if (const auto read = body_.reads.find(name); read != body_.reads.end()) {
+                auto &local = body_.locals[read->second.first];
+                std::erase_if(local.reads, [&](const Body::Read &r) { return r.order == read->second.second; });
+                if (assign.value->kind != ast::Expr::Kind::String) local.may_own = true;
+                body_.reads.erase(read);
+            }
+        }
 
         const Symbol *constant = nullptr;
         if (!is_assignable(*assign.target, &constant)) {
@@ -824,12 +871,13 @@ namespace eliz::sema {
         }
 
         if (assign.op != TokenKind::Eq && !is_error(target) && !is_number(target)) {
-            diags_.report(Diagnostic::error("bad-operand", std::format("'{}=' needs a number, but this is '{}'",
-                                                                       eliz::to_string(assign.op), to_string(*target)))
+            diags_.report(Diagnostic::error("bad-operand", std::format("'{}' needs a number, but this is '{}'",
+                                                                       spelling(assign.op), to_string(*target)))
                               .primary(assign.target->span));
             return;
         }
         require(*assign.value, value, target);
+        note_stored(*assign.value);
     }
 
     void Checker::check_condition(const ast::Ptr<ast::Expr> &condition) {
@@ -853,6 +901,7 @@ namespace eliz::sema {
         // a lambda written `= expr` without a return type takes the type of what it returns
         if (!body_.result) {
             body_.result = stmt.value ? check_expression(*stmt.value) : types_.void_type();
+            if (stmt.value) note_stored(*stmt.value);
             return;
         }
 
@@ -879,13 +928,15 @@ namespace eliz::sema {
         }
         const Type *value = check_expression(*stmt.value, body_.result);
         require(*stmt.value, value, body_.result, written);
+        note_stored(*stmt.value);
     }
 
     // ---- expressions --------------------------------------------------------------------------
 
     const Type *Checker::check_expression(const ast::Expr &expr, const Type *expected) {
         const Type *type = check_by_kind(expr, expected);
-        expression_types_[&expr] = type;
+        facts_->expression_types[&expr] = type;
+        if (!is_error(type) && is_new_value(expr) && needs_drop(type)) facts_->temporaries.insert(&expr);
         return type;
     }
 
@@ -902,6 +953,7 @@ namespace eliz::sema {
                 if (expected && expected->kind == Type::Kind::Float) return expected;
                 return types_.builtin("f64");
             case ast::Expr::Kind::String:
+                warn_if_meant_as_format(*ast::as<ast::StringExpr>(&expr));
                 // a string literal always ends in \0, so it also works as a C string
                 if (expected && expected == types_.pointer_to(types_.builtin("u8"))) return expected;
                 return types_.str();
@@ -938,8 +990,76 @@ namespace eliz::sema {
             }
             case ast::Expr::Kind::Lambda:
                 return check_lambda(*ast::as<ast::LambdaExpr>(&expr), expected);
+            case ast::Expr::Kind::Format:
+                return check_format(*ast::as<ast::FormatExpr>(&expr));
         }
         return types_.error();
+    }
+
+    // Numbers, bool, rune and str can go in an f-string. Anything else needs saying how it
+    // looks as text, which is for later: interfaces will let a type say that.
+    const Type *Checker::check_format(const ast::FormatExpr &format) {
+        bool has_value = false;
+        for (const auto &part : format.parts) {
+            if (!part.value) continue;
+            has_value = true;
+            const Type *type = check_expression(*part.value, nullptr);
+            if (type->kind == Type::Kind::Error) continue;
+
+            const bool can_be_text = type->kind == Type::Kind::Integer || type->kind == Type::Kind::Float ||
+                                     type->kind == Type::Kind::Bool || type->kind == Type::Kind::Rune ||
+                                     type == types_.str();
+            if (!can_be_text) {
+                auto error = Diagnostic::error("cant-format", std::format("A '{}' can't go in an f-string", to_string(*type)))
+                                 .primary(part.value->span.length ? part.value->span : part.value->location,
+                                          std::format("this is a '{}'", to_string(*type)))
+                                 .because("only numbers, bool, rune and str can be turned into text, for now");
+                if (type->kind == Type::Kind::Struct) error.suggest("put its fields in one by one, such as {p.x}");
+                if (type == types_.pointer_to(types_.builtin("u8"))) error.suggest("if it's a C string, make it a str with @str(...)");
+                diags_.report(std::move(error));
+                continue;
+            }
+            if (part.decimals && type->kind != Type::Kind::Float) {
+                diags_.report(Diagnostic::error("bad-format", std::format("Decimals are only for floats, not '{}'", to_string(*type)))
+                           .primary(part.format_location)
+                           .fix("leave it out", {Edit{part.format_location, ""}}));
+            }
+        }
+
+        if (!has_value) {
+            SourceLocation f = format.location;
+            f.length = 1;
+            diags_.report(Diagnostic::warning("plain-f-string", "This f-string has nothing to fill in")
+                       .primary(f)
+                       .because("without a {value} in it, it's the same text as a plain string, which costs nothing to make")
+                       .fix("make it a plain string", {Edit{f, ""}}));
+        }
+        return types_.str();
+    }
+
+    // "x is {x}" where x is a variable: almost always a forgotten f
+    void Checker::warn_if_meant_as_format(const ast::StringExpr &literal) {
+        const std::string_view text = literal.text;
+        for (std::size_t open = text.find('{'); open != std::string_view::npos; open = text.find('{', open + 1)) {
+            std::size_t end = open + 1;
+            while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) ++end;
+            const std::string_view name = text.substr(open + 1, end - open - 1);
+            const bool closes = end < text.size() && (text[end] == '}' || text[end] == '.' || text[end] == ':');
+            if (name.empty() || !closes) continue;
+
+            const Symbol *symbol = scope_->find(name);
+            const bool is_value = symbol && (symbol->kind == Symbol::Kind::Variable || symbol->kind == Symbol::Kind::Parameter ||
+                                             symbol->kind == Symbol::Kind::Global);
+            if (!is_value) continue;
+
+            SourceLocation quote = literal.location;
+            quote.length = 0;
+            diags_.report(Diagnostic::warning("missing-f", std::format("'{{{}}}' is printed as it is, not filled in", name))
+                       .primary(literal.location)
+                       .because("only an f-string fills in values; a plain string is just its text")
+                       .fix("make it an f-string", {Edit{quote, "f"}}));
+            return;
+        }
     }
 
     namespace {
@@ -954,39 +1074,6 @@ namespace eliz::sema {
             const std::uint64_t limit = std::uint64_t{1} << (type.bits - 1); // an i8 goes from -128 to 127
             if (negated) return value <= limit;
             return value < limit;
-        }
-
-        // The code point in a character literal such as 'a', '\n' or 'é'; the text keeps its quotes.
-        std::uint32_t rune_value(std::string_view text) {
-            const std::string_view inside = text.substr(1, text.size() - 2);
-            if (inside.size() == 2 && inside[0] == '\\') {
-                switch (inside[1]) {
-                    case 'n': return '\n';
-                    case 't': return '\t';
-                    case 'r': return '\r';
-                    case '0': return 0;
-                    default: return static_cast<unsigned char>(inside[1]); // \\ \' \"
-                }
-            }
-
-            // UTF-8: the first byte says how many follow, and each one after it adds 6 bits
-            const auto first = static_cast<unsigned char>(inside[0]);
-            if (first < 0x80) return first;
-            std::uint32_t value = 0;
-            std::size_t following = 0;
-            if ((first >> 5) == 0b110) {
-                value = first & 0x1F;
-                following = 1;
-            } else if ((first >> 4) == 0b1110) {
-                value = first & 0x0F;
-                following = 2;
-            } else {
-                value = first & 0x07;
-                following = 3;
-            }
-            for (std::size_t i = 1; i <= following && i < inside.size(); ++i)
-                value = (value << 6) | (static_cast<unsigned char>(inside[i]) & 0x3F);
-            return value;
         }
 
         // Literals whose type depends on where they're used: 1 can be an i8 or an f64.
@@ -1042,7 +1129,7 @@ namespace eliz::sema {
         // 'a' can also be a u8 or an i32, as long as the character fits
         if (expected && expected->kind == Type::Kind::Integer) {
             const auto &integer = static_cast<const IntegerType &>(*expected);
-            if (fits(rune_value(literal.text), false, integer)) return expected;
+            if (fits(char_value(literal.text), false, integer)) return expected;
         }
         return types_.rune();
     }
@@ -1124,13 +1211,32 @@ namespace eliz::sema {
                                       .suggest(std::format("pass '{}' in as a parameter", text)));
                     return types_.error();
                 }
+                if (symbol.variable) {
+                    const std::size_t order = body_.next_order++;
+                    body_.locals[symbol.variable].reads.push_back(
+                        Body::Read{.order = order, .loop_depth = body_.loop_depth, .in_defer = body_.in_defer, .at = name.location});
+                    body_.reads[&name] = {symbol.variable, order};
+                }
                 return symbol.type;
             case Symbol::Kind::Global:
+                facts_->declarations[&name] = symbol.decl;
                 return global_type(*ast::as<ast::VarDecl>(symbol.decl));
-            case Symbol::Kind::Function:
+            case Symbol::Kind::Function: {
+                const auto *function = ast::as<ast::FunctionDecl>(symbol.decl);
+                if (function && !function->generic_params.empty()) return generic_function_value(*function, name);
+                facts_->declarations[&name] = symbol.decl;
                 return decl_types_.at(symbol.decl);
+            }
             case Symbol::Kind::Alias:
-                if (const auto *alias = ast::as<ast::AliasDecl>(symbol.decl); !alias->type) return alias_value(*alias);
+                if (const auto *alias = ast::as<ast::AliasDecl>(symbol.decl); !alias->type) {
+                    // print = io::print: what this name means is what the alias's target means
+                    const Type *type = alias_value(*alias);
+                    // an alias is resolved once, at the top level, so its target is with ordinary code's
+                    const auto &top_level = root_facts_.declarations;
+                    if (const auto target = top_level.find(alias->target.get()); target != top_level.end())
+                        facts_->declarations[&name] = target->second;
+                    return type;
+                }
                 [[fallthrough]];
             case Symbol::Kind::Struct:
             case Symbol::Kind::Interface:
@@ -1148,7 +1254,7 @@ namespace eliz::sema {
         // -128 is checked as one number, so it can be the smallest i8
         if (unary.op == TokenKind::Minus && unary.operand && unary.operand->kind == ast::Expr::Kind::Integer) {
             const Type *type = check_integer_literal(*ast::as<ast::IntegerExpr>(unary.operand.get()), expected, &unary);
-            expression_types_[unary.operand.get()] = type;
+            facts_->expression_types[unary.operand.get()] = type;
             return type;
         }
 
@@ -1219,7 +1325,7 @@ namespace eliz::sema {
                 const Type *type = check_child(*side, types_.bool_type());
                 if (*side && !is_error(type) && type != types_.bool_type())
                     diags_.report(Diagnostic::error("bad-operand", std::format("'{}' needs a 'bool' on each side, but this is '{}'",
-                                                                               eliz::to_string(op), to_string(*type)))
+                                                                               spelling(op), to_string(*type)))
                                       .primary((*side)->span)
                                       .related(binary.location, "this operator"));
             }
@@ -1261,7 +1367,7 @@ namespace eliz::sema {
             const bool fine = needs_integers ? is_integer(type) : is_number(type);
             if (fine) continue;
             const std::string_view needs = needs_integers ? "integers" : "numbers";
-            diags_.report(Diagnostic::error("bad-operand", std::format("'{}' needs {}, but this is '{}'", eliz::to_string(op),
+            diags_.report(Diagnostic::error("bad-operand", std::format("'{}' needs {}, but this is '{}'", spelling(op),
                                                                        needs, to_string(*type)))
                               .primary(side->span)
                               .related(binary.location, "this operator"));
@@ -1286,15 +1392,41 @@ namespace eliz::sema {
         if (const auto *member = ast::as<ast::MemberExpr>(call.callee.get())) {
             const Type *object = check_child(member->object);
             const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
+            if (member->member == "drop" && needs_drop(owner)) {
+                diags_.report(Diagnostic::error("drop-by-hand", "drop runs by itself, at the end of the value's block")
+                                  .primary(member->member_location)
+                                  .because("calling it here as well would free the same memory twice")
+                                  .suggest("to drop it sooner, put it in a smaller { } block"));
+                return types_.error();
+            }
+            if (member->member == "copy" && call.args.empty() && needs_drop(owner) && !find_method(owner, "copy")) {
+                if (has_own_drop(owner)) {
+                    diags_.report(Diagnostic::error("cant-copy", std::format("a '{}' can't be copied", to_string(*owner)))
+                                      .primary(member->member_location)
+                                      .because("it has its own drop, so a copy would close or free the same thing twice")
+                                      .suggest("give it a funct copy(self) that knows how, or pass a pointer to it"));
+                    return types_.error();
+                }
+                facts_->builtin_copies.insert(&call);
+                facts_->expression_types[member] = types_.function({}, owner);
+                return owner;
+            }
             if (const ast::FunctionDecl *method = find_method(owner, member->member)) {
+                facts_->methods_called[&call] = method;
                 const Type *result = check_method_call(call, *member, object, *method);
-                expression_types_[member] = decl_types_.at(method);
+                facts_->expression_types[member] = decl_types_.at(method);
                 return result;
             }
             callee = member_type(*member, object); // a field that holds a function
-            expression_types_[member] = callee;
+            facts_->expression_types[member] = callee;
         } else {
+            // max(3, 9) may leave out max's types: they're worked out from the arguments
+            const auto *callee_name = ast::as<ast::NameExpr>(call.callee.get());
+            calling_ = callee_name;
             callee = check_child(call.callee);
+            calling_ = nullptr;
+            if (const ast::FunctionDecl *generic = std::exchange(generic_callee_, nullptr))
+                return check_generic_call(call, *callee_name, *generic);
         }
 
         if (is_error(callee)) {
@@ -1320,23 +1452,28 @@ namespace eliz::sema {
         return function->result;
     }
 
-    void Checker::check_arguments(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,
-                                  std::optional<SourceLocation> declared_at) {
+    void Checker::report_argument_count(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,
+                                        std::optional<SourceLocation> declared_at) {
         const std::size_t variadic = function.is_variadic ? 1 : 0;
         const std::size_t fixed = function.params.size() - first_param - variadic;
         const bool takes_more = function.is_variadic || function.is_c_variadic;
         const bool too_few = call.args.size() < fixed;
         const bool too_many = call.args.size() > fixed && !takes_more;
+        if (!too_few && !too_many) return;
 
-        if (too_few || too_many) {
-            const std::string_view at_least = takes_more ? "at least " : "";
-            const std::string_view plural = fixed == 1 ? "" : "s";
-            auto error = Diagnostic::error("argument-count", std::format("this takes {}{} argument{}, but got {}", at_least,
-                                                                         fixed, plural, call.args.size()))
-                             .primary(call.span);
-            if (declared_at) error.related(*declared_at, "declared here");
-            diags_.report(std::move(error));
-        }
+        const std::string_view at_least = takes_more ? "at least " : "";
+        const std::string_view plural = fixed == 1 ? "" : "s";
+        auto error = Diagnostic::error("argument-count", std::format("this takes {}{} argument{}, but got {}", at_least,
+                                                                     fixed, plural, call.args.size()))
+                         .primary(call.span);
+        if (declared_at) error.related(*declared_at, "declared here");
+        diags_.report(std::move(error));
+    }
+
+    void Checker::check_arguments(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,
+                                  std::optional<SourceLocation> declared_at) {
+        report_argument_count(call, function, first_param, declared_at);
+        const std::size_t fixed = function.params.size() - first_param - (function.is_variadic ? 1 : 0);
 
         for (std::size_t i = 0; i < call.args.size(); ++i) {
             const Type *wanted = nullptr;
@@ -1379,6 +1516,7 @@ namespace eliz::sema {
             return;
         }
         methods_[owner].push_back(&function);
+        if (function.name == "drop") check_drop_method(function, owner);
     }
 
     const ast::FunctionDecl *Checker::find_method(const Type *owner, std::string_view name) const {
@@ -1488,6 +1626,14 @@ namespace eliz::sema {
         const auto *function = static_cast<const FunctionType *>(decl_types_.at(&method));
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
         check_method_is_visible(method, member.member_location);
+        if (!method.generic_params.empty()) {
+            diags_.report(Diagnostic::error("not-supported", "methods with their own types can't be called yet")
+                              .primary(member.member_location)
+                              .related(method.name_location, "it has its own <...>")
+                              .because("generic functions work; generic methods come later"));
+            for (const auto &arg : call.args) check_child(arg);
+            return types_.error();
+        }
 
         // Point::origin() belongs to the type: there's no value for self
         if (!has_self(method)) {
@@ -1568,6 +1714,7 @@ namespace eliz::sema {
 
         if (const ast::FunctionDecl *method = find_method(type, function)) {
             check_method_is_visible(*method, name.span);
+            facts_->declarations[&name] = method;
             return decl_types_.at(method);
         }
 
@@ -1651,6 +1798,11 @@ namespace eliz::sema {
 
         if (is_error(then_type)) return else_type;
         if (if_expr.else_value) require(*if_expr.else_value, else_type, then_type, if_expr.then_value->span);
+        // the if gives a new value, so each side's is kept in it
+        if (needs_drop(then_type)) {
+            if (if_expr.then_value) note_stored(*if_expr.then_value);
+            if (if_expr.else_value) note_stored(*if_expr.else_value);
+        }
         return then_type;
     }
 
@@ -1663,6 +1815,7 @@ namespace eliz::sema {
             const Type *wanted = nullptr;
             if (expected_tuple && i < expected_tuple->elements.size()) wanted = expected_tuple->elements[i];
             elements.push_back(check_child(tuple.elements[i], wanted));
+            if (tuple.elements[i]) note_stored(*tuple.elements[i]);
         }
         return types_.tuple_of(std::move(elements));
     }
@@ -1703,10 +1856,22 @@ namespace eliz::sema {
             return type;
         }
 
-        // @str(p) reads a C string; on purpose, so no warning
+        // @str(p) reads a C string, on purpose, so no warning. @str(bytes, count) is made from
+        // the bytes as they are, with no \0 needed.
+        if (type == types_.str() && construct.args.size() == 2) {
+            const Type *bytes_type = types_.pointer_to(types_.builtin("u8"));
+            const Type *count_type = types_.builtin("u64");
+            const Type *bytes = check_child(construct.args[0], bytes_type);
+            const Type *count = check_child(construct.args[1], count_type);
+            if (construct.args[0]) require(*construct.args[0], bytes, bytes_type);
+            if (construct.args[1]) require(*construct.args[1], count, count_type);
+            return type;
+        }
         if (type == types_.str()) {
             if (construct.args.size() != 1) {
-                wrong_count(1);
+                diags_.report(Diagnostic::error("argument-count", "@str(...) takes a C string, or bytes and a count")
+                                  .primary(construct.span)
+                                  .suggest("@str(c_string), or @str(bytes, count)"));
                 check_args_quietly();
                 return type;
             }
@@ -1746,6 +1911,7 @@ namespace eliz::sema {
             for (std::size_t i = 0; i < fields.size(); ++i) {
                 const Type *value = check_child(construct.args[i], fields[i].type);
                 if (construct.args[i]) require(*construct.args[i], value, fields[i].type, fields[i].location);
+                if (construct.args[i]) note_stored(*construct.args[i]);
             }
             return type;
         }
@@ -1829,6 +1995,7 @@ namespace eliz::sema {
                 const Type *wanted = field ? field->type : nullptr;
                 const Type *value = check_child(element.value, wanted);
                 if (wanted && element.value) require(*element.value, value, wanted, field->location);
+                if (element.value) note_stored(*element.value);
             }
 
             if (!by_name && list.elements.size() > fields.size()) {
@@ -1854,7 +2021,17 @@ namespace eliz::sema {
                                                 : static_cast<const SliceType *>(type)->element;
             for (const auto &element : list.elements) {
                 const Type *value = check_child(element.value, element_type);
-                if (element.value) require(*element.value, value, element_type);
+                if (!element.value) continue;
+                require(*element.value, value, element_type);
+                if (is_array) {
+                    note_stored(*element.value);
+                } else if (needs_drop(element_type) && is_new_value(*element.value)) {
+                    diags_.report(Diagnostic::error("slice-of-new", std::format("a new '{}' can't be kept in a slice", to_string(*element_type)))
+                                      .primary(element.value->span.length ? element.value->span : element.value->location)
+                                      .because("a slice only points at values kept somewhere else, so this one would be gone after this line")
+                                      .suggest(std::format("make it an array, as in @[{}]{}, or put it in a variable first", list.elements.size(),
+                                                           to_string(*element_type))));
+                }
             }
             if (is_array && list.elements.size() != static_cast<const ArrayType *>(type)->length) {
                 diags_.report(Diagnostic::error("array-length", std::format("'{}' holds {} values, but got {}", to_string(*type),
@@ -1915,6 +2092,7 @@ namespace eliz::sema {
         const Body outer_body = body_;
         body_ = Body{.result = result, .written_result = lambda.return_type.get(), .loop_depth = 0};
         if (lambda.body) check_statement(*lambda.body);
+        decide_moves();
         if (!body_.result) body_.result = types_.void_type();
         result = body_.result;
         body_ = outer_body;
@@ -2066,9 +2244,711 @@ namespace eliz::sema {
         }
     }
 
-    const Type *Checker::type_of(const ast::Expr &expr) const {
-        const auto found = expression_types_.find(&expr);
-        if (found == expression_types_.end()) return types_.error();
+    // ---- ownership --------------------------------------------------------------------------
+
+    bool Checker::needs_drop(const Type *type) const {
+        if (const auto known = needs_drop_.find(type); known != needs_drop_.end()) return known->second;
+        needs_drop_[type] = false; // for now, in case it points back at itself
+
+        bool result = false;
+        switch (type->kind) {
+            case Type::Kind::Str:
+                result = true;
+                break;
+            case Type::Kind::Array:
+                result = needs_drop(static_cast<const ArrayType *>(type)->element);
+                break;
+            case Type::Kind::Tuple:
+                result = std::ranges::any_of(static_cast<const TupleType *>(type)->elements, [&](const Type *e) { return needs_drop(e); });
+                break;
+            case Type::Kind::Struct: {
+                const auto *structure = static_cast<const StructType *>(type);
+                result = drop_method(type) ||
+                         std::ranges::any_of(structure->fields, [&](const auto &field) { return needs_drop(field.type); });
+                break;
+            }
+            default:
+                break; // numbers, pointers and slices own nothing: a slice only points at its values
+        }
+        needs_drop_[type] = result;
+        return result;
+    }
+
+    const ast::FunctionDecl *Checker::drop_method(const Type *type) const {
+        return type->kind == Type::Kind::Struct ? find_method(type, "drop") : nullptr;
+    }
+
+    bool Checker::has_own_drop(const Type *type) const {
+        switch (type->kind) {
+            case Type::Kind::Array: return has_own_drop(static_cast<const ArrayType *>(type)->element);
+            case Type::Kind::Tuple:
+                return std::ranges::any_of(static_cast<const TupleType *>(type)->elements, [&](const Type *e) { return has_own_drop(e); });
+            case Type::Kind::Struct:
+                return drop_method(type) || std::ranges::any_of(static_cast<const StructType *>(type)->fields,
+                                                                [&](const auto &field) { return has_own_drop(field.type); });
+            default: return false;
+        }
+    }
+
+    void Checker::check_drop_method(const ast::FunctionDecl &method, const Type *owner) {
+        const bool takes_self_only = method.params.size() == 1 && method.params[0].is_self && method.params[0].by_reference;
+        const bool returns_nothing = !method.return_type;
+        if (takes_self_only && returns_nothing && method.generic_params.empty()) return;
+        diags_.report(Diagnostic::error("bad-drop", "drop has to be funct drop(&self)")
+                          .primary(method.name_location)
+                          .because(std::format("it runs by itself when a '{}' goes away, so nothing can be passed to it or "
+                                               "come back from it",
+                                               to_string(*owner))));
+    }
+
+    bool Checker::is_new_value(const ast::Expr &expr) const {
+        switch (expr.kind) {
+            case ast::Expr::Kind::Call:
+            case ast::Expr::Kind::Format:
+            case ast::Expr::Kind::Tuple:
+            case ast::Expr::Kind::If:
+                return true;
+            case ast::Expr::Kind::InitList: {
+                const auto found = facts_->expression_types.find(&expr);
+                return found != facts_->expression_types.end() && found->second->kind != Type::Kind::Slice;
+            }
+            case ast::Expr::Kind::Construct: {
+                // @str(p) only borrows C's text; @Point(...) is a new struct
+                const auto found = facts_->expression_types.find(&expr);
+                return found != facts_->expression_types.end() && found->second->kind != Type::Kind::Str;
+            }
+            default:
+                return false;
+        }
+    }
+
+    void Checker::note_stored(const ast::Expr &expr) {
+        const auto found = facts_->expression_types.find(&expr);
+        if (found == facts_->expression_types.end()) return;
+        const Type *type = found->second;
+        if (is_error(type) || !needs_drop(type)) return;
+
+        if (is_new_value(expr)) {
+            facts_->temporaries.erase(&expr); // kept, so it isn't dropped after the statement
+            return;
+        }
+
+        const auto cant_copy = [&] {
+            diags_.report(Diagnostic::error("cant-copy", std::format("a '{}' can't be copied", to_string(*type)))
+                              .primary(expr.span.length ? expr.span : expr.location)
+                              .because("it has its own drop, so a copy would close or free the same thing twice")
+                              .suggest("use it here for the last time, so it's handed over, or pass a pointer to it"));
+        };
+
+        switch (expr.kind) {
+            case ast::Expr::Kind::String:
+            case ast::Expr::Kind::Construct:
+                return; // a literal, or text borrowed from C: nothing to free, so nothing to copy
+
+            case ast::Expr::Kind::Name: {
+                const auto &name = *ast::as<ast::NameExpr>(&expr);
+                if (const auto read = body_.reads.find(&name); read != body_.reads.end()) {
+                    // a local: handed over if this is its last use, which is only known at the end
+                    body_.stored.push_back(Body::StoredRead{.name = &name, .variable = read->second.first, .order = read->second.second});
+                    return;
+                }
+                facts_->stores[&expr] = Store::Copy;
+                if (has_own_drop(type)) return cant_copy();
+                const Symbol *symbol = name.path.size() == 1 ? scope_->find(name.path[0]) : nullptr;
+                const std::string quoted = std::format("'{}'", name.path.back());
+                if (symbol && symbol->kind == Symbol::Kind::Parameter) {
+                    report_implicit_copy(expr, quoted, std::format("{} is lent by the caller, so it can't be handed on", quoted),
+                                         std::nullopt);
+                } else if (!symbol || symbol->kind == Symbol::Kind::Global) {
+                    report_implicit_copy(expr, quoted, std::format("{} is a global, which keeps its own", quoted), std::nullopt);
+                }
+                return;
+            }
+
+            default: {
+                // p.name, list[0], *p: part of something else, which keeps its own
+                facts_->stores[&expr] = Store::Copy;
+                if (has_own_drop(type)) return cant_copy();
+                const ast::Expr *whole = nullptr;
+                if (const auto *member = ast::as<ast::MemberExpr>(&expr)) whole = member->object.get();
+                if (const auto *index = ast::as<ast::IndexExpr>(&expr)) whole = index->object.get();
+                if (whole && is_new_value(*whole)) return; // part of a value that's gone after this line anyway
+
+                // p.name or self.first.name, when it's that simple to say
+                std::string path;
+                for (const ast::Expr *part = &expr; part;) {
+                    if (const auto *member = ast::as<ast::MemberExpr>(part)) {
+                        path = "." + std::string(member->member) + path;
+                        part = member->object.get();
+                    } else if (const auto *name = ast::as<ast::NameExpr>(part); name && name->path.size() == 1) {
+                        path = std::string(name->path[0]) + path;
+                        break;
+                    } else {
+                        path.clear();
+                        break;
+                    }
+                }
+                report_implicit_copy(expr, path.empty() ? "this" : std::format("'{}'", path),
+                                     "it's part of something that keeps its own", std::nullopt);
+                return;
+            }
+        }
+    }
+
+    // A variable stored somewhere is handed over when nothing reads it afterwards. Read again
+    // later, or in a loop that comes back to it, it's copied instead.
+    void Checker::decide_moves() {
+        for (const auto &stored : body_.stored) {
+            const Body::Local &local = body_.locals[stored.variable];
+            const Body::Read *again = nullptr;
+            bool in_loop = false;
+            bool in_defer = false;
+            for (const auto &read : local.reads) {
+                if (read.order == stored.order) {
+                    in_loop = read.loop_depth > local.loop_depth;
+                    in_defer = read.in_defer;
+                } else if ((read.order > stored.order || read.in_defer) && !again) {
+                    again = &read;
+                }
+            }
+
+            const bool moves = !again && !in_loop && !in_defer;
+            facts_->stores[stored.name] = moves ? Store::Move : Store::Copy;
+            if (moves) continue;
+
+            const Type *type = facts_->expression_types.at(stored.name);
+            const std::string quoted = std::format("'{}'", stored.name->path.back());
+            if (has_own_drop(type)) {
+                diags_.report(Diagnostic::error("cant-copy", std::format("{} can't be copied", quoted))
+                                  .primary(stored.name->location)
+                                  .related(again ? again->at : stored.name->location, again ? "used again here" : "")
+                                  .because("it has its own drop, so a copy would close or free the same thing twice")
+                                  .suggest("make this its last use, so it's handed over"));
+                continue;
+            }
+            if (!local.may_own || in_defer) continue; // a literal costs nothing to copy
+            const std::string why = again ? std::format("{} is used again after this, so it can't be handed over", quoted)
+                                          : std::format("this runs again each time round the loop, so {} can't be handed over", quoted);
+            report_implicit_copy(*stored.name, quoted, why, again ? std::optional(again->at) : std::nullopt);
+        }
+    }
+
+    void Checker::report_implicit_copy(const ast::Expr &expr, std::string what, std::string why,
+                                       std::optional<SourceLocation> used_again) {
+        const SourceLocation at = expr.span.length ? expr.span : expr.location;
+        auto warning = Diagnostic::warning("implicit-copy", std::format("{} is copied here", what))
+                           .primary(at, "a copy is made")
+                           .because(std::move(why));
+        if (used_again) warning.related(*used_again, "used again here");
+        if (at.length > 0) {
+            SourceLocation end = at;
+            end.column += at.length;
+            end.length = 0;
+            warning.fix("make the copy on purpose", {Edit{end, ".copy()"}});
+        }
+        diags_.report(std::move(warning));
+    }
+
+    // ---- generics ---------------------------------------------------------------------------
+
+    namespace {
+        bool contains_type_parameter(const Type *type) {
+            switch (type->kind) {
+                case Type::Kind::TypeParameter: return true;
+                case Type::Kind::Pointer: return contains_type_parameter(static_cast<const PointerType *>(type)->pointee);
+                case Type::Kind::Array: return contains_type_parameter(static_cast<const ArrayType *>(type)->element);
+                case Type::Kind::Slice: return contains_type_parameter(static_cast<const SliceType *>(type)->element);
+                case Type::Kind::Tuple:
+                    return std::ranges::any_of(static_cast<const TupleType *>(type)->elements, contains_type_parameter);
+                case Type::Kind::Struct:
+                    return std::ranges::any_of(static_cast<const StructType *>(type)->type_args, contains_type_parameter);
+                case Type::Kind::Function: {
+                    const auto *function = static_cast<const FunctionType *>(type);
+                    return contains_type_parameter(function->result) ||
+                           std::ranges::any_of(function->params, contains_type_parameter);
+                }
+                default: return false;
+            }
+        }
+
+        // Matches a parameter's type, such as *T or Pair<T, i32>, against an argument's, and
+        // notes what each T must be. The first answer for a T stays; a later argument that
+        // disagrees gets its error when the arguments are compared with what was worked out.
+        void unify(const Type *pattern, const Type *actual, std::vector<const Type *> &found) {
+            if (is_error(actual)) return;
+            if (pattern->kind == Type::Kind::TypeParameter) {
+                const std::size_t index = static_cast<const TypeParameterType *>(pattern)->index;
+                if (index < found.size() && !found[index]) found[index] = actual;
+                return;
+            }
+            if (pattern->kind != actual->kind) return;
+
+            switch (pattern->kind) {
+                case Type::Kind::Pointer:
+                    unify(static_cast<const PointerType *>(pattern)->pointee, static_cast<const PointerType *>(actual)->pointee, found);
+                    return;
+                case Type::Kind::Array:
+                    unify(static_cast<const ArrayType *>(pattern)->element, static_cast<const ArrayType *>(actual)->element, found);
+                    return;
+                case Type::Kind::Slice:
+                    unify(static_cast<const SliceType *>(pattern)->element, static_cast<const SliceType *>(actual)->element, found);
+                    return;
+                case Type::Kind::Tuple: {
+                    const auto &want = static_cast<const TupleType *>(pattern)->elements;
+                    const auto &have = static_cast<const TupleType *>(actual)->elements;
+                    for (std::size_t i = 0; i < want.size() && i < have.size(); ++i) unify(want[i], have[i], found);
+                    return;
+                }
+                case Type::Kind::Struct: {
+                    const auto *want = static_cast<const StructType *>(pattern);
+                    const auto *have = static_cast<const StructType *>(actual);
+                    if (&want->decl != &have->decl) return;
+                    for (std::size_t i = 0; i < want->type_args.size() && i < have->type_args.size(); ++i)
+                        unify(want->type_args[i], have->type_args[i], found);
+                    return;
+                }
+                case Type::Kind::Function: {
+                    const auto *want = static_cast<const FunctionType *>(pattern);
+                    const auto *have = static_cast<const FunctionType *>(actual);
+                    for (std::size_t i = 0; i < want->params.size() && i < have->params.size(); ++i)
+                        unify(want->params[i], have->params[i], found);
+                    unify(want->result, have->result, found);
+                    return;
+                }
+                default:
+                    return;
+            }
+        }
+
+        // Literals take on the type around them, so they're best left until the other
+        // arguments have said what T is: max(x, 1) with x an i64 makes T an i64, not an i32
+        bool waits_for_other_arguments(const ast::Expr &expr) {
+            switch (expr.kind) {
+                case ast::Expr::Kind::Integer:
+                case ast::Expr::Kind::Float:
+                case ast::Expr::Kind::Null:
+                case ast::Expr::Kind::InitList:
+                case ast::Expr::Kind::Lambda:
+                    return true;
+                case ast::Expr::Kind::Unary: {
+                    const auto &operand = ast::as<ast::UnaryExpr>(&expr)->operand;
+                    return operand && waits_for_other_arguments(*operand); // -1
+                }
+                default:
+                    return false;
+            }
+        }
+
+        std::string type_list(const std::vector<const Type *> &types) {
+            std::string out;
+            for (std::size_t i = 0; i < types.size(); ++i) out += (i > 0 ? ", " : "") + to_string(*types[i]);
+            return out;
+        }
+
+        std::string param_list(const std::vector<ast::GenericParam> &params) {
+            std::string out;
+            for (std::size_t i = 0; i < params.size(); ++i) out += std::format("{}{}", i > 0 ? ", " : "", params[i].name);
+            return out;
+        }
+    } // namespace
+
+    // A type parameter left without a type stays itself, so a part-worked-out type can be asked about
+    const Type *Checker::substitute(const Type *type, const std::vector<const Type *> &args) {
+        if (!contains_type_parameter(type)) return type;
+        const auto put_in = [&](const Type *part) { return substitute(part, args); };
+
+        switch (type->kind) {
+            case Type::Kind::TypeParameter: {
+                const std::size_t index = static_cast<const TypeParameterType *>(type)->index;
+                return index < args.size() && args[index] ? args[index] : type;
+            }
+            case Type::Kind::Pointer: return types_.pointer_to(put_in(static_cast<const PointerType *>(type)->pointee));
+            case Type::Kind::Slice: return types_.slice_of(put_in(static_cast<const SliceType *>(type)->element));
+            case Type::Kind::Array: {
+                const auto *array = static_cast<const ArrayType *>(type);
+                return types_.array_of(put_in(array->element), array->length);
+            }
+            case Type::Kind::Tuple: {
+                std::vector<const Type *> elements;
+                for (const Type *element : static_cast<const TupleType *>(type)->elements) elements.push_back(put_in(element));
+                return types_.tuple_of(std::move(elements));
+            }
+            case Type::Kind::Struct: {
+                const auto *structure = static_cast<const StructType *>(type);
+                std::vector<const Type *> struct_args;
+                for (const Type *arg : structure->type_args) struct_args.push_back(put_in(arg));
+                return instance_of_struct(structure->decl, struct_args);
+            }
+            case Type::Kind::Function: {
+                const auto *function = static_cast<const FunctionType *>(type);
+                std::vector<const Type *> params;
+                for (const Type *param : function->params) params.push_back(put_in(param));
+                return types_.function(std::move(params), put_in(function->result), function->is_variadic, function->is_c_variadic);
+            }
+            default:
+                return type;
+        }
+    }
+
+    // Pair<i32, f64>, as written
+    const Type *Checker::struct_instance(const ast::StructDecl &decl, const ast::NamedType &named) {
+        const std::size_t wanted = decl.generic_params.size();
+        if (named.generic_args.size() != wanted) {
+            auto error = Diagnostic::error("type-count", wanted == 0 ? std::format("'{}' doesn't take types", decl.name)
+                                                                     : std::format("'{}' takes {} type{}", decl.name, wanted,
+                                                                                   wanted == 1 ? "" : "s"))
+                             .primary(named.location)
+                             .related(decl.name_location, "declared here");
+            if (wanted > 0) error.suggest(std::format("give them all: {}<{}>", decl.name, param_list(decl.generic_params)));
+            diags_.report(std::move(error));
+            return types_.error();
+        }
+
+        std::vector<const Type *> args;
+        for (const auto &arg : named.generic_args) {
+            const Type *type = arg ? written_type(*arg) : types_.error();
+            if (const auto found = facts_->written_types.find(arg.get()); arg && found != facts_->written_types.end()) type = found->second;
+            if (is_error(type)) return type;
+            args.push_back(type);
+        }
+        if (!check_bounds(decl.generic_params, decl.name, args, named.location)) return types_.error();
+        return instance_of_struct(decl, args);
+    }
+
+    // Made once for each set of types: its fields are worked out with A and B standing for them
+    const StructType *Checker::instance_of_struct(const ast::StructDecl &decl, const std::vector<const Type *> &args) {
+        bool made = false;
+        StructType *type = types_.struct_instance(decl, args, made);
+        if (!made) return type;
+
+        {
+            const InFile in_file(*this, owner_of(decl));
+            Scope generics(scope_);
+            scope_ = &generics;
+            declare_generic_params(generics, decl.generic_params, &args);
+            for (const auto &field : decl.fields) {
+                const Type *field_type = field.type ? resolve_type(*field.type) : types_.error();
+                type->fields.push_back({.name = field.name, .type = field_type, .is_pub = field.is_pub, .location = field.location});
+            }
+        }
+
+        // Box<T> holding a Box<T> is only known to never end once T is known
+        if (contains_type_parameter(type)) return type;
+        for (const auto &field : type->fields) {
+            std::unordered_set<const Type *> visited;
+            if (!holds_by_value(field.type, type, visited)) continue;
+            diags_.report(Diagnostic::error("contains-itself", std::format("'{}' contains itself", to_string(*type)))
+                              .primary(field.location, std::format("so a '{}' would hold one forever", to_string(*type)))
+                              .because("a struct holds its fields directly, so its size would never end")
+                              .suggest("hold a pointer to it instead"));
+            break;
+        }
+        return type;
+    }
+
+    // max used without being called needs its types written: max!<i32>
+    const Type *Checker::generic_function_value(const ast::FunctionDecl &function, const ast::NameExpr &name) {
+        if (!name.generic_args.empty()) {
+            const auto args = written_type_args(name, function);
+            if (!args || !check_bounds(function.generic_params, function.name, *args, name.location)) return types_.error();
+            const Instance *instance = instantiate(function, *args, name.location);
+            if (!instance) return types_.error();
+            facts_->instances_called[&name] = instance;
+            return instance->type;
+        }
+        if (calling_ == &name) {
+            generic_callee_ = &function; // check_call works the types out from the arguments
+            return decl_types_.at(&function);
+        }
+
+        diags_.report(Diagnostic::error("missing-types", std::format("'{}' needs its types here", function.name))
+                          .primary(name.location)
+                          .related(function.name_location, "it's generic")
+                          .because("it isn't called here, so there are no arguments to work them out from")
+                          .suggest(std::format("give them: {}!<{}>", function.name, param_list(function.generic_params))));
+        return types_.error();
+    }
+
+    std::optional<std::vector<const Type *>> Checker::written_type_args(const ast::NameExpr &name, const ast::FunctionDecl &function) {
+        const std::size_t wanted = function.generic_params.size();
+        if (name.generic_args.size() != wanted) {
+            diags_.report(Diagnostic::error("type-count", std::format("'{}' takes {} type{}, but got {}", function.name, wanted,
+                                                                      wanted == 1 ? "" : "s", name.generic_args.size()))
+                              .primary(name.span.length ? name.span : name.location)
+                              .related(function.name_location, std::format("{}<{}>", function.name, param_list(function.generic_params))));
+            return std::nullopt;
+        }
+        std::vector<const Type *> args;
+        for (const auto &arg : name.generic_args) {
+            const auto found = arg ? facts_->written_types.find(arg.get()) : facts_->written_types.end();
+            if (found == facts_->written_types.end() || is_error(found->second)) return std::nullopt;
+            args.push_back(found->second);
+        }
+        return args;
+    }
+
+    // max(3, 9): T is worked out from the arguments, then max<i32> is checked and called
+    const Type *Checker::check_generic_call(const ast::CallExpr &call, const ast::NameExpr &name, const ast::FunctionDecl &function) {
+        const auto &generic = static_cast<const FunctionType &>(*decl_types_.at(&function));
+        report_argument_count(call, generic, 0, function.name_location);
+
+        const std::size_t fixed = generic.params.size() - (generic.is_variadic ? 1 : 0);
+        const auto param_for = [&](std::size_t i) -> const Type * {
+            if (i < fixed) return generic.params[i];
+            if (generic.is_variadic) return static_cast<const SliceType *>(generic.params.back())->element;
+            return nullptr;
+        };
+
+        std::vector<const Type *> args(function.generic_params.size(), nullptr);
+        std::vector<const Type *> found(call.args.size(), nullptr);
+        // Values with their own type go first, then float literals, so max(1, 2.5) makes T a
+        // float and not an integer, then the other literals
+        const auto turn_of = [](const ast::Expr &arg) {
+            if (!waits_for_other_arguments(arg)) return 0;
+            const auto *minus = ast::as<ast::UnaryExpr>(&arg);
+            const ast::Expr &literal = minus && minus->operand ? *minus->operand : arg;
+            return literal.kind == ast::Expr::Kind::Float ? 1 : 2;
+        };
+        for (const int turn : {0, 1, 2}) {
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                if (!call.args[i] || turn_of(*call.args[i]) != turn) continue;
+                const Type *param = param_for(i);
+                const Type *expected = param ? substitute(param, args) : nullptr;
+                if (expected && contains_type_parameter(expected)) expected = nullptr;
+                found[i] = check_expression(*call.args[i], expected);
+                if (param) unify(param, found[i], args);
+            }
+        }
+
+        if (std::ranges::any_of(found, [&](const Type *type) { return type && is_error(type); })) return types_.error();
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i]) continue;
+            const std::string_view param = function.generic_params[i].name;
+            diags_.report(Diagnostic::error("cant-infer", std::format("can't work out '{}' for '{}'", param, function.name))
+                              .primary(name.location)
+                              .because(std::format("none of the arguments say what '{}' is", param))
+                              .suggest(std::format("give it: {}!<{}>(...)", function.name, param_list(function.generic_params))));
+            return types_.error();
+        }
+
+        if (!check_bounds(function.generic_params, function.name, args, name.location)) return types_.error();
+        const Instance *instance = instantiate(function, args, name.location);
+        if (!instance) return types_.error();
+        facts_->instances_called[&name] = instance;
+        facts_->expression_types[&name] = instance->type;
+
+        // each argument against what its parameter turned out to be
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const Type *wanted = nullptr;
+            if (i < fixed) wanted = instance->type->params[i];
+            else if (instance->type->is_variadic) wanted = static_cast<const SliceType *>(instance->type->params.back())->element;
+            if (wanted && call.args[i]) require(*call.args[i], found[i], wanted);
+        }
+        return instance->type->result;
+    }
+
+    bool Checker::check_bounds(const std::vector<ast::GenericParam> &params, std::string_view owner,
+                               const std::vector<const Type *> &args, SourceLocation at) {
+        bool all_met = true;
+        for (std::size_t i = 0; i < params.size() && i < args.size(); ++i) {
+            const auto bounds = bounds_.find(&params[i]);
+            if (bounds == bounds_.end()) continue;
+            for (const ast::InterfaceDecl *interface : bounds->second) {
+                if (implementations_.contains({args[i], interface})) continue;
+                const std::string type = to_string(*args[i]);
+                diags_.report(Diagnostic::error("missing-interface", std::format("'{}' isn't a '{}'", type, interface->name))
+                                  .primary(at, std::format("'{}' needs its {} to be one", owner, params[i].name))
+                                  .related(params[i].location, std::format("{}: {} asks for it here", params[i].name, interface->name))
+                                  .suggest(std::format("implement it: extend {}: {} {{ ... }}", type, interface->name)));
+                all_met = false;
+            }
+        }
+        return all_met;
+    }
+
+    // The function's body, checked with the types put in: once for each set of types, which
+    // code generation then makes its own copy of
+    const Instance *Checker::instantiate(const ast::FunctionDecl &function, const std::vector<const Type *> &args, SourceLocation at) {
+        const auto key = std::make_pair(&function, args);
+        if (const auto known = instance_keys_.find(key); known != instance_keys_.end()) return known->second;
+
+        const std::string full_name = std::format("{}<{}>", function.name, type_list(args));
+        if (instance_depth_ >= 64) {
+            diags_.report(Diagnostic::error("endless-generic", std::format("'{}' keeps making itself with new types", function.name))
+                              .primary(at, std::format("this needs {}", full_name))
+                              .because("each version calls one with bigger types, so it would never stop"));
+            return nullptr;
+        }
+
+        const auto *type = static_cast<const FunctionType *>(substitute(decl_types_.at(&function), args));
+        Instance &instance = instances_.emplace_back(Instance{.decl = &function, .type_args = args, .type = type, .facts = {}});
+        instance_keys_[key] = &instance; // before the body, so a call to itself finds it
+        if (!function.body) return &instance;
+
+        const std::size_t errors_before = diags_.error_count();
+        Facts *outer_facts = std::exchange(facts_, &instance.facts);
+        const Body outer_body = body_;
+        ++instance_depth_;
+        {
+            const InFile in_file(*this, owner_of(function));
+            Scope parameters(scope_);
+            scope_ = &parameters;
+            declare_generic_params(parameters, function.generic_params, &args);
+            check_function_body(function, *type, parameters);
+        }
+        --instance_depth_;
+        body_ = outer_body;
+        facts_ = outer_facts;
+
+        if (diags_.error_count() > errors_before) {
+            diags_.report(Diagnostic{.severity = Severity::Note,
+                                     .code = "generic",
+                                     .message = std::format("those errors are in {}, made for this call", full_name)}
+                              .primary(at));
+        }
+        return &instance;
+    }
+
+    // ---- interfaces -------------------------------------------------------------------------
+
+    const ast::InterfaceDecl *Checker::interface_named(const ast::TypeExpr &type) {
+        const auto *named = ast::as<ast::NamedType>(&type);
+        if (!named) {
+            diags_.report(Diagnostic::error("not-an-interface", "only an interface can go here").primary(type.location));
+            return nullptr;
+        }
+
+        const Symbol *symbol = nullptr;
+        if (named->path.size() == 1) {
+            symbol = scope_->find(named->path[0]);
+            if (!symbol) {
+                report_unknown_type(*named);
+                return nullptr;
+            }
+        } else if (named->path.size() == 2) {
+            const ModuleMember member = find_in_module(named->path[0], named->path[1], named->location);
+            if (!member.is_module) report_unknown_module(named->path[0], named->location);
+            symbol = member.symbol;
+            if (!symbol) return nullptr;
+        } else {
+            return nullptr;
+        }
+
+        if (symbol->kind == Symbol::Kind::Interface) return ast::as<ast::InterfaceDecl>(symbol->decl);
+        diags_.report(Diagnostic::error("not-an-interface", std::format("'{}' isn't an interface", symbol->name))
+                          .primary(named->location)
+                          .related(symbol->location, "declared here")
+                          .because("after the : comes what a type can do: an interface, such as Shape"));
+        return nullptr;
+    }
+
+    // extend Circle: Shape has every function Shape asks for, each with the same parameters
+    void Checker::check_implements(const ast::ExtendDecl &extend, const Type *self_type) {
+        const ast::InterfaceDecl *interface = interface_named(*extend.interface);
+        if (!interface || is_error(self_type)) return;
+        implementations_.insert({self_type, interface});
+
+        // how a function looks without its self: funct() f64
+        const auto shape_of = [&](const ast::FunctionDecl &function) {
+            const auto &type = static_cast<const FunctionType &>(*decl_types_.at(&function));
+            std::vector<const Type *> params(type.params.begin() + (has_self(function) ? 1 : 0), type.params.end());
+            return types_.function(std::move(params), type.result, type.is_variadic);
+        };
+
+        std::vector<std::string> missing;
+        for (const auto &required : interface->functions) {
+            if (!required) continue;
+            const ast::FunctionDecl *method = nullptr;
+            for (const auto &function : extend.functions)
+                if (function && function->name == required->name) method = function.get();
+            if (!method) {
+                missing.push_back(std::format("'{}'", required->name));
+                continue;
+            }
+
+            const bool same_self = has_self(*method) == has_self(*required) &&
+                                   (!has_self(*method) || method->params.front().by_reference == required->params.front().by_reference);
+            if (same_self && shape_of(*method) == shape_of(*required)) continue;
+            diags_.report(Diagnostic::error("interface-mismatch",
+                                            std::format("'{}' isn't the one '{}' asks for", method->name, interface->name))
+                              .primary(method->name_location, std::format("this is {}", to_string(*shape_of(*method))))
+                              .related(required->name_location, std::format("'{}' asks for {}", interface->name, to_string(*shape_of(*required))))
+                              .because(same_self ? "the parameters and result have to be the same"
+                                                 : "self has to be taken the same way: self, &self, or none"));
+        }
+
+        if (missing.empty()) return;
+        std::string names;
+        for (std::size_t i = 0; i < missing.size(); ++i)
+            names += (i == 0 ? "" : i + 1 == missing.size() ? " and " : ", ") + missing[i];
+        diags_.report(Diagnostic::error("missing-function", std::format("'{}' is missing {}, which '{}' needs", to_string(*self_type),
+                                                                        names, interface->name))
+                          .primary(extend.interface->location)
+                          .related(interface->name_location, std::format("'{}' is declared here", interface->name))
+                          .suggest(std::format("add {} to this extend block", names)));
+    }
+
+    // ---- what checking found ----------------------------------------------------------------------
+
+    const Type *Checker::type_of(const ast::Expr &expr, const Instance *in) const {
+        const auto &types = facts_for(in).expression_types;
+        const auto found = types.find(&expr);
+        return found != types.end() ? found->second : types_.error();
+    }
+
+    const Type *Checker::type_of(const ast::Decl &decl) const {
+        if (const auto *structure = ast::as<ast::StructDecl>(&decl)) return struct_type(*structure);
+        const auto found = decl_types_.find(&decl);
+        return found != decl_types_.end() ? found->second : types_.error();
+    }
+
+    const Type *Checker::written_type(const ast::TypeExpr &type, const Instance *in) const {
+        const auto &types = facts_for(in).written_types;
+        const auto found = types.find(&type);
+        return found != types.end() ? found->second : types_.error();
+    }
+
+    const Type *Checker::variable_type(const ast::Variable &variable, const Instance *in) const {
+        const auto &types = facts_for(in).variable_types;
+        const auto found = types.find(&variable);
+        return found != types.end() ? found->second : types_.error();
+    }
+
+    const StructType *Checker::struct_type(const ast::StructDecl &decl) const {
+        const auto found = struct_types_.find(&decl);
+        return found != struct_types_.end() ? found->second : nullptr;
+    }
+
+    const ast::Decl *Checker::declaration_of(const ast::NameExpr &name, const Instance *in) const {
+        const auto &declarations = facts_for(in).declarations;
+        const auto found = declarations.find(&name);
+        return found != declarations.end() ? found->second : nullptr;
+    }
+
+    const ast::FunctionDecl *Checker::method_called(const ast::CallExpr &call, const Instance *in) const {
+        const auto &methods = facts_for(in).methods_called;
+        const auto found = methods.find(&call);
+        return found != methods.end() ? found->second : nullptr;
+    }
+
+    std::optional<Store> Checker::store_of(const ast::Expr &expr, const Instance *in) const {
+        const auto &stores = facts_for(in).stores;
+        const auto found = stores.find(&expr);
+        if (found == stores.end()) return std::nullopt;
         return found->second;
+    }
+
+    bool Checker::is_temporary(const ast::Expr &expr, const Instance *in) const {
+        return facts_for(in).temporaries.contains(&expr);
+    }
+
+    bool Checker::is_builtin_copy(const ast::CallExpr &call, const Instance *in) const {
+        return facts_for(in).builtin_copies.contains(&call);
+    }
+
+    const Instance *Checker::instance_called(const ast::NameExpr &name, const Instance *in) const {
+        const auto &instances = facts_for(in).instances_called;
+        const auto found = instances.find(&name);
+        return found != instances.end() ? found->second : nullptr;
     }
 } // namespace eliz::sema

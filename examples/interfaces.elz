@@ -23,7 +23,7 @@ extend Rect: Shape {
 
 // Works for any T that implements Shape
 funct<T: Shape> describe(shape @T) {
-    println("a {shape.name()} with an area of {shape.area()}")
+    println(f"a {shape.name()} with an area of {shape.area()}")
 }
 
 funct main() @i32 {

@@ -1,0 +1,1370 @@
+#include "codegen/CodeGen.h"
+#include "lexer/Token.h"
+#include <algorithm>
+#include <cstdlib>
+#include <format>
+#include <string>
+
+namespace eliz::codegen {
+    using sema::Type;
+
+    namespace {
+        bool is_integer_like(const Type &type) {
+            return type.kind == Type::Kind::Integer || type.kind == Type::Kind::Rune;
+        }
+
+        // a rune is a code point, which is never negative
+        bool is_signed(const Type &type) {
+            return type.kind == Type::Kind::Integer && static_cast<const sema::IntegerType &>(type).is_signed;
+        }
+
+        unsigned bits_of(const Type &type) {
+            if (type.kind == Type::Kind::Integer) return static_cast<const sema::IntegerType &>(type).bits;
+            if (type.kind == Type::Kind::Float) return static_cast<const sema::FloatType &>(type).bits;
+            return 32; // rune
+        }
+
+        // The type two different numbers meet at, the same rule the checker uses: a float over an
+        // integer, then the one with more bits.
+        const Type &wider(const Type &a, const Type &b) {
+            const bool a_float = a.kind == Type::Kind::Float;
+            const bool b_float = b.kind == Type::Kind::Float;
+            if (a_float != b_float) return a_float ? a : b;
+            return bits_of(b) > bits_of(a) ? b : a;
+        }
+
+        bool contains_error(const Type &type) {
+            switch (type.kind) {
+                case Type::Kind::Error: return true;
+                case Type::Kind::Pointer: return contains_error(*static_cast<const sema::PointerType &>(type).pointee);
+                case Type::Kind::Array: return contains_error(*static_cast<const sema::ArrayType &>(type).element);
+                case Type::Kind::Slice: return contains_error(*static_cast<const sema::SliceType &>(type).element);
+                case Type::Kind::Tuple:
+                    for (const Type *element : static_cast<const sema::TupleType &>(type).elements)
+                        if (contains_error(*element)) return true;
+                    return false;
+                case Type::Kind::Function: {
+                    const auto &function = static_cast<const sema::FunctionType &>(type);
+                    for (const Type *param : function.params)
+                        if (contains_error(*param)) return true;
+                    return contains_error(*function.result);
+                }
+                default: return false;
+            }
+        }
+
+        // A str's length has room to spare, so its top bit says whether the str owns its bytes
+        // and frees them when it's dropped. Literals and text borrowed from C don't.
+        constexpr std::uint64_t owned_bit = std::uint64_t{1} << 63;
+
+        bool has_self(const ast::FunctionDecl &function) {
+            return !function.params.empty() && function.params.front().is_self;
+        }
+
+        // x += 1 does what x + 1 does
+        TokenKind operator_of_compound(TokenKind op) {
+            switch (op) {
+                case TokenKind::PlusEq: return TokenKind::Plus;
+                case TokenKind::MinusEq: return TokenKind::Minus;
+                case TokenKind::StarEq: return TokenKind::Star;
+                case TokenKind::SlashEq: return TokenKind::Slash;
+                default: return op;
+            }
+        }
+
+        std::size_t field_index(const sema::StructType &type, std::string_view name) {
+            for (std::size_t i = 0; i < type.fields.size(); ++i)
+                if (type.fields[i].name == name) return i;
+            return 0; // the checker already made sure it's there
+        }
+    } // namespace
+
+    CodeGen::CodeGen(llvm::LLVMContext &context, const llvm::DataLayout &layout, const sema::Checker &checker,
+                     Diagnostics &diags)
+        : context_(context), layout_(layout), checker_(checker), diags_(diags), builder_(context), types_(context) {}
+
+    // ---- declarations -----------------------------------------------------------------------------
+
+    std::unique_ptr<llvm::Module> CodeGen::generate(std::span<const sema::SourceUnit> units, const ast::File &entry,
+                                                    const ast::File *runtime) {
+        runtime_ = runtime;
+        module_ = std::make_unique<llvm::Module>("program", context_);
+        module_->setDataLayout(layout_);
+
+        // Everything is declared first, so a function can call one that comes later. Names get
+        // their module in front, io.println, so two modules can both have a println; the entry
+        // file has no module, so it's app. A function without a body is from C and keeps its name.
+        for (const auto &unit : units) {
+            const std::string prefix = unit.ast->module_name.empty() ? "app." : std::format("{}.", unit.ast->module_name);
+            for (const auto &decl : unit.ast->decls) {
+                if (!decl) continue;
+                if (const auto *function = ast::as<ast::FunctionDecl>(decl.get())) {
+                    const bool is_builtin = std::ranges::any_of(function->attributes, [](const auto &a) { return a.name == "builtin"; });
+                    const bool from_c = !function->body && !is_builtin;
+                    const std::string name = from_c ? std::string(function->name) : prefix + std::string(function->name);
+                    if (can_generate(*function)) declare_function(*function, name);
+                    name_prefixes_[function] = prefix;
+                }
+                if (const auto *extend = ast::as<ast::ExtendDecl>(decl.get())) {
+                    const Type *owner = extend->type ? written_type(*extend->type) : nullptr;
+                    if (!owner || contains_error(*owner)) continue; // a generic type: generics come later
+                    for (const auto &method : extend->functions) {
+                        if (!method || !can_generate(*method)) continue;
+                        declare_function(*method, std::format("{}{}.{}", prefix, sema::to_string(*owner), method->name));
+                    }
+                }
+                if (const auto *global = ast::as<ast::VarDecl>(decl.get()))
+                    declare_global(*global, prefix + std::string(global->name));
+            }
+        }
+
+        // each generic function used, once for each set of types: app.max<i32>
+        for (const sema::Instance &instance : checker_.instances()) {
+            const std::string name = std::format("{}{}<", name_prefixes_[instance.decl], instance.decl->name);
+            std::string types;
+            for (const sema::Type *arg : instance.type_args) types += (types.empty() ? "" : ", ") + sema::to_string(*arg);
+            instance_functions_[&instance] = llvm::Function::Create(types_.lower_function(*instance.type), llvm::Function::InternalLinkage,
+                                                                    name + types + ">", module_.get());
+        }
+
+        emit_global_initialisers(units);
+
+        for (const auto &unit : units) {
+            for (const auto &decl : unit.ast->decls) {
+                if (const auto *function = ast::as<ast::FunctionDecl>(decl.get())) emit_function(*function);
+                if (const auto *extend = ast::as<ast::ExtendDecl>(decl.get()))
+                    for (const auto &method : extend->functions)
+                        if (method) emit_function(*method);
+            }
+        }
+
+        emit_instances();
+
+        for (const auto &decl : entry.decls) {
+            const auto *function = ast::as<ast::FunctionDecl>(decl.get());
+            if (function && function->name == "main") emit_program_main(*function);
+        }
+        return std::move(module_);
+    }
+
+    // Generic functions, and anything using a generic type, aren't generated yet
+    bool CodeGen::can_generate(const ast::FunctionDecl &function) const {
+        if (!function.generic_params.empty()) return false;
+        return !contains_error(*type_of(function));
+    }
+
+    void CodeGen::declare_function(const ast::FunctionDecl &function, std::string name) {
+        const auto &type = static_cast<const sema::FunctionType &>(*type_of(function));
+        // Ours are internal: one module holds the whole program, and nothing outside calls them.
+        // C's are external, for the linker to find.
+        const bool is_builtin = std::ranges::any_of(function.attributes, [](const auto &a) { return a.name == "builtin"; });
+        const auto linkage = function.body || is_builtin ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage;
+        llvm::Function *made = llvm::Function::Create(types_.lower_function(type), linkage, name, module_.get());
+        functions_[&function] = made;
+        if (is_builtin) define_builtin(function, made);
+    }
+
+    void CodeGen::declare_global(const ast::VarDecl &global, std::string name) {
+        llvm::Type *type = types_.lower(*variable_type(global.variable));
+        globals_[&global] = new llvm::GlobalVariable(*module_, type, false, llvm::GlobalValue::InternalLinkage,
+                                                     llvm::Constant::getNullValue(type), name);
+    }
+
+    // A global set to a value known now, such as 42 or "text", gets it in the program file itself.
+    // Any other value is set by eliz.init, which runs before main.
+    void CodeGen::emit_global_initialisers(std::span<const sema::SourceUnit> units) {
+        globals_init_ = llvm::Function::Create(llvm::FunctionType::get(llvm::Type::getVoidTy(context_), false),
+                                               llvm::Function::InternalLinkage, "eliz.init", module_.get());
+        FunctionState state;
+        begin_function(state, globals_init_, nullptr);
+
+        for (const auto &unit : units) {
+            for (const auto &decl : unit.ast->decls) {
+                const auto *global = ast::as<ast::VarDecl>(decl.get());
+                if (!global || !global->variable.value) continue;
+
+                llvm::GlobalVariable *variable = globals_.at(global);
+                const Type &type = *variable_type(global->variable);
+                begin_temporaries();
+                llvm::Value *value = emit_value_as(*global->variable.value, type);
+                end_temporaries();
+                if (auto *constant = llvm::dyn_cast<llvm::Constant>(value)) {
+                    variable->setInitializer(constant);
+                    variable->setConstant(global->variable.is_const);
+                } else {
+                    builder_.CreateStore(value, variable);
+                }
+            }
+        }
+        builder_.CreateRetVoid();
+        current_ = nullptr;
+    }
+
+    void CodeGen::emit_function(const ast::FunctionDecl &function) {
+        const auto found = functions_.find(&function);
+        if (!function.body || found == functions_.end()) return;
+        emit_body(function, found->second, static_cast<const sema::FunctionType &>(*type_of(function)));
+    }
+
+    // Each instance's body is generated with what the checker found for its types
+    void CodeGen::emit_instances() {
+        for (const auto &[instance, function] : instance_functions_) {
+            if (!instance->decl->body) continue;
+            instance_ = instance;
+            emit_body(*instance->decl, function, *instance->type);
+            instance_ = nullptr;
+        }
+    }
+
+    void CodeGen::emit_body(const ast::FunctionDecl &function, llvm::Function *into, const sema::FunctionType &type) {
+        FunctionState state;
+        begin_function(state, into, type.result);
+
+        // each parameter is stored in a local, so it can be changed and have its address taken
+        for (std::size_t i = 0; i < function.params.size(); ++i) {
+            const auto &param = function.params[i];
+            llvm::Argument *argument = into->getArg(static_cast<unsigned>(i));
+            argument->setName(param.name);
+            llvm::AllocaInst *address = create_local(argument->getType(), param.name);
+            builder_.CreateStore(argument, address);
+            declare_local(param.name, address, type.params[i]);
+        }
+
+        emit_statement(*function.body);
+        finish_function();
+        current_ = nullptr;
+    }
+
+    llvm::Function *CodeGen::instance_function(const ast::NameExpr &name) const {
+        const sema::Instance *instance = checker_.instance_called(name, instance_);
+        if (!instance) return nullptr;
+        const auto found = instance_functions_.find(instance);
+        return found != instance_functions_.end() ? found->second : nullptr;
+    }
+
+    // The program's real main: run eliz.init, then the Eliz main, and give the system its exit code
+    void CodeGen::emit_program_main(const ast::FunctionDecl &main) {
+        const auto found = functions_.find(&main);
+        if (found == functions_.end()) return;
+        const auto &type = static_cast<const sema::FunctionType &>(*type_of(main));
+
+        // main(), or C's main(argc @i32, argv @**u8)
+        const bool takes_nothing = type.params.empty();
+        const bool takes_c_arguments = type.params.size() == 2 && type.params[0]->kind == Type::Kind::Integer &&
+                                       type.params[1]->kind == Type::Kind::Pointer;
+        const bool returns_number = type.result->kind == Type::Kind::Integer;
+        if ((!takes_nothing && !takes_c_arguments) || (!returns_number && type.result->kind != Type::Kind::Void)) {
+            diags_.report(Diagnostic::error("bad-main", "main can't be called by the system like this")
+                              .primary(main.name_location)
+                              .because("main takes nothing, or argc @i32 and argv @**u8, and returns nothing or an integer")
+                              .suggest("funct main() @i32 { ... }"));
+            return;
+        }
+
+        auto *i32 = llvm::Type::getInt32Ty(context_);
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        auto *program_main = llvm::Function::Create(llvm::FunctionType::get(i32, {i32, pointer}, false),
+                                                    llvm::Function::ExternalLinkage, "main", module_.get());
+        builder_.SetInsertPoint(llvm::BasicBlock::Create(context_, "entry", program_main));
+        builder_.CreateCall(globals_init_);
+
+        std::vector<llvm::Value *> args;
+        if (takes_c_arguments) {
+            args.push_back(builder_.CreateIntCast(program_main->getArg(0), types_.lower(*type.params[0]), true));
+            args.push_back(program_main->getArg(1));
+        }
+        llvm::Value *result = builder_.CreateCall(found->second, args);
+        builder_.CreateRet(returns_number ? builder_.CreateIntCast(result, i32, is_signed(*type.result))
+                                          : llvm::ConstantInt::get(i32, 0));
+    }
+
+    // ---- functions and statements -----------------------------------------------------------------
+
+    void CodeGen::begin_function(FunctionState &state, llvm::Function *function, const Type *result) {
+        state.function = function;
+        state.result = result;
+        state.scopes.emplace_back(); // the parameters'
+        current_ = &state;
+        builder_.SetInsertPoint(llvm::BasicBlock::Create(context_, "entry", function));
+    }
+
+    // Falling off the end returns nothing. In a function that returns a value, the checker made
+    // sure the end can't be reached, such as after `while true`.
+    void CodeGen::finish_function() {
+        if (!block_is_open()) return;
+        const bool returns_nothing = !current_->result || current_->result->kind == Type::Kind::Void;
+        if (returns_nothing) builder_.CreateRetVoid();
+        else builder_.CreateUnreachable();
+    }
+
+    // Every local is made at the start of the function, where LLVM can best turn it into a register
+    llvm::AllocaInst *CodeGen::create_local(llvm::Type *type, std::string_view name) {
+        llvm::BasicBlock &entry = current_->function->getEntryBlock();
+        llvm::IRBuilder<> at_start(&entry, entry.begin());
+        return at_start.CreateAlloca(type, nullptr, name);
+    }
+
+    void CodeGen::declare_local(std::string_view name, llvm::Value *address, const Type *type) {
+        current_->scopes.back().locals[name] = Local{.address = address, .type = type};
+    }
+
+    const CodeGen::Local *CodeGen::find_local(std::string_view name) const {
+        for (auto scope = current_->scopes.rbegin(); scope != current_->scopes.rend(); ++scope) {
+            const auto found = scope->locals.find(name);
+            if (found != scope->locals.end()) return &found->second;
+        }
+        return nullptr;
+    }
+
+    bool CodeGen::block_is_open() const {
+        const llvm::BasicBlock *block = builder_.GetInsertBlock();
+        return block->empty() || !block->back().isTerminator();
+    }
+
+    void CodeGen::emit_statement(const ast::Stmt &stmt) {
+        switch (stmt.kind) {
+            case ast::Stmt::Kind::Block:
+                emit_block(*ast::as<ast::BlockStmt>(&stmt));
+                break;
+            case ast::Stmt::Kind::Expr:
+                begin_temporaries();
+                if (const auto &expr = ast::as<ast::ExprStmt>(&stmt)->expr) emit_value(*expr);
+                end_temporaries();
+                break;
+            case ast::Stmt::Kind::Var:
+                begin_temporaries();
+                emit_variable(ast::as<ast::VarStmt>(&stmt)->variable);
+                end_temporaries();
+                break;
+            case ast::Stmt::Kind::Assign:
+                begin_temporaries();
+                emit_assign(*ast::as<ast::AssignStmt>(&stmt));
+                end_temporaries();
+                break;
+            case ast::Stmt::Kind::If:
+                emit_if(*ast::as<ast::IfStmt>(&stmt));
+                break;
+            case ast::Stmt::Kind::While:
+                emit_while(*ast::as<ast::WhileStmt>(&stmt));
+                break;
+            case ast::Stmt::Kind::Return:
+                emit_return(*ast::as<ast::ReturnStmt>(&stmt));
+                break;
+            case ast::Stmt::Kind::Defer:
+                if (const auto &body = ast::as<ast::DeferStmt>(&stmt)->body) current_->scopes.back().cleanups.push_back(Cleanup{.defer = body.get()});
+                break;
+            case ast::Stmt::Kind::Break:
+            case ast::Stmt::Kind::Continue: {
+                const Loop &loop = current_->loops.back();
+                run_cleanups_down_to(loop.scope_depth);
+                const bool is_break = stmt.kind == ast::Stmt::Kind::Break;
+                builder_.CreateBr(is_break ? loop.break_to : loop.continue_to);
+                break;
+            }
+        }
+    }
+
+    void CodeGen::emit_block(const ast::BlockStmt &block) {
+        current_->scopes.emplace_back();
+        for (const auto &stmt : block.statements) {
+            if (!block_is_open()) break; // after a return or break, nothing can run
+            if (stmt) emit_statement(*stmt);
+        }
+        if (block_is_open()) run_cleanups_down_to(current_->scopes.size() - 1);
+        current_->scopes.pop_back();
+    }
+
+    // Cleanups run last first, from the innermost scope out: a variable is dropped before the
+    // ones declared above it. They're copied first: running a defer can add scopes of its own.
+    void CodeGen::run_cleanups_down_to(std::size_t depth) {
+        for (std::size_t scope = current_->scopes.size(); scope > depth; --scope) {
+            const std::vector<Cleanup> cleanups = current_->scopes[scope - 1].cleanups;
+            for (auto cleanup = cleanups.rbegin(); cleanup != cleanups.rend(); ++cleanup) {
+                if (!block_is_open()) return;
+                if (cleanup->defer) emit_statement(*cleanup->defer);
+                else drop(cleanup->address, *cleanup->type);
+            }
+        }
+    }
+
+    void CodeGen::begin_temporaries() {
+        current_->temporaries.emplace_back();
+    }
+
+    void CodeGen::end_temporaries() {
+        const std::vector<Temporary> made = std::move(current_->temporaries.back());
+        current_->temporaries.pop_back();
+        if (!block_is_open()) return;
+        for (auto temporary = made.rbegin(); temporary != made.rend(); ++temporary) drop(temporary->address, *temporary->type);
+    }
+
+    void CodeGen::emit_variable(const ast::Variable &variable) {
+        const Type &type = *variable_type(variable);
+        llvm::Type *lowered = types_.lower(type);
+        llvm::AllocaInst *address = create_local(lowered, variable.name);
+
+        // the value first: in var x = x + 1, the x on the right is the one from outside
+        llvm::Value *value = variable.value ? emit_value_as(*variable.value, type) : llvm::Constant::getNullValue(lowered);
+        builder_.CreateStore(value, address);
+        declare_local(variable.name, address, &type);
+        if (checker_.needs_drop(&type)) current_->scopes.back().cleanups.push_back(Cleanup{.address = address, .type = &type});
+    }
+
+    void CodeGen::emit_assign(const ast::AssignStmt &assign) {
+        const Type &type = *type_of(*assign.target);
+        llvm::Value *address = emit_address(*assign.target);
+        llvm::Value *value = emit_value_as(*assign.value, type);
+
+        if (assign.op != TokenKind::Eq) {
+            llvm::Value *old = builder_.CreateLoad(types_.lower(type), address);
+            value = emit_arithmetic(operator_of_compound(assign.op), old, value, type);
+        } else if (checker_.needs_drop(&type)) {
+            drop(address, type); // after the new value, which may have been made from the old one: s = f"{s}!"
+        }
+        builder_.CreateStore(value, address);
+    }
+
+    void CodeGen::emit_if(const ast::IfStmt &if_stmt) {
+        begin_temporaries();
+        llvm::Value *condition = emit_value(*if_stmt.condition);
+        end_temporaries();
+        auto *then_block = llvm::BasicBlock::Create(context_, "then", current_->function);
+        auto *else_block = if_stmt.else_branch ? llvm::BasicBlock::Create(context_, "else", current_->function) : nullptr;
+        auto *after = llvm::BasicBlock::Create(context_, "after_if", current_->function);
+        builder_.CreateCondBr(condition, then_block, else_block ? else_block : after);
+
+        builder_.SetInsertPoint(then_block);
+        if (if_stmt.then_branch) emit_block(*if_stmt.then_branch);
+        if (block_is_open()) builder_.CreateBr(after);
+
+        if (else_block) {
+            builder_.SetInsertPoint(else_block);
+            emit_statement(*if_stmt.else_branch);
+            if (block_is_open()) builder_.CreateBr(after);
+        }
+        builder_.SetInsertPoint(after);
+    }
+
+    void CodeGen::emit_while(const ast::WhileStmt &while_stmt) {
+        auto *check = llvm::BasicBlock::Create(context_, "while", current_->function);
+        auto *body = llvm::BasicBlock::Create(context_, "loop", current_->function);
+        auto *after = llvm::BasicBlock::Create(context_, "after_while", current_->function);
+
+        builder_.CreateBr(check);
+        builder_.SetInsertPoint(check);
+        begin_temporaries();
+        llvm::Value *condition = emit_value(*while_stmt.condition);
+        end_temporaries();
+        builder_.CreateCondBr(condition, body, after);
+
+        builder_.SetInsertPoint(body);
+        current_->loops.push_back(Loop{.continue_to = check, .break_to = after, .scope_depth = current_->scopes.size()});
+        if (while_stmt.body) emit_block(*while_stmt.body);
+        current_->loops.pop_back();
+        if (block_is_open()) builder_.CreateBr(check);
+
+        builder_.SetInsertPoint(after);
+    }
+
+    void CodeGen::emit_return(const ast::ReturnStmt &stmt) {
+        const bool returns_nothing = !current_->result || current_->result->kind == Type::Kind::Void;
+        // the value is worked out before the defers run, so they can't change what's returned
+        llvm::Value *value = nullptr;
+        begin_temporaries();
+        if (stmt.value && returns_nothing) emit_value(*stmt.value); // funct shout() = println("HEY")
+        else if (stmt.value) value = emit_value_as(*stmt.value, *current_->result);
+        end_temporaries();
+
+        run_cleanups_down_to(0);
+        if (!block_is_open()) return;
+        if (value) builder_.CreateRet(value);
+        else builder_.CreateRetVoid();
+    }
+
+    // ---- expressions ------------------------------------------------------------------------------
+
+    llvm::Value *CodeGen::emit_value_as(const ast::Expr &expr, const Type &type) {
+        return convert(emit_value(expr), *type_of(expr), type);
+    }
+
+    llvm::Value *CodeGen::emit_value(const ast::Expr &expr) {
+        const Type &type = *type_of(expr);
+        // generic types are checked as an error type for now
+        if (type.kind == Type::Kind::Error) {
+            if (current_ && !current_->reported_generics) report_unsupported("generic types", expr.location);
+            if (current_) current_->reported_generics = true;
+            return llvm::PoisonValue::get(types_.lower(type));
+        }
+        if (const auto store = checker_.store_of(expr, instance_)) return emit_stored(expr, type, *store);
+
+        llvm::Value *value = emit_value_by_kind(expr, type);
+        if (checker_.is_temporary(expr, instance_) && !current_->temporaries.empty()) {
+            llvm::AllocaInst *address = create_local(value->getType(), "temporary");
+            builder_.CreateStore(value, address);
+            current_->temporaries.back().push_back(Temporary{.address = address, .type = &type});
+        }
+        return value;
+    }
+
+    // A variable, field or element stored somewhere else. Handed over, the old place is
+    // emptied, so dropping it later frees nothing; otherwise the new place gets its own copy.
+    llvm::Value *CodeGen::emit_stored(const ast::Expr &expr, const Type &type, sema::Store store) {
+        llvm::Value *address = emit_address(expr);
+        if (store == sema::Store::Copy) return builder_.CreateCall(copy_function(type), {address});
+        llvm::Type *lowered = types_.lower(type);
+        llvm::Value *value = builder_.CreateLoad(lowered, address);
+        builder_.CreateStore(llvm::Constant::getNullValue(lowered), address);
+        return value;
+    }
+
+    llvm::Value *CodeGen::emit_value_by_kind(const ast::Expr &expr, const Type &type) {
+        switch (expr.kind) {
+            case ast::Expr::Kind::Integer:
+            case ast::Expr::Kind::Float:
+            case ast::Expr::Kind::String:
+            case ast::Expr::Kind::Char:
+            case ast::Expr::Kind::Bool:
+            case ast::Expr::Kind::Null:
+                return emit_literal(expr, type);
+            case ast::Expr::Kind::Name:
+                return emit_name(*ast::as<ast::NameExpr>(&expr));
+            case ast::Expr::Kind::Unary:
+                return emit_unary(*ast::as<ast::UnaryExpr>(&expr));
+            case ast::Expr::Kind::Binary:
+                return emit_binary(*ast::as<ast::BinaryExpr>(&expr));
+            case ast::Expr::Kind::Call:
+                return emit_call(*ast::as<ast::CallExpr>(&expr));
+            case ast::Expr::Kind::Member:
+                return emit_member(*ast::as<ast::MemberExpr>(&expr));
+            case ast::Expr::Kind::Index:
+                return builder_.CreateLoad(types_.lower(type), emit_address(expr));
+            case ast::Expr::Kind::If:
+                return emit_if_expression(*ast::as<ast::IfExpr>(&expr));
+            case ast::Expr::Kind::Tuple:
+                return emit_tuple(*ast::as<ast::TupleExpr>(&expr));
+            case ast::Expr::Kind::Construct:
+                return emit_construct(*ast::as<ast::ConstructExpr>(&expr));
+            case ast::Expr::Kind::InitList:
+                return emit_init_list(*ast::as<ast::InitListExpr>(&expr));
+            case ast::Expr::Kind::Sizeof: {
+                const Type &measured = *written_type(*ast::as<ast::SizeofExpr>(&expr)->type);
+                const std::uint64_t size = layout_.getTypeAllocSize(types_.lower(measured));
+                return llvm::ConstantInt::get(types_.lower(type), size);
+            }
+            case ast::Expr::Kind::Lambda:
+                return emit_lambda(*ast::as<ast::LambdaExpr>(&expr));
+            case ast::Expr::Kind::Format:
+                return emit_format(*ast::as<ast::FormatExpr>(&expr));
+        }
+        return llvm::UndefValue::get(types_.lower(type));
+    }
+
+    llvm::Value *CodeGen::emit_literal(const ast::Expr &expr, const Type &type) {
+        llvm::Type *lowered = types_.lower(type);
+        switch (expr.kind) {
+            case ast::Expr::Kind::Integer: {
+                // 1 can be a float too, where one is expected: var x @f64 = 1
+                const std::uint64_t value = integer_value(ast::as<ast::IntegerExpr>(&expr)->text).value_or(0);
+                if (type.kind == Type::Kind::Float) return llvm::ConstantFP::get(lowered, static_cast<double>(value));
+                return llvm::ConstantInt::get(lowered, value);
+            }
+            case ast::Expr::Kind::Float: {
+                std::string digits;
+                for (const char c : ast::as<ast::FloatExpr>(&expr)->text)
+                    if (c != '_') digits += c; // 1_000.5
+                return llvm::ConstantFP::get(lowered, std::strtod(digits.c_str(), nullptr));
+            }
+            case ast::Expr::Kind::Char:
+                return llvm::ConstantInt::get(lowered, char_value(ast::as<ast::CharExpr>(&expr)->text));
+            case ast::Expr::Kind::String: {
+                // stored with a \0 after it, so it also works as a C string
+                const std::string bytes = string_value(ast::as<ast::StringExpr>(&expr)->text);
+                llvm::Constant *stored = builder_.CreateGlobalString(bytes, "text", 0, module_.get());
+                if (type.kind == Type::Kind::Pointer) return stored;
+                return make_str(stored, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), bytes.size()));
+            }
+            case ast::Expr::Kind::Bool:
+                return llvm::ConstantInt::get(lowered, ast::as<ast::BoolExpr>(&expr)->value ? 1 : 0);
+            case ast::Expr::Kind::Null:
+                return llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_));
+            default:
+                return llvm::UndefValue::get(lowered);
+        }
+    }
+
+    llvm::Value *CodeGen::emit_name(const ast::NameExpr &name) {
+        if (name.path.size() == 1) {
+            if (const Local *local = find_local(name.path[0])) return builder_.CreateLoad(types_.lower(*local->type), local->address);
+        }
+
+        if (llvm::Function *instance = instance_function(name)) return instance; // max!<i64> used as a value
+
+        const ast::Decl *decl = declaration_of(name);
+        if (const auto *global = ast::as<ast::VarDecl>(decl)) {
+            llvm::GlobalVariable *variable = globals_.at(global);
+            return builder_.CreateLoad(variable->getValueType(), variable);
+        }
+        if (decl) {
+            const auto function = functions_.find(decl);
+            if (function != functions_.end()) return function->second; // a function used as a value is its address
+        }
+        report_unsupported("generic functions", name.location);
+        return llvm::UndefValue::get(types_.lower(*type_of(name)));
+    }
+
+    llvm::Value *CodeGen::emit_address(const ast::Expr &expr) {
+        switch (expr.kind) {
+            case ast::Expr::Kind::Name: {
+                const auto &name = *ast::as<ast::NameExpr>(&expr);
+                if (name.path.size() == 1)
+                    if (const Local *local = find_local(name.path[0])) return local->address;
+                if (const auto *global = ast::as<ast::VarDecl>(declaration_of(name))) return globals_.at(global);
+                break;
+            }
+            case ast::Expr::Kind::Member: {
+                const auto &member = *ast::as<ast::MemberExpr>(&expr);
+                const Type &object = *type_of(*member.object);
+                // p.x through a pointer is the field of what p points to
+                const bool through_pointer = object.kind == Type::Kind::Pointer;
+                const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
+                if (owner.kind != Type::Kind::Struct) break; // .len and .ptr are values, not places
+
+                llvm::Value *base = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
+                const auto &structure = static_cast<const sema::StructType &>(owner);
+                const auto index = static_cast<unsigned>(field_index(structure, member.member));
+                return builder_.CreateStructGEP(types_.lower(owner), base, index, member.member);
+            }
+            case ast::Expr::Kind::Index: {
+                const auto &index = *ast::as<ast::IndexExpr>(&expr);
+                const Type &object = *type_of(*index.object);
+                llvm::Value *position = to_index(emit_value(*index.index), *type_of(*index.index));
+                llvm::Type *element = types_.lower(*type_of(expr));
+
+                if (object.kind == Type::Kind::Array) {
+                    llvm::Value *array = emit_address(*index.object);
+                    llvm::Value *zero = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 0);
+                    return builder_.CreateInBoundsGEP(types_.lower(object), array, {zero, position});
+                }
+                // a pointer, or a slice or str's pointer to its first element
+                llvm::Value *start = emit_value(*index.object);
+                if (object.kind == Type::Kind::Slice || object.kind == Type::Kind::Str) start = builder_.CreateExtractValue(start, 0);
+                return builder_.CreateInBoundsGEP(element, start, position);
+            }
+            case ast::Expr::Kind::Unary: {
+                const auto &unary = *ast::as<ast::UnaryExpr>(&expr);
+                if (unary.op == TokenKind::Star) return emit_value(*unary.operand); // *p is where p points
+                break;
+            }
+            default:
+                break;
+        }
+
+        // Not a place, such as a call's result: kept in a temporary, so a field or element can
+        // still be taken from it
+        llvm::Value *value = emit_value(expr);
+        llvm::AllocaInst *temporary = create_local(value->getType(), "temporary");
+        builder_.CreateStore(value, temporary);
+        return temporary;
+    }
+
+    llvm::Value *CodeGen::emit_unary(const ast::UnaryExpr &unary) {
+        const Type &type = *type_of(unary);
+        switch (unary.op) {
+            case TokenKind::Minus: {
+                llvm::Value *value = emit_value_as(*unary.operand, type);
+                return type.kind == Type::Kind::Float ? builder_.CreateFNeg(value) : builder_.CreateNeg(value);
+            }
+            case TokenKind::Bang:
+            case TokenKind::Tilde:
+                return builder_.CreateNot(emit_value(*unary.operand));
+            case TokenKind::Star:
+                return builder_.CreateLoad(types_.lower(type), emit_value(*unary.operand));
+            case TokenKind::Amp:
+                return emit_address(*unary.operand);
+            default:
+                return llvm::UndefValue::get(types_.lower(type));
+        }
+    }
+
+    llvm::Value *CodeGen::emit_binary(const ast::BinaryExpr &binary) {
+        const TokenKind op = binary.op;
+        if (op == TokenKind::AmpAmp || op == TokenKind::PipePipe) return emit_logical(binary);
+
+        const Type &lhs_type = *type_of(*binary.lhs);
+        const Type &rhs_type = *type_of(*binary.rhs);
+
+        // a shift keeps the type of what's shifted; the amount is made the same width for LLVM
+        if (op == TokenKind::LtLt || op == TokenKind::GtGt) {
+            llvm::Value *lhs = emit_value(*binary.lhs);
+            llvm::Value *rhs = convert(emit_value(*binary.rhs), rhs_type, lhs_type);
+            return emit_arithmetic(op, lhs, rhs, lhs_type);
+        }
+
+        // both sides meet at one type first, as the checker worked out: i32 + i64 is done in i64
+        const Type &common = &lhs_type == &rhs_type ? lhs_type : wider(lhs_type, rhs_type);
+        llvm::Value *lhs = convert(emit_value(*binary.lhs), lhs_type, common);
+        llvm::Value *rhs = convert(emit_value(*binary.rhs), rhs_type, common);
+
+        const bool is_comparison = op == TokenKind::EqEq || op == TokenKind::BangEq || op == TokenKind::Lt ||
+                                   op == TokenKind::LtEq || op == TokenKind::Gt || op == TokenKind::GtEq;
+        if (is_comparison) return emit_comparison(op, lhs, rhs, common);
+        return emit_arithmetic(op, lhs, rhs, common);
+    }
+
+    // a && b only looks at b when a is true, and a || b only when a is false
+    llvm::Value *CodeGen::emit_logical(const ast::BinaryExpr &binary) {
+        const bool is_and = binary.op == TokenKind::AmpAmp;
+        llvm::Value *lhs = emit_value(*binary.lhs);
+        llvm::BasicBlock *lhs_end = builder_.GetInsertBlock();
+
+        auto *rhs_block = llvm::BasicBlock::Create(context_, is_and ? "and" : "or", current_->function);
+        auto *after = llvm::BasicBlock::Create(context_, "after_logic", current_->function);
+        if (is_and) builder_.CreateCondBr(lhs, rhs_block, after);
+        else builder_.CreateCondBr(lhs, after, rhs_block);
+
+        builder_.SetInsertPoint(rhs_block);
+        begin_temporaries();
+        llvm::Value *rhs = emit_value(*binary.rhs);
+        end_temporaries();
+        llvm::BasicBlock *rhs_end = builder_.GetInsertBlock();
+        builder_.CreateBr(after);
+
+        builder_.SetInsertPoint(after);
+        llvm::PHINode *result = builder_.CreatePHI(llvm::Type::getInt1Ty(context_), 2);
+        result->addIncoming(llvm::ConstantInt::get(llvm::Type::getInt1Ty(context_), is_and ? 0 : 1), lhs_end);
+        result->addIncoming(rhs, rhs_end);
+        return result;
+    }
+
+    llvm::Value *CodeGen::emit_arithmetic(TokenKind op, llvm::Value *lhs, llvm::Value *rhs, const Type &type) {
+        if (type.kind == Type::Kind::Float) {
+            switch (op) {
+                case TokenKind::Plus: return builder_.CreateFAdd(lhs, rhs);
+                case TokenKind::Minus: return builder_.CreateFSub(lhs, rhs);
+                case TokenKind::Star: return builder_.CreateFMul(lhs, rhs);
+                case TokenKind::Slash: return builder_.CreateFDiv(lhs, rhs);
+                case TokenKind::Percent: return builder_.CreateFRem(lhs, rhs);
+                default: break;
+            }
+        }
+        // the same bits mean different numbers when signed: -1 or 255 for an 8-bit 0xFF
+        const bool signed_numbers = is_signed(type);
+        switch (op) {
+            case TokenKind::Plus: return builder_.CreateAdd(lhs, rhs);
+            case TokenKind::Minus: return builder_.CreateSub(lhs, rhs);
+            case TokenKind::Star: return builder_.CreateMul(lhs, rhs);
+            case TokenKind::Slash: return signed_numbers ? builder_.CreateSDiv(lhs, rhs) : builder_.CreateUDiv(lhs, rhs);
+            case TokenKind::Percent: return signed_numbers ? builder_.CreateSRem(lhs, rhs) : builder_.CreateURem(lhs, rhs);
+            case TokenKind::Amp: return builder_.CreateAnd(lhs, rhs);
+            case TokenKind::Pipe: return builder_.CreateOr(lhs, rhs);
+            case TokenKind::Caret: return builder_.CreateXor(lhs, rhs);
+            case TokenKind::LtLt: return builder_.CreateShl(lhs, rhs);
+            case TokenKind::GtGt: return signed_numbers ? builder_.CreateAShr(lhs, rhs) : builder_.CreateLShr(lhs, rhs);
+            default: return llvm::UndefValue::get(lhs->getType());
+        }
+    }
+
+    llvm::Value *CodeGen::emit_comparison(TokenKind op, llvm::Value *lhs, llvm::Value *rhs, const Type &type) {
+        if (type.kind == Type::Kind::Str) {
+            llvm::Value *equal = builder_.CreateCall(str_equal(), {lhs, rhs});
+            return op == TokenKind::EqEq ? equal : builder_.CreateNot(equal);
+        }
+        if (type.kind == Type::Kind::Float) {
+            switch (op) {
+                case TokenKind::EqEq: return builder_.CreateFCmpOEQ(lhs, rhs);
+                case TokenKind::BangEq: return builder_.CreateFCmpUNE(lhs, rhs); // nan != nan is true
+                case TokenKind::Lt: return builder_.CreateFCmpOLT(lhs, rhs);
+                case TokenKind::LtEq: return builder_.CreateFCmpOLE(lhs, rhs);
+                case TokenKind::Gt: return builder_.CreateFCmpOGT(lhs, rhs);
+                default: return builder_.CreateFCmpOGE(lhs, rhs);
+            }
+        }
+        const bool signed_numbers = is_signed(type);
+        switch (op) {
+            case TokenKind::EqEq: return builder_.CreateICmpEQ(lhs, rhs);
+            case TokenKind::BangEq: return builder_.CreateICmpNE(lhs, rhs);
+            case TokenKind::Lt: return signed_numbers ? builder_.CreateICmpSLT(lhs, rhs) : builder_.CreateICmpULT(lhs, rhs);
+            case TokenKind::LtEq: return signed_numbers ? builder_.CreateICmpSLE(lhs, rhs) : builder_.CreateICmpULE(lhs, rhs);
+            case TokenKind::Gt: return signed_numbers ? builder_.CreateICmpSGT(lhs, rhs) : builder_.CreateICmpUGT(lhs, rhs);
+            default: return signed_numbers ? builder_.CreateICmpSGE(lhs, rhs) : builder_.CreateICmpUGE(lhs, rhs);
+        }
+    }
+
+    llvm::Value *CodeGen::emit_call(const ast::CallExpr &call) {
+        // s.copy(): a new value with its own copy of everything s owns
+        if (checker_.is_builtin_copy(call, instance_)) {
+            const auto &member = *ast::as<ast::MemberExpr>(call.callee.get());
+            const Type &object = *type_of(*member.object);
+            const bool through_pointer = object.kind == Type::Kind::Pointer;
+            const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
+            llvm::Value *address = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
+            return builder_.CreateCall(copy_function(owner), {address});
+        }
+
+        // p.move(1, 2): the value before the dot is self
+        if (const ast::FunctionDecl *method = method_called(call)) {
+            const auto &member = *ast::as<ast::MemberExpr>(call.callee.get());
+            const auto &type = static_cast<const sema::FunctionType &>(*type_of(*method));
+            const auto function = functions_.find(method);
+            if (function == functions_.end() || !has_self(*method)) {
+                report_unsupported("methods of generic types", member.member_location);
+                return llvm::UndefValue::get(types_.lower(*type.result));
+            }
+
+            // &self gets the value's address, self a copy; through a pointer, the pointer is followed
+            const Type &object = *type_of(*member.object);
+            const bool through_pointer = object.kind == Type::Kind::Pointer;
+            llvm::Value *self = nullptr;
+            if (method->params.front().by_reference) {
+                self = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
+            } else {
+                self = emit_value(*member.object);
+                if (through_pointer) self = builder_.CreateLoad(types_.lower(*type.params[0]), self);
+            }
+
+            std::vector<llvm::Value *> args{self};
+            for (llvm::Value *arg : emit_arguments(call, type, 1)) args.push_back(arg);
+            return builder_.CreateCall(function->second, args);
+        }
+
+        const auto &type = static_cast<const sema::FunctionType &>(*type_of(*call.callee));
+
+        // a function called by name is called directly; any other function value through its address
+        if (const auto *name = ast::as<ast::NameExpr>(call.callee.get())) {
+            if (llvm::Function *instance = instance_function(*name)) {
+                return builder_.CreateCall(instance, emit_arguments(call, type, 0));
+            }
+            const ast::Decl *decl = declaration_of(*name);
+            if (decl && decl->kind == ast::Decl::Kind::Function && !find_local(name->path[0])) {
+                const auto function = functions_.find(decl);
+                if (function == functions_.end()) {
+                    report_unsupported("generic functions", name->location);
+                    return llvm::UndefValue::get(types_.lower(*type.result));
+                }
+                return builder_.CreateCall(function->second, emit_arguments(call, type, 0));
+            }
+        }
+        llvm::Value *address = emit_value(*call.callee);
+        return builder_.CreateCall(types_.lower_function(type), address, emit_arguments(call, type, 0));
+    }
+
+    std::vector<llvm::Value *> CodeGen::emit_arguments(const ast::CallExpr &call, const sema::FunctionType &function,
+                                                       std::size_t first_param) {
+        const std::size_t fixed = function.params.size() - first_param - (function.is_variadic ? 1 : 0);
+        std::vector<llvm::Value *> values;
+        for (std::size_t i = 0; i < call.args.size() && i < fixed; ++i) {
+            values.push_back(emit_value_as(*call.args[i], *function.params[first_param + i]));
+        }
+
+        // sum(1, 2, 3) with nums ...@i32: the extras go in an array, and nums is a slice of it
+        if (function.is_variadic) {
+            const auto &slice = static_cast<const sema::SliceType &>(*function.params.back());
+            std::vector<llvm::Value *> extras;
+            for (std::size_t i = fixed; i < call.args.size(); ++i) {
+                extras.push_back(emit_value_as(*call.args[i], *slice.element));
+            }
+            values.push_back(make_slice(*slice.element, extras));
+        }
+
+        // C's ... takes small numbers as an int and floats as a double, so they're widened to that
+        if (function.is_c_variadic) {
+            for (std::size_t i = fixed; i < call.args.size(); ++i) {
+                const Type &type = *type_of(*call.args[i]);
+                llvm::Value *value = emit_value(*call.args[i]);
+                if (type.kind == Type::Kind::Float && bits_of(type) < 64)
+                    value = builder_.CreateFPExt(value, llvm::Type::getDoubleTy(context_));
+                else if (type.kind == Type::Kind::Bool)
+                    value = builder_.CreateZExt(value, llvm::Type::getInt32Ty(context_));
+                else if (is_integer_like(type) && bits_of(type) < 32)
+                    value = builder_.CreateIntCast(value, llvm::Type::getInt32Ty(context_), is_signed(type));
+                values.push_back(value);
+            }
+        }
+        return values;
+    }
+
+    llvm::Value *CodeGen::emit_member(const ast::MemberExpr &member) {
+        const Type &object = *type_of(*member.object);
+        const bool through_pointer = object.kind == Type::Kind::Pointer;
+        const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
+
+        if (owner.kind == Type::Kind::Struct)
+            return builder_.CreateLoad(types_.lower(*type_of(member)), emit_address(member));
+
+        // an array's length is part of its type; a str or slice keeps its pointer and length
+        if (owner.kind == Type::Kind::Array)
+            return llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), static_cast<const sema::ArrayType &>(owner).length);
+        llvm::Value *value = emit_value(*member.object);
+        if (through_pointer) value = builder_.CreateLoad(types_.lower(owner), value);
+        if (member.member == "len" && owner.kind == Type::Kind::Str) return str_length(value);
+        return builder_.CreateExtractValue(value, member.member == "len" ? 1 : 0);
+    }
+
+    llvm::Value *CodeGen::emit_if_expression(const ast::IfExpr &if_expr) {
+        const Type &type = *type_of(if_expr);
+        llvm::Value *condition = emit_value(*if_expr.condition);
+        auto *then_block = llvm::BasicBlock::Create(context_, "then", current_->function);
+        auto *else_block = llvm::BasicBlock::Create(context_, "else", current_->function);
+        auto *after = llvm::BasicBlock::Create(context_, "after_if", current_->function);
+        builder_.CreateCondBr(condition, then_block, else_block);
+
+        builder_.SetInsertPoint(then_block);
+        begin_temporaries();
+        llvm::Value *then_value = emit_value_as(*if_expr.then_value, type);
+        end_temporaries();
+        llvm::BasicBlock *then_end = builder_.GetInsertBlock();
+        builder_.CreateBr(after);
+
+        builder_.SetInsertPoint(else_block);
+        begin_temporaries();
+        llvm::Value *else_value = emit_value_as(*if_expr.else_value, type);
+        end_temporaries();
+        llvm::BasicBlock *else_end = builder_.GetInsertBlock();
+        builder_.CreateBr(after);
+
+        builder_.SetInsertPoint(after);
+        llvm::PHINode *result = builder_.CreatePHI(types_.lower(type), 2);
+        result->addIncoming(then_value, then_end);
+        result->addIncoming(else_value, else_end);
+        return result;
+    }
+
+    llvm::Value *CodeGen::emit_tuple(const ast::TupleExpr &tuple) {
+        const auto &type = static_cast<const sema::TupleType &>(*type_of(tuple));
+        llvm::Value *value = llvm::UndefValue::get(types_.lower(type));
+        for (std::size_t i = 0; i < tuple.elements.size(); ++i)
+            value = builder_.CreateInsertValue(value, emit_value_as(*tuple.elements[i], *type.elements[i]), {static_cast<unsigned>(i)});
+        return value;
+    }
+
+    llvm::Value *CodeGen::emit_construct(const ast::ConstructExpr &construct) {
+        const Type &type = *written_type(*construct.type);
+
+        if (type.kind == Type::Kind::Str) {
+            if (construct.args.size() == 2) {
+                llvm::Value *bytes = emit_value(*construct.args[0]);
+                llvm::Value *count = to_index(emit_value(*construct.args[1]), *type_of(*construct.args[1]));
+                return make_str(bytes, count);
+            }
+            const Type &from = *type_of(*construct.args[0]);
+            llvm::Value *value = emit_value(*construct.args[0]);
+            return from.kind == Type::Kind::Str ? value : c_string_to_str(value);
+        }
+
+        if (type.kind == Type::Kind::Struct) {
+            const auto &structure = static_cast<const sema::StructType &>(type);
+            llvm::Value *value = llvm::UndefValue::get(types_.lower(type));
+            for (std::size_t i = 0; i < structure.fields.size(); ++i)
+                value = builder_.CreateInsertValue(value, emit_value_as(*construct.args[i], *structure.fields[i].type),
+                                                   {static_cast<unsigned>(i)});
+            return value;
+        }
+
+        // @i64(x), @f32(x), @*u8(p): one value, converted
+        return emit_value_as(*construct.args[0], type);
+    }
+
+    llvm::Value *CodeGen::emit_init_list(const ast::InitListExpr &list) {
+        const Type &type = *type_of(list);
+
+        if (type.kind == Type::Kind::Struct) {
+            const auto &structure = static_cast<const sema::StructType &>(type);
+            llvm::Value *value = llvm::Constant::getNullValue(types_.lower(type));
+            for (std::size_t i = 0; i < list.elements.size(); ++i) {
+                const auto &element = list.elements[i];
+                const std::size_t index = element.field.empty() ? i : field_index(structure, element.field);
+                llvm::Value *field = emit_value_as(*element.value, *structure.fields[index].type);
+                value = builder_.CreateInsertValue(value, field, {static_cast<unsigned>(index)});
+            }
+            return value;
+        }
+
+        const bool is_array = type.kind == Type::Kind::Array;
+        const Type &element_type = is_array ? *static_cast<const sema::ArrayType &>(type).element
+                                            : *static_cast<const sema::SliceType &>(type).element;
+        std::vector<llvm::Value *> values;
+        for (const auto &element : list.elements) values.push_back(emit_value_as(*element.value, element_type));
+        if (!is_array) return make_slice(element_type, values);
+
+        llvm::Value *value = llvm::UndefValue::get(types_.lower(type));
+        for (std::size_t i = 0; i < values.size(); ++i) value = builder_.CreateInsertValue(value, values[i], {static_cast<unsigned>(i)});
+        return value;
+    }
+
+    // A lambda is a function of its own, made where it's written; its value is that function's address
+    llvm::Value *CodeGen::emit_lambda(const ast::LambdaExpr &lambda) {
+        const auto &type = static_cast<const sema::FunctionType &>(*type_of(lambda));
+        auto *function = llvm::Function::Create(types_.lower_function(type), llvm::Function::InternalLinkage,
+                                                std::format("lambda.{}", lambda_count_++), module_.get());
+
+        FunctionState *outer = current_;
+        const llvm::IRBuilderBase::InsertPointGuard come_back(builder_);
+        FunctionState state;
+        begin_function(state, function, type.result);
+        for (std::size_t i = 0; i < lambda.params.size(); ++i) {
+            llvm::Argument *argument = function->getArg(static_cast<unsigned>(i));
+            llvm::AllocaInst *address = create_local(argument->getType(), lambda.params[i].name);
+            builder_.CreateStore(argument, address);
+            declare_local(lambda.params[i].name, address, type.params[i]);
+        }
+        if (lambda.body) emit_statement(*lambda.body);
+        finish_function();
+        current_ = outer;
+        return function;
+    }
+
+    // f"x is {x}": a string::Builder, given each part in turn
+    llvm::Value *CodeGen::emit_format(const ast::FormatExpr &format) {
+        const bool has_value = std::ranges::any_of(format.parts, [](const auto &part) { return part.value != nullptr; });
+        if (!has_value) {
+            std::string text; // f"just text" is a plain string, which costs nothing
+            for (const auto &part : format.parts) text += part.text;
+            llvm::Constant *stored = builder_.CreateGlobalString(text, "text", 0, module_.get());
+            return make_str(stored, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), text.size()));
+        }
+
+        llvm::Function *finish = builder_method("finish");
+        if (!finish) return llvm::PoisonValue::get(types_.lower(*type_of(format)));
+        llvm::Type *builder_type = finish->getArg(0)->getType();
+        llvm::AllocaInst *text_builder = create_local(builder_type, "text_builder");
+        builder_.CreateStore(llvm::Constant::getNullValue(builder_type), text_builder); // empty, as Builder::new() makes it
+
+        for (const auto &part : format.parts) {
+            if (part.value) {
+                emit_format_value(text_builder, part);
+                continue;
+            }
+            llvm::Constant *stored = builder_.CreateGlobalString(part.text, "text", 0, module_.get());
+            llvm::Value *text = make_str(stored, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), part.text.size()));
+            builder_.CreateCall(builder_method("add"), {text_builder, text});
+        }
+        return builder_.CreateCall(finish, {builder_.CreateLoad(builder_type, text_builder)});
+    }
+
+    void CodeGen::emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part) {
+        const Type &type = *type_of(*part.value);
+        llvm::Value *value = emit_value(*part.value);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        auto *f64 = llvm::Type::getDoubleTy(context_);
+
+        switch (type.kind) {
+            case Type::Kind::Str:
+                builder_.CreateCall(builder_method("add"), {text_builder, value});
+                return;
+            case Type::Kind::Bool:
+                builder_.CreateCall(builder_method("add_bool"), {text_builder, value});
+                return;
+            case Type::Kind::Rune:
+                builder_.CreateCall(builder_method("add_rune"), {text_builder, value});
+                return;
+            case Type::Kind::Integer: {
+                const bool signed_number = is_signed(type);
+                llvm::Value *wide = builder_.CreateIntCast(value, i64, signed_number);
+                builder_.CreateCall(builder_method(signed_number ? "add_int" : "add_uint"), {text_builder, wide});
+                return;
+            }
+            case Type::Kind::Float: {
+                llvm::Value *wide = builder_.CreateFPExt(value, f64);
+                if (part.decimals) {
+                    llvm::Value *decimals = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), *part.decimals);
+                    builder_.CreateCall(builder_method("add_float"), {text_builder, wide, decimals});
+                } else {
+                    builder_.CreateCall(builder_method("add_float_trimmed"), {text_builder, wide});
+                }
+                return;
+            }
+            default:
+                return; // the checker allows nothing else
+        }
+    }
+
+    llvm::Function *CodeGen::builder_method(std::string_view name) {
+        const auto known = builder_methods_.find(name);
+        if (known != builder_methods_.end()) return known->second;
+
+        llvm::Function *found = nullptr;
+        if (runtime_) {
+            for (const auto &decl : runtime_->decls) {
+                const auto *extend = ast::as<ast::ExtendDecl>(decl.get());
+                const auto *type = extend && extend->type ? ast::as<ast::NamedType>(extend->type.get()) : nullptr;
+                if (!type || type->path.size() != 1 || type->path[0] != "Builder") continue;
+                for (const auto &method : extend->functions) {
+                    if (!method || method->name != name) continue;
+                    const auto function = functions_.find(method.get());
+                    if (function != functions_.end()) found = function->second;
+                }
+            }
+        }
+        if (!found) {
+            diags_.report(Diagnostic::error("internal", std::format("string::Builder has no '{}', which f-strings need", name))
+                              .because("esl/string.elz didn't load, or is from another version of eliz"));
+        }
+        builder_methods_[name] = found;
+        return found;
+    }
+
+    // The values in an array on the stack, and a slice of it: only valid in this function
+    llvm::Value *CodeGen::make_slice(const Type &element, std::span<llvm::Value *const> values) {
+        llvm::Type *slice_type = llvm::StructType::get(context_, {llvm::PointerType::getUnqual(context_), llvm::Type::getInt64Ty(context_)});
+        llvm::Value *count = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), values.size());
+        if (values.empty()) {
+            llvm::Value *slice = llvm::UndefValue::get(slice_type);
+            slice = builder_.CreateInsertValue(slice, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)), {0});
+            return builder_.CreateInsertValue(slice, count, {1});
+        }
+
+        llvm::Type *array_type = llvm::ArrayType::get(types_.lower(element), values.size());
+        llvm::AllocaInst *array = create_local(array_type, "elements");
+        for (std::size_t i = 0; i < values.size(); ++i)
+            builder_.CreateStore(values[i], builder_.CreateConstInBoundsGEP2_64(array_type, array, 0, i));
+
+        llvm::Value *slice = llvm::UndefValue::get(slice_type);
+        slice = builder_.CreateInsertValue(slice, array, {0});
+        return builder_.CreateInsertValue(slice, count, {1});
+    }
+
+    llvm::Value *CodeGen::make_str(llvm::Value *bytes, llvm::Value *count) {
+        llvm::Type *str_type = llvm::StructType::get(context_, {llvm::PointerType::getUnqual(context_), llvm::Type::getInt64Ty(context_)});
+        llvm::Value *value = builder_.CreateInsertValue(llvm::UndefValue::get(str_type), bytes, {0});
+        return builder_.CreateInsertValue(value, count, {1});
+    }
+
+    llvm::Value *CodeGen::c_string_to_str(llvm::Value *c_string) {
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        llvm::Value *count = builder_.CreateCall(c_function("strlen", i64, {pointer}), {c_string});
+        return make_str(c_string, count);
+    }
+
+    // ---- memory -----------------------------------------------------------------------------------
+
+    llvm::Value *CodeGen::str_length(llvm::Value *text) {
+        llvm::Value *length = builder_.CreateExtractValue(text, 1);
+        return builder_.CreateAnd(length, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), ~owned_bit));
+    }
+
+    void CodeGen::drop(llvm::Value *address, const Type &type) {
+        builder_.CreateCall(drop_function(type), {address});
+    }
+
+    // A str frees its bytes if it owns them. A struct runs its own drop first, if it has one,
+    // while its fields are still there, then drops each field; arrays and tuples drop each element.
+    llvm::Function *CodeGen::drop_function(const Type &type) {
+        if (const auto known = drop_functions_.find(&type); known != drop_functions_.end()) return known->second;
+
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        auto *function = llvm::Function::Create(llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {pointer}, false),
+                                                llvm::Function::InternalLinkage, "eliz.drop." + sema::to_string(type), module_.get());
+        drop_functions_[&type] = function; // first, so a struct holding a pointer to its own type finds it
+        llvm::Value *address = function->getArg(0);
+        llvm::Type *lowered = types_.lower(type);
+
+        llvm::IRBuilder<> build(llvm::BasicBlock::Create(context_, "entry", function));
+        const auto drop_part = [&](const Type &part, llvm::Value *part_address) {
+            if (checker_.needs_drop(&part)) build.CreateCall(drop_function(part), {part_address});
+        };
+
+        switch (type.kind) {
+            case Type::Kind::Str: {
+                auto *free_it = llvm::BasicBlock::Create(context_, "free", function);
+                auto *done = llvm::BasicBlock::Create(context_, "done", function);
+                llvm::Value *text = build.CreateLoad(lowered, address);
+                llvm::Value *owns = build.CreateICmpSLT(build.CreateExtractValue(text, 1), llvm::ConstantInt::get(i64, 0)); // the top bit
+                build.CreateCondBr(owns, free_it, done);
+                build.SetInsertPoint(free_it);
+                build.CreateCall(c_function("free", llvm::Type::getVoidTy(context_), {pointer}), {build.CreateExtractValue(text, 0)});
+                build.CreateBr(done);
+                build.SetInsertPoint(done);
+                break;
+            }
+            case Type::Kind::Struct: {
+                const auto &structure = static_cast<const sema::StructType &>(type);
+                if (const ast::FunctionDecl *own = checker_.drop_method(&type)) {
+                    if (const auto found = functions_.find(own); found != functions_.end()) build.CreateCall(found->second, {address});
+                }
+                for (std::size_t i = 0; i < structure.fields.size(); ++i)
+                    drop_part(*structure.fields[i].type, build.CreateStructGEP(lowered, address, static_cast<unsigned>(i)));
+                break;
+            }
+            case Type::Kind::Tuple: {
+                const auto &tuple = static_cast<const sema::TupleType &>(type);
+                for (std::size_t i = 0; i < tuple.elements.size(); ++i)
+                    drop_part(*tuple.elements[i], build.CreateStructGEP(lowered, address, static_cast<unsigned>(i)));
+                break;
+            }
+            case Type::Kind::Array: {
+                const auto &array = static_cast<const sema::ArrayType &>(type);
+                for (std::uint64_t i = 0; i < array.length; ++i)
+                    drop_part(*array.element, build.CreateConstInBoundsGEP2_64(lowered, address, 0, i));
+                break;
+            }
+            default:
+                break;
+        }
+        build.CreateRetVoid();
+        return function;
+    }
+
+    // A str that owns its bytes gets its own copy of them; one that borrows them, such as a
+    // literal, can share them. Structs, tuples and arrays copy each part that owns memory.
+    llvm::Function *CodeGen::copy_function(const Type &type) {
+        if (const auto known = copy_functions_.find(&type); known != copy_functions_.end()) return known->second;
+
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        llvm::Type *lowered = types_.lower(type);
+        auto *function = llvm::Function::Create(llvm::FunctionType::get(lowered, {pointer}, false), llvm::Function::InternalLinkage,
+                                                "eliz.copy." + sema::to_string(type), module_.get());
+        copy_functions_[&type] = function;
+        llvm::Value *address = function->getArg(0);
+
+        llvm::IRBuilder<> build(llvm::BasicBlock::Create(context_, "entry", function));
+        llvm::Value *value = build.CreateLoad(lowered, address);
+        const auto copy_part = [&](const Type &part, llvm::Value *part_address, unsigned index) {
+            if (checker_.needs_drop(&part)) value = build.CreateInsertValue(value, build.CreateCall(copy_function(part), {part_address}), {index});
+        };
+
+        switch (type.kind) {
+            case Type::Kind::Str: {
+                llvm::BasicBlock *entry = build.GetInsertBlock();
+                auto *own_copy = llvm::BasicBlock::Create(context_, "own_copy", function);
+                auto *done = llvm::BasicBlock::Create(context_, "done", function);
+                llvm::Value *length_and_bit = build.CreateExtractValue(value, 1);
+                build.CreateCondBr(build.CreateICmpSLT(length_and_bit, llvm::ConstantInt::get(i64, 0)), own_copy, done);
+
+                build.SetInsertPoint(own_copy);
+                llvm::Value *length = build.CreateAnd(length_and_bit, llvm::ConstantInt::get(i64, ~owned_bit));
+                llvm::Value *bytes = build.CreateCall(c_function("malloc", pointer, {i64}), {build.CreateAdd(length, llvm::ConstantInt::get(i64, 1))});
+                build.CreateCall(c_function("memcpy", pointer, {pointer, pointer, i64}), {bytes, build.CreateExtractValue(value, 0), length});
+                build.CreateStore(llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 0),
+                                  build.CreateInBoundsGEP(llvm::Type::getInt8Ty(context_), bytes, length)); // still a C string
+                llvm::Value *copied = build.CreateInsertValue(value, bytes, {0});
+                build.CreateBr(done);
+
+                build.SetInsertPoint(done);
+                llvm::PHINode *result = build.CreatePHI(lowered, 2);
+                result->addIncoming(value, entry);
+                result->addIncoming(copied, own_copy);
+                build.CreateRet(result);
+                return function;
+            }
+            case Type::Kind::Struct: {
+                const auto &structure = static_cast<const sema::StructType &>(type);
+                for (std::size_t i = 0; i < structure.fields.size(); ++i) {
+                    const auto index = static_cast<unsigned>(i);
+                    copy_part(*structure.fields[i].type, build.CreateStructGEP(lowered, address, index), index);
+                }
+                break;
+            }
+            case Type::Kind::Tuple: {
+                const auto &tuple = static_cast<const sema::TupleType &>(type);
+                for (std::size_t i = 0; i < tuple.elements.size(); ++i) {
+                    const auto index = static_cast<unsigned>(i);
+                    copy_part(*tuple.elements[i], build.CreateStructGEP(lowered, address, index), index);
+                }
+                break;
+            }
+            case Type::Kind::Array: {
+                const auto &array = static_cast<const sema::ArrayType &>(type);
+                for (std::uint64_t i = 0; i < array.length; ++i)
+                    copy_part(*array.element, build.CreateConstInBoundsGEP2_64(lowered, address, 0, i), static_cast<unsigned>(i));
+                break;
+            }
+            default:
+                break;
+        }
+        build.CreateRet(value);
+        return function;
+    }
+
+    // Functions the library declares with #(builtin), whose bodies only the compiler can write
+    void CodeGen::define_builtin(const ast::FunctionDecl &function, llvm::Function *into) {
+        llvm::IRBuilder<> build(llvm::BasicBlock::Create(context_, "entry", into));
+        if (function.name == "owned_str") {
+            // owned_str(bytes, count): a str that frees its bytes when it's dropped
+            llvm::Value *length = build.CreateOr(into->getArg(1), llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), owned_bit));
+            llvm::Value *text = llvm::UndefValue::get(into->getReturnType());
+            text = build.CreateInsertValue(text, into->getArg(0), {0});
+            build.CreateRet(build.CreateInsertValue(text, length, {1}));
+            return;
+        }
+        diags_.report(Diagnostic::error("unknown-builtin", std::format("'{}' isn't a builtin the compiler knows", function.name))
+                          .primary(function.name_location)
+                          .because("#(builtin) is for the standard library's functions that only the compiler can write"));
+        build.CreateUnreachable();
+    }
+
+    // ---- conversions ------------------------------------------------------------------------------
+
+    llvm::Value *CodeGen::convert(llvm::Value *value, const Type &from, const Type &to) {
+        if (&from == &to) return value;
+        llvm::Type *target = types_.lower(to);
+        const bool from_float = from.kind == Type::Kind::Float;
+        const bool to_float = to.kind == Type::Kind::Float;
+
+        if (is_integer_like(from) && is_integer_like(to)) return builder_.CreateIntCast(value, target, is_signed(from));
+        if (is_integer_like(from) && to_float)
+            return is_signed(from) ? builder_.CreateSIToFP(value, target) : builder_.CreateUIToFP(value, target);
+        if (from_float && is_integer_like(to))
+            return is_signed(to) ? builder_.CreateFPToSI(value, target) : builder_.CreateFPToUI(value, target);
+        if (from_float && to_float) return builder_.CreateFPCast(value, target);
+        if (from.kind == Type::Kind::Pointer && to.kind == Type::Kind::Str) return c_string_to_str(value);
+        return value; // pointers are all one LLVM type
+    }
+
+    llvm::Value *CodeGen::to_index(llvm::Value *value, const Type &type) {
+        return builder_.CreateIntCast(value, llvm::Type::getInt64Ty(context_), is_signed(type));
+    }
+
+    llvm::FunctionCallee CodeGen::c_function(std::string_view name, llvm::Type *result, std::vector<llvm::Type *> params) {
+        return module_->getOrInsertFunction(name, llvm::FunctionType::get(result, params, false));
+    }
+
+    // Two str are equal when they have the same length and the same bytes. The lengths are
+    // compared first, so memcmp never reads past the shorter one.
+    llvm::Function *CodeGen::str_equal() {
+        if (str_equal_) return str_equal_;
+
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        auto *i1 = llvm::Type::getInt1Ty(context_);
+        auto *i32 = llvm::Type::getInt32Ty(context_);
+        auto *str_type = llvm::StructType::get(context_, {pointer, i64});
+        str_equal_ = llvm::Function::Create(llvm::FunctionType::get(i1, {str_type, str_type}, false),
+                                            llvm::Function::InternalLinkage, "eliz.str_equal", module_.get());
+
+        llvm::IRBuilder<> build(context_);
+        auto *entry = llvm::BasicBlock::Create(context_, "entry", str_equal_);
+        auto *compare = llvm::BasicBlock::Create(context_, "compare", str_equal_);
+        auto *done = llvm::BasicBlock::Create(context_, "done", str_equal_);
+
+        build.SetInsertPoint(entry);
+        llvm::Value *a = str_equal_->getArg(0);
+        llvm::Value *b = str_equal_->getArg(1);
+        // the top bit only says who frees the bytes, so it's left out of the lengths
+        llvm::Value *mask = llvm::ConstantInt::get(i64, ~owned_bit);
+        llvm::Value *length = build.CreateAnd(build.CreateExtractValue(a, 1), mask);
+        llvm::Value *other_length = build.CreateAnd(build.CreateExtractValue(b, 1), mask);
+        build.CreateCondBr(build.CreateICmpEQ(length, other_length), compare, done);
+
+        build.SetInsertPoint(compare);
+        const llvm::FunctionCallee memcmp = c_function("memcmp", i32, {pointer, pointer, i64});
+        llvm::Value *difference = build.CreateCall(memcmp, {build.CreateExtractValue(a, 0), build.CreateExtractValue(b, 0), length});
+        llvm::Value *same_bytes = build.CreateICmpEQ(difference, llvm::ConstantInt::get(i32, 0));
+        build.CreateBr(done);
+
+        build.SetInsertPoint(done);
+        llvm::PHINode *result = build.CreatePHI(i1, 2);
+        result->addIncoming(llvm::ConstantInt::get(i1, 0), entry);
+        result->addIncoming(same_bytes, compare);
+        build.CreateRet(result);
+        return str_equal_;
+    }
+
+    void CodeGen::report_unsupported(std::string_view what, SourceLocation at) {
+        diags_.report(Diagnostic::error("not-supported", std::format("{} can't be compiled yet", what))
+                          .primary(at)
+                          .because("they're checked, but making machine code for them comes later"));
+    }
+} // namespace eliz::codegen

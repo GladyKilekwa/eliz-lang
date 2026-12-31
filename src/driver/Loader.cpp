@@ -90,23 +90,44 @@ namespace eliz {
         return &first;
     }
 
-    bool Loader::load_prelude() {
-        for (const auto &folder : library_folders_) {
-            const fs::path path = folder / "esl" / "prelude.elz";
-            if (!fs::is_regular_file(path)) continue;
+    std::optional<fs::path> Loader::find_in_library(const fs::path &name) const {
+        for (const auto &folder : library_folders_)
+            if (fs::is_regular_file(folder / name)) return folder / name;
+        return std::nullopt;
+    }
 
-            LoadedFile &prelude = read_and_parse(path, display_path(path));
-            prelude.is_prelude = true;
-            resolve_new_imports();
-            return true;
-        }
-
+    void Loader::report_missing_library_file(std::string_view code, std::string_view name, std::string_view fix) const {
         std::string places;
         for (const auto &folder : library_folders_) places += std::format("\n  {}", display_path(folder));
-        diags_.report(Diagnostic::error("no-prelude", "can't find the prelude, esl/prelude.elz")
+        diags_.report(Diagnostic::error(code, std::format("can't find {}", name))
                           .because(std::format("it isn't in any of the library folders:{}", places))
-                          .suggest("build without it with --no-prelude"));
-        return false;
+                          .suggest(std::string(fix)));
+    }
+
+    bool Loader::load_prelude() {
+        const auto path = find_in_library(fs::path("esl") / "prelude.elz");
+        if (!path) {
+            report_missing_library_file("no-prelude", "the prelude, esl/prelude.elz", "build without it with --no-prelude");
+            return false;
+        }
+        LoadedFile &prelude = read_and_parse(*path, display_path(*path));
+        prelude.is_prelude = true;
+        resolve_new_imports();
+        return true;
+    }
+
+    const LoadedFile *Loader::load_runtime() {
+        const auto path = find_in_library(fs::path("esl") / "string.elz");
+        if (!path) {
+            report_missing_library_file("no-runtime", "esl/string.elz, which f-strings need",
+                                        "check that the lib folder next to eliz is complete");
+            return nullptr;
+        }
+        const auto known = by_path_.find(key_of(*path));
+        if (known != by_path_.end()) return known->second; // the program imports it too
+        const LoadedFile &runtime = read_and_parse(*path, display_path(*path));
+        resolve_new_imports();
+        return &runtime;
     }
 
     // Each file's imports can add more files to the end; going by index reaches those too.

@@ -10,17 +10,17 @@ funct main() @i32 {
         if i == 8 { break }
 
         if i % 2 == 0 {
-            println("{i} is even")
+            println(f"{i} is even")
         } else if i == 5 {
             println("five")
         } else {
-            println("{i} is odd")
+            println(f"{i} is odd")
         }
     }
 
     // Used as an expression, if gives a value
     var size = if i > 5 { "big" } else { "small" }
-    println("i ended at {i} ({size})")
+    println(f"i ended at {i} ({size})")
 
     // `defer` runs when the function returns, last one first
     defer println("printed last")

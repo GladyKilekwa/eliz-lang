@@ -51,6 +51,9 @@ namespace eliz {
     Lexer::Lexer(std::string_view source, std::string_view file, Diagnostics &diags)
         : source_(source), file_(file), diags_(diags) {}
 
+    Lexer::Lexer(std::string_view source, SourceLocation start, Diagnostics &diags)
+        : source_(source), file_(start.file), diags_(diags), line_(start.line), column_(start.column) {}
+
     std::vector<Token> Lexer::tokenise() {
         std::vector<Token> tokens;
         bool newline_before = false;
@@ -125,8 +128,14 @@ namespace eliz {
             // followed by an identifier.
             char bad_digit = '\0';
             char last = first;
+            // 1e18, 2.5e-3, 6E+23: an e followed by digits starts an exponent, not a bad digit
+            auto at_exponent = [&] {
+                if (base != 10 || (peek() != 'e' && peek() != 'E')) return false;
+                if (is_decimal_digit(peek(1))) return true;
+                return (peek(1) == '+' || peek(1) == '-') && is_decimal_digit(peek(2));
+            };
             auto take_digits = [&](int digits_base) {
-                while (is_identifier_char(peek())) {
+                while (is_identifier_char(peek()) && !at_exponent()) {
                     last = advance();
                     if (last == '_')
                         continue;
@@ -141,6 +150,12 @@ namespace eliz {
             bool is_float = false;
             if (base == 10 && peek() == '.' && is_decimal_digit(peek(1))) {
                 advance();
+                is_float = true;
+                take_digits(10);
+            }
+            if (at_exponent()) {
+                advance(); // the e
+                if (peek() == '+' || peek() == '-') advance();
                 is_float = true;
                 take_digits(10);
             }
@@ -198,6 +213,48 @@ namespace eliz {
                 }
             }
             add(is_char ? TokenKind::Char : TokenKind::String, start, where);
+        };
+
+        // f"sum is {a + b}". The f and the opening quote are already taken. Only the end is found
+        // here; the parser splits it into text and values. Inside { }, quotes and braces belong to
+        // the code there, as in f"{greet("you")}", so they're skipped over.
+        auto lex_format_string = [&](std::size_t start, SourceLocation where) {
+            int depth = 0;
+            while (!at_end() && peek() != '\n') {
+                const char c = peek();
+                if (depth == 0 && c == '"') break;
+
+                if (depth == 0 && c == '\\') {
+                    advance();
+                    if (!at_end() && peek() != '\n') advance(); // \" doesn't end it; the parser checks the escape
+                } else if (c == '{' && depth == 0 && peek(1) == '{') {
+                    advance(); // {{ is a { in the text
+                    advance();
+                } else if (c == '{') {
+                    ++depth;
+                    advance();
+                } else if (c == '}' && depth > 0) {
+                    --depth;
+                    advance();
+                } else if (depth > 0 && (c == '"' || c == '\'')) {
+                    advance();
+                    while (!at_end() && peek() != c && peek() != '\n') {
+                        if (advance() == '\\' && !at_end() && peek() != '\n') advance();
+                    }
+                    if (peek() == c) advance();
+                } else {
+                    advance();
+                }
+            }
+
+            if (peek() != '"') {
+                const char *message = depth > 0 ? "Missing } and closing \" in f-string" : "Missing closing \" in f-string";
+                diags_.error("unclosed-quote", message, span(start, where));
+                add(TokenKind::Error, start, where);
+                return;
+            }
+            advance();
+            add(TokenKind::FString, start, where);
         };
 
         while (true) {
@@ -268,6 +325,9 @@ namespace eliz {
                 default:
                     if (is_decimal_digit(c)) {
                         lex_number(c, start, where);
+                    } else if (c == 'f' && peek() == '"') {
+                        advance();
+                        lex_format_string(start, where);
                     } else if (is_identifier_start(c)) {
                         while (is_identifier_char(peek()))
                             advance();

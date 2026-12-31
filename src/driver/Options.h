@@ -21,6 +21,7 @@ namespace eliz {
         bool prelude = true;             // off with --no-prelude, or prelude = false in eliz.toml
         bool dump_tokens = false;
         bool dump_ast = false;
+        bool dump_ir = false;            // print the LLVM IR before it's compiled
     };
 
     // nullopt means the arguments were wrong and diags already says why

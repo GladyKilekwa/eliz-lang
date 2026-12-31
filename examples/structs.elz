@@ -29,6 +29,6 @@ funct main() @i32 {
     var o = Point::origin()
 
     a.move(10, 10)
-    println("{a.sum()} {b.sum()} {c.sum()} {o.sum()}")
+    println(f"{a.sum()} {b.sum()} {c.sum()} {o.sum()}")
     return 0
 }

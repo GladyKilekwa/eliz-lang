@@ -30,6 +30,16 @@ namespace eliz {
     }
 
     void Diagnostics::report(Diagnostic diagnostic) {
+        // The same message twice in one place says nothing new. It happens when a generic
+        // function's body is checked once for each set of types.
+        const auto is_same = [&](const Diagnostic &earlier) {
+            const SourceLocation *a = earlier.primary_location();
+            const SourceLocation *b = diagnostic.primary_location();
+            const bool same_place = (!a && !b) || (a && b && a->file == b->file && a->line == b->line && a->column == b->column);
+            return same_place && earlier.code == diagnostic.code && earlier.message == diagnostic.message;
+        };
+        if (std::ranges::any_of(pending_, is_same)) return;
+
         if (diagnostic.severity == Severity::Error) error_count_++;
         if (diagnostic.severity == Severity::Warning) warning_count_++;
         pending_.push_back(std::move(diagnostic));

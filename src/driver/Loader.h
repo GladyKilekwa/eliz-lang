@@ -32,11 +32,17 @@ namespace eliz {
         // it isn't in the library folders.
         bool load_prelude();
 
+        // esl/string, which f-strings are built with, so it's loaded even without the prelude.
+        // Null, with an error, if it isn't in the library folders.
+        const LoadedFile *load_runtime();
+
         // In the order they were loaded: the entry first
         const std::deque<LoadedFile> &files() const { return files_; }
 
     private:
         LoadedFile &read_and_parse(const std::filesystem::path &path, std::string display_name);
+        std::optional<std::filesystem::path> find_in_library(const std::filesystem::path &name) const;
+        void report_missing_library_file(std::string_view code, std::string_view name, std::string_view fix) const;
         void resolve_new_imports();
         void resolve_imports(LoadedFile &file);
         const LoadedFile *load_import(const ast::Import &import, const LoadedFile &from);

@@ -1,3 +1,221 @@
-// Working with text. Its functions come with the standard library.
+// Working with text, written in Eliz. Memory comes from the C library's malloc and friends.
 #(no_prelude)
 module string
+
+funct realloc(bytes @*u8, size @u64) @*u8;
+funct memcpy(to @*u8, from @*u8, count @u64) @*u8;
+
+// A str that owns its bytes, which must come from malloc: they're freed when it's dropped.
+// The compiler writes this one.
+#(builtin) funct owned_str(bytes @*u8, count @u64) @str;
+
+// Text made a piece at a time. Every f-string uses one: f"x is {x}" adds "x is ", then x.
+pub struct Builder {
+    bytes @*u8,
+    len @u64,
+    capacity @u64
+}
+
+extend Builder {
+    pub funct new() @Builder = @Builder { bytes: null, len: 0, capacity: 0 }
+
+    pub funct add(&self, text @str) {
+        if text.len == 0 {
+            return
+        }
+        self.make_room(text.len)
+        memcpy(&self.bytes[self.len], text.ptr, text.len)
+        self.len += text.len
+    }
+
+    pub funct add_byte(&self, byte @u8) {
+        self.make_room(1)
+        self.bytes[self.len] = byte
+        self.len += 1
+    }
+
+    // A rune is one character, stored in 1 to 4 bytes of UTF-8
+    pub funct add_rune(&self, character @rune) {
+        const c = @u32(character)
+        if c < 0x80 {
+            self.add_byte(@u8(c))
+        } else if c < 0x800 {
+            self.add_byte(@u8(0xC0 | (c >> 6)))
+            self.add_byte(@u8(0x80 | (c & 0x3F)))
+        } else if c < 0x10000 {
+            self.add_byte(@u8(0xE0 | (c >> 12)))
+            self.add_byte(@u8(0x80 | ((c >> 6) & 0x3F)))
+            self.add_byte(@u8(0x80 | (c & 0x3F)))
+        } else {
+            self.add_byte(@u8(0xF0 | (c >> 18)))
+            self.add_byte(@u8(0x80 | ((c >> 12) & 0x3F)))
+            self.add_byte(@u8(0x80 | ((c >> 6) & 0x3F)))
+            self.add_byte(@u8(0x80 | (c & 0x3F)))
+        }
+    }
+
+    pub funct add_bool(&self, value @bool) {
+        if value {
+            self.add("true")
+        } else {
+            self.add("false")
+        }
+    }
+
+    pub funct add_int(&self, n @i64) {
+        if n < 0 {
+            self.add_byte('-')
+            // Counting down from 0 as a u64 wraps around to the number's size. Unlike -n, that
+            // also works for the smallest i64, which has no positive i64 to match it.
+            self.add_digits(0 - @u64(n), 1)
+        } else {
+            self.add_digits(@u64(n), 1)
+        }
+    }
+
+    pub funct add_uint(&self, n @u64) {
+        self.add_digits(n, 1)
+    }
+
+    // n in base 10, with zeros in front up to min_digits: 5 with 2 is "05"
+    pub funct add_digits(&self, n @u64, min_digits @u32) {
+        // the digits come out last first, so they're put in from the end
+        var digits @[20]u8 // a u64 has at most 20 digits
+        var start @u64 = 20
+        var rest = n
+        var count @u32 = 0
+        while true {
+            start -= 1
+            digits[start] = @u8(rest % 10) + '0'
+            rest /= 10
+            count += 1
+
+            const finished = rest == 0 && count >= min_digits
+            if finished || start == 0 {
+                break
+            }
+        }
+        self.add(@str(&digits[start], 20 - start))
+    }
+
+    // x with the given number of decimals: 3.14159 with 2 is 3.14
+    pub funct add_float(&self, x @f64, decimals @u32) {
+        if x != x {
+            self.add("nan") // the only value that isn't equal to itself
+            return
+        }
+
+        var value = x
+        if value < 0.0 {
+            self.add_byte('-')
+            value = -value
+        }
+        if value - value != 0.0 {
+            self.add("inf") // infinity minus infinity is nan; any other number gives 0
+            return
+        }
+
+        // Past what a u64 holds, it's written as 1.5e+20: made smaller than 10, counting the
+        // steps. Each step can lose a little precision; an exact method comes later.
+        var exponent @i64 = 0
+        if value >= 1e18 {
+            while value >= 10.0 {
+                value /= 10.0
+                exponent += 1
+            }
+        }
+
+        // the fraction as a whole number of decimals, rounded: 0.125 with 2 decimals is 13 hundredths
+        var places = decimals
+        if places > 18 {
+            places = 18 // 10 to the 19th wouldn't fit in a u64
+        }
+        var scale @f64 = 1.0
+        var i @u32 = 0
+        while i < places {
+            scale *= 10.0
+            i += 1
+        }
+        var whole = @u64(value)
+        var fraction = @u64((value - @f64(whole)) * scale + 0.5)
+        if @f64(fraction) >= scale {
+            whole += 1 // 0.999 with 2 decimals rounds up to 1.00
+            fraction = 0
+        }
+
+        self.add_digits(whole, 1)
+        if places > 0 {
+            self.add_byte('.')
+            self.add_digits(fraction, places) // 5 hundredths is .05, not .5
+        }
+        if exponent > 0 {
+            self.add("e+")
+            self.add_int(exponent)
+        }
+    }
+
+    // A float with no decimals asked for, as in f"{x}": up to 6, without zeros at the end.
+    // 2.5 is "2.5", 3 is "3.0" so it still reads as a float, and 1e18 is "1.0e+18".
+    pub funct add_float_trimmed(&self, x @f64) {
+        const start = self.len
+        self.add_float(x, 6)
+
+        // the decimals end at the e, if there is one
+        var has_point = false
+        var end = self.len
+        var i = start
+        while i < self.len {
+            if self.bytes[i] == '.' {
+                has_point = true
+            }
+            if self.bytes[i] == 'e' {
+                end = i
+                break
+            }
+            i += 1
+        }
+        if !has_point {
+            return // nan, inf
+        }
+
+        var cut = end
+        while self.bytes[cut - 1] == '0' && self.bytes[cut - 2] != '.' {
+            cut -= 1
+        }
+        // the exponent moves back to where the zeros were
+        var from = end
+        while from < self.len {
+            self.bytes[cut + (from - end)] = self.bytes[from]
+            from += 1
+        }
+        self.len -= end - cut
+    }
+
+    // The text so far, as a str that owns it: freed when the str is dropped. A \0 follows it,
+    // so .ptr also works as a C string. The builder can't be used after this.
+    pub funct finish(self) @str {
+        if self.bytes == null {
+            return ""
+        }
+        self.bytes[self.len] = 0
+        return owned_str(self.bytes, self.len)
+    }
+
+    // Room for more bytes, and the \0 after them. It doubles as it grows, so adding a byte at a
+    // time doesn't copy everything each time.
+    funct make_room(&self, more @u64) {
+        const needed = self.len + more + 1
+        if needed <= self.capacity {
+            return
+        }
+        var capacity = self.capacity * 2
+        if capacity < 16 {
+            capacity = 16
+        }
+        if capacity < needed {
+            capacity = needed
+        }
+        self.bytes = realloc(self.bytes, capacity)
+        self.capacity = capacity
+    }
+}

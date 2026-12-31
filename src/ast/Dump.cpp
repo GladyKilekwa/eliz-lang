@@ -7,37 +7,6 @@
 
 namespace eliz::ast {
     namespace {
-        std::string_view op_text(TokenKind kind) {
-            switch (kind) {
-                case TokenKind::Plus: return "+";
-                case TokenKind::Minus: return "-";
-                case TokenKind::Star: return "*";
-                case TokenKind::Slash: return "/";
-                case TokenKind::Percent: return "%";
-                case TokenKind::Amp: return "&";
-                case TokenKind::Pipe: return "|";
-                case TokenKind::Caret: return "^";
-                case TokenKind::Tilde: return "~";
-                case TokenKind::Bang: return "!";
-                case TokenKind::LtLt: return "<<";
-                case TokenKind::GtGt: return ">>";
-                case TokenKind::EqEq: return "==";
-                case TokenKind::BangEq: return "!=";
-                case TokenKind::Lt: return "<";
-                case TokenKind::LtEq: return "<=";
-                case TokenKind::Gt: return ">";
-                case TokenKind::GtEq: return ">=";
-                case TokenKind::AmpAmp: return "&&";
-                case TokenKind::PipePipe: return "||";
-                case TokenKind::Eq: return "=";
-                case TokenKind::PlusEq: return "+=";
-                case TokenKind::MinusEq: return "-=";
-                case TokenKind::StarEq: return "*=";
-                case TokenKind::SlashEq: return "/=";
-                default: return to_string(kind);
-            }
-        }
-
         std::string join(const std::vector<std::string_view> &parts, std::string_view separator) {
             std::string text;
             for (std::size_t i = 0; i < parts.size(); i++) {
@@ -241,7 +210,7 @@ namespace eliz::ast {
                     }
                     case Stmt::Kind::Assign: {
                         const auto &assign = *as<AssignStmt>(s);
-                        return node(last, std::format("Assign {}", op_text(assign.op)),
+                        return node(last, std::format("Assign {}", spelling(assign.op)),
                                     {[&](bool l) { expr(assign.target.get(), l); }, [&](bool l) { expr(assign.value.get(), l); }});
                     }
                     case Stmt::Kind::If: {
@@ -288,11 +257,11 @@ namespace eliz::ast {
                     }
                     case Expr::Kind::Unary: {
                         const auto &unary = *as<UnaryExpr>(e);
-                        return line(std::format("Unary {}", op_text(unary.op)), {[&](bool l) { expr(unary.operand.get(), l); }});
+                        return line(std::format("Unary {}", spelling(unary.op)), {[&](bool l) { expr(unary.operand.get(), l); }});
                     }
                     case Expr::Kind::Binary: {
                         const auto &binary = *as<BinaryExpr>(e);
-                        return line(std::format("Binary {}", op_text(binary.op)),
+                        return line(std::format("Binary {}", spelling(binary.op)),
                                     {[&](bool l) { expr(binary.lhs.get(), l); }, [&](bool l) { expr(binary.rhs.get(), l); }});
                     }
                     case Expr::Kind::Call: {
@@ -343,6 +312,18 @@ namespace eliz::ast {
                         return line(list.type ? "Init @" + type_text(list.type.get()) : "Init", children);
                     }
                     case Expr::Kind::Sizeof: return line("Sizeof @" + type_text(as<SizeofExpr>(e)->type.get()));
+                    case Expr::Kind::Format: {
+                        std::vector<Child> children;
+                        for (const auto &part : as<FormatExpr>(e)->parts) {
+                            if (!part.value) {
+                                children.push_back([&](bool l) { node(l, std::format("Text {:?}", part.text)); });
+                                continue;
+                            }
+                            const std::string tag = part.decimals ? std::format(".{}: ", *part.decimals) : "";
+                            children.push_back([&, tag](bool l) { expr(part.value.get(), l, tag); });
+                        }
+                        return line("Format", children);
+                    }
                     case Expr::Kind::Lambda: {
                         const auto &lambda = *as<LambdaExpr>(e);
                         return line("Lambda funct" + params_text(lambda.params, false, lambda.return_type.get()),

@@ -19,7 +19,7 @@ funct main() @i32 {
     a += b                           // also -=, *=, /=
     counter = a * 2
 
-    println("{hex} {bin} {dec}")
-    println("{name} {counter} {PI}")
+    println(f"{hex} {bin} {dec}")
+    println(f"{name} {counter} {PI}")
     return 0
 }

@@ -1,4 +1,5 @@
 #include "driver/Options.h"
+#include <algorithm>
 #include "support/Console.h"
 #include "support/String.h"
 #include <filesystem>
@@ -30,6 +31,8 @@ namespace eliz {
                     options.dump_tokens = true;
                 } else if (arg == "dump-ast") {
                     options.dump_ast = true;
+                } else if (arg == "dump-ir") {
+                    options.dump_ir = true;
                 } else if (arg == "lib-path") {
                     if (std::next(i) == args.end()) {
                         diags.error("missing-value", "--lib-path needs a folder after it");
@@ -50,9 +53,14 @@ namespace eliz {
                 } else {
                     diags.warning("unknown-flag", std::format("Unknown flag '{}'", source_arg));
                 }
+            } else if (arg == "-o") {
+                if (std::next(i) == args.end()) {
+                    diags.error("missing-value", "-o needs a file name after it");
+                    return std::nullopt;
+                }
+                ++i;
+                options.output = *i;
             } else if (arg.starts_with("-")) {
-                // something here
-
                 diags.warning("unknown-flag", std::format("Unknown flag '{}'", source_arg));
             } else {
 
@@ -95,29 +103,67 @@ namespace eliz {
         return options;
     }
 
-    int print_help(std::string_view command, Diagnostics &diags) {
-        std::map<std::string_view, std::string_view> commands{
-            {"build", "Build the file into an execiutable"},
-            {"run", "Build and run the file"},
-            {"new", "Create a package in a new folder: eliz new <name> [--lib]"},
-            {"init", "Make the current folder a package [--lib]"},
-            {"help", "Show help for a command"}
+    namespace {
+        struct CommandHelp {
+            std::string_view name;
+            std::string_view usage;
+            std::string_view text;
         };
 
+        struct FlagHelp {
+            std::string_view name; // with its value, as typed: -o <file>
+            std::string_view text;
+            std::vector<std::string_view> commands; // the commands it's for; empty means all
+        };
+
+        // in the order people need them
+        const std::vector<CommandHelp> command_help{
+            {"build", "eliz build [file or folder] [flags]", "Check a file or package and compile it into a program"},
+            {"run", "eliz run [file or folder] [flags] [-- program arguments]", "Build it, then run it; what comes after -- goes to the program"},
+            {"new", "eliz new <name> [--lib]", "Make a package in a new folder"},
+            {"init", "eliz init [--lib]", "Make the current folder a package"},
+            {"help", "eliz help [command]", "Show help, or a command's help"},
+        };
+
+        const std::vector<FlagHelp> flag_help{
+            {"-o <file>", "Where the program goes (default: the file's name, or the package's output)", {"build"}},
+            {"--lib", "Make a library instead of an app", {"new", "init"}},
+            {"--lib-path <dir>", "Another folder to look for imports such as \"esl/io\" in", {"build", "run"}},
+            {"--no-prelude", "Leave out the prelude, which gives print and println without an import", {"build", "run"}},
+            {"--ascii", "Draw messages with plain ASCII, for terminals without Unicode", {}},
+            {"--dump-tokens", "Print each file's tokens", {"build", "run"}},
+            {"--dump-ast", "Print each file's syntax tree", {"build", "run"}},
+            {"--dump-ir", "Print the LLVM IR before it's compiled", {"build", "run"}},
+            {"--version", "Show the versions of eliz and LLVM", {}},
+            {"--help", "Show this", {}},
+        };
+
+        std::string flag_lines(std::string_view command) {
+            std::string lines;
+            for (const auto &flag : flag_help) {
+                const bool applies = command.empty() || flag.commands.empty() || std::ranges::contains(flag.commands, command);
+                if (applies) lines += std::format("  {:<18} {}\n", flag.name, flag.text);
+            }
+            return lines;
+        }
+    } // namespace
+
+    int print_help(std::string_view command, Diagnostics &diags) {
         if (command.empty()) {
-            for (const auto &[cmd, desc] : commands) {
-                std::println("{}: {}", cmd, desc);
-            }
-        } else {
-            auto it = commands.find(command);
-            if (it != commands.end())
-                eliz::console::print(std::format("{}: {}\n", it->first, it->second));
-            else {
-                diags.error("unknown-command", std::format("Cannot get help for unknown command: '{}'", command));
-                return 1;
-            }
+            std::string text = "Usage: eliz <command> [file or folder] [flags]\n\nCommands:\n";
+            for (const auto &help : command_help) text += std::format("  {:<8} {}\n", help.name, help.text);
+            text += "\nFlags:\n" + flag_lines("");
+            text += "\nWith no file, build and run use the package the current folder is in.\n";
+            console::print(text);
+            return 0;
         }
 
+        const auto found = std::ranges::find(command_help, command, &CommandHelp::name);
+        if (found == command_help.end()) {
+            diags.error("unknown-command", std::format("There's no command '{}' to show help for", command));
+            return 1;
+        }
+        console::print(std::format("{}\n\nUsage: {}\n\nFlags:\n{}", found->text, found->usage, flag_lines(command)));
         return 0;
     }
 } // namespace eliz

@@ -10,7 +10,7 @@ funct square(x @i32) @i32 = x * x
 
 // No return type: returns nothing
 funct greet(who @str) {
-    println("Hi, {who}!")
+    println(f"Hi, {who}!")
 }
 
 // `= expression` also works when the expression returns nothing
@@ -40,6 +40,6 @@ funct printf(fmt @*u8, ...) @i32;
 funct main() @i32 {
     greet("Eliz")
     shout()
-    println("{add(2, 3)} {square(4)} {factorial(5)} {sum(1, 2, 3)}")
+    println(f"{add(2, 3)} {square(4)} {factorial(5)} {sum(1, 2, 3)}")
     return 0
 }
