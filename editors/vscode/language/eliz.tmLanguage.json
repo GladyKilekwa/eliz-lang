@@ -332,6 +332,33 @@
 		"strings": {
 			"patterns": [
 				{
+					"comment": "An f-string: f\"sum is {a + b:.2}\". What's in { } is code; {{ and }} are braces in the text",
+					"name": "string.quoted.double.format.eliz",
+					"begin": "\\b(f)(\")",
+					"end": "\"|$",
+					"beginCaptures": {
+						"1": { "name": "storage.type.string.format.eliz" },
+						"2": { "name": "punctuation.definition.string.begin.eliz" }
+					},
+					"endCaptures": { "0": { "name": "punctuation.definition.string.end.eliz" } },
+					"patterns": [
+						{ "include": "#escapes" },
+						{ "match": "\\{\\{|\\}\\}", "name": "constant.character.escape.eliz" },
+						{
+							"name": "meta.embedded.line.eliz",
+							"contentName": "source.eliz",
+							"begin": "\\{",
+							"end": "(:\\.\\d+)?(\\})",
+							"beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.eliz" } },
+							"endCaptures": {
+								"1": { "name": "constant.other.format-spec.eliz" },
+								"2": { "name": "punctuation.section.embedded.end.eliz" }
+							},
+							"patterns": [{ "include": "$self" }]
+						}
+					]
+				},
+				{
 					"name": "string.quoted.double.eliz",
 					"begin": "\"",
 					"end": "\"|$",
@@ -339,7 +366,6 @@
 					"endCaptures": { "0": { "name": "punctuation.definition.string.end.eliz" } },
 					"patterns": [
 						{ "include": "#escapes" },
-						{ "match": "\\{[dsfpcx]?\\}", "name": "constant.other.placeholder.eliz" },
 						{ "match": "%[-+ #0]*(?:\\d+|\\*)?(?:\\.(?:\\d+|\\*))?(?:hh|h|ll|l|z)?[diouxXeEfFgGcspn%]", "name": "constant.other.placeholder.eliz" }
 					]
 				},

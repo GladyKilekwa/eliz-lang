@@ -91,6 +91,8 @@ export function mask(text: string): string {
             j = j < 0 ? n : j + 2;
             blank(i, j);
             i = j;
+        } else if (c === 'f' && d === '"' && !/\w/.test(text[i - 1] ?? '')) {
+            i = maskFormatString(text, i + 2, blank);
         } else if (c === '"' || c === '\'') {
             let j = i + 1;
             while (j < n && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
@@ -101,6 +103,40 @@ export function mask(text: string): string {
         }
     }
     return out.join('');
+}
+
+/**
+ * f"sum is {a + b}": the text is blanked, the code in { } is kept, so names there can be looked up.
+ * `start` is just after the opening quote; returns where the f-string ends.
+ */
+function maskFormatString(text: string, start: number, blank: (from: number, to: number) => void): number {
+    const n = text.length;
+    let depth = 0;
+    let i = start;
+    while (i < n && text[i] !== '\n') {
+        const c = text[i];
+        if (depth === 0) {
+            if (c === '"') return i + 1;
+            if (c === '{' && text[i + 1] !== '{') {
+                depth = 1;
+                i++;
+                continue;
+            }
+            const width = c === '\\' || (c === '{' && text[i + 1] === '{') || (c === '}' && text[i + 1] === '}') ? 2 : 1;
+            blank(i, i + width);
+            i += width;
+        } else if (c === '"' || c === '\'') {
+            let j = i + 1; // a string inside the code, as in f"{greet("you")}"
+            while (j < n && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+            blank(i + 1, j);
+            i = j + 1;
+        } else {
+            if (c === '{') depth++;
+            if (c === '}') depth--;
+            i++;
+        }
+    }
+    return i;
 }
 
 export function skipWs(s: string, i: number): number {
