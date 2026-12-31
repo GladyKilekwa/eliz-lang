@@ -1,0 +1,231 @@
+// A map from keys to values, written in Eliz: a hash table that grows as it fills. Keys are
+// numbers, bool, rune, str or enums.
+#(no_prelude)
+module map
+
+import "esl/list"
+import "esl/string"
+
+alias List = @list::List
+
+funct calloc(count @u64, size @u64) @*u8;
+funct free(bytes @*u8);
+
+#(builtin) funct<T> size_of() @u64;
+#(builtin) funct<T> put(items @*T, at @u64, value @T);
+#(builtin) funct<T> take(items @*T, at @u64) @T;
+#(builtin) funct<T> drop_items(items @*T, count @u64);
+#(builtin) funct<T: Key> hash(value @T) @u64;
+
+// What a Map can be looked up by: a number, bool, rune, str or enum. The compiler says which
+// types are one.
+#(builtin) pub interface Key {}
+
+const EMPTY @u8 = 0
+const FULL @u8 = 1
+const REMOVED @u8 = 2 // was full: a key looked for may be further on
+
+struct Slot<K: Key, V> {
+    state @u8,
+    key @K,
+    value @V
+}
+
+pub struct Map<K: Key, V> {
+    slots @*Slot<K, V>,
+    count @u64,
+    used @u64, // full and removed slots, which both make a search go on
+    capacity @u64
+}
+
+extend Map<K, V> {
+    pub funct new() @Map<K, V> = @Map<K, V> { slots: null, count: 0, used: 0, capacity: 0 }
+
+    pub funct len(self) @u64 = self.count
+
+    pub funct is_empty(self) @bool = self.count == 0
+
+    // Gives key the value, in place of any it had
+    pub funct set(&self, key @K, value @V) {
+        if (self.used + 1) * 4 > self.capacity * 3 {
+            self.grow()
+        }
+        const at = self.find_slot(key)
+        if self.slots[at].state == FULL {
+            self.slots[at].value = value.copy()
+            return
+        }
+        if self.slots[at].state == EMPTY {
+            self.used += 1
+        }
+        self.slots[at].state = FULL
+        put(&self.slots[at].key, 0, key.copy())
+        put(&self.slots[at].value, 0, value.copy())
+        self.count += 1
+    }
+
+    // A copy of key's value; null if it has none
+    pub funct get(self, key @K) @?V {
+        if self.count == 0 {
+            return null
+        }
+        const at = self.find_slot(key)
+        if self.slots[at].state != FULL {
+            return null
+        }
+        return self.slots[at].value.copy()
+    }
+
+    pub funct has(self, key @K) @bool {
+        if self.count == 0 {
+            return false
+        }
+        return self.slots[self.find_slot(key)].state == FULL
+    }
+
+    // Takes key and its value out, giving the value back; null if it wasn't there
+    pub funct remove(&self, key @K) @?V {
+        if self.count == 0 {
+            return null
+        }
+        const at = self.find_slot(key)
+        if self.slots[at].state != FULL {
+            return null
+        }
+        self.slots[at].state = REMOVED
+        drop_items(&self.slots[at].key, 1)
+        self.count -= 1
+        return take(&self.slots[at].value, 0)
+    }
+
+    // Copies of the keys, in no particular order
+    pub funct keys(self) @List<K> {
+        var keys @List<K> = List::new()
+        for i in 0..self.capacity {
+            if self.slots[i].state == FULL {
+                keys.push(self.slots[i].key)
+            }
+        }
+        return keys
+    }
+
+    pub funct values(self) @List<V> {
+        var values @List<V> = List::new()
+        for i in 0..self.capacity {
+            if self.slots[i].state == FULL {
+                values.push(self.slots[i].value)
+            }
+        }
+        return values
+    }
+
+    // Copies of each key with its value, for for (key, value) in ...
+    pub funct entries(self) @List<(K, V)> {
+        var entries @List<(K, V)> = List::new()
+        for i in 0..self.capacity {
+            if self.slots[i].state == FULL {
+                entries.push((self.slots[i].key.copy(), self.slots[i].value.copy()))
+            }
+        }
+        return entries
+    }
+
+    pub funct clear(&self) {
+        self.drop_all()
+        self.count = 0
+        self.used = 0
+    }
+
+    pub funct copy(self) @Map<K, V> {
+        var copied @Map<K, V> = Map::new()
+        for i in 0..self.capacity {
+            if self.slots[i].state == FULL {
+                copied.set(self.slots[i].key, self.slots[i].value)
+            }
+        }
+        return copied
+    }
+
+    // How it looks in an f-string: {"a": 1, "b": 2}
+    pub funct to_text(self) @str {
+        var text = string::Builder::new()
+        text.add("{")
+        var first = true
+        for i in 0..self.capacity {
+            if self.slots[i].state != FULL {
+                continue
+            }
+            if !first {
+                text.add(", ")
+            }
+            first = false
+            // each as one in a list, so text is quoted as it is in a list: {"a"}
+            const key = f"{@[]K(&self.slots[i].key, 1)}"
+            const value = f"{@[]V(&self.slots[i].value, 1)}"
+            text.add(key.part(1, key.len - 1))
+            text.add(": ")
+            text.add(value.part(1, value.len - 1))
+        }
+        text.add("}")
+        return text.finish()
+    }
+
+    funct drop(&self) {
+        self.drop_all()
+        free(@*u8(self.slots))
+    }
+
+    funct drop_all(&self) {
+        for i in 0..self.capacity {
+            if self.slots[i].state == FULL {
+                drop_items(&self.slots[i].key, 1)
+                drop_items(&self.slots[i].value, 1)
+            }
+            self.slots[i].state = EMPTY
+        }
+    }
+
+    // Where key is, or the slot it would go in: the first removed one on its way, or else the
+    // empty one that ends the search
+    funct find_slot(self, key @K) @u64 {
+        const mask = self.capacity - 1
+        var at = hash(key) & mask
+        var removed @?u64 = null
+        while true {
+            const state = self.slots[at].state
+            if state == EMPTY {
+                return removed else at
+            }
+            if state == FULL && self.slots[at].key == key {
+                return at
+            }
+            if state == REMOVED && removed == null {
+                removed = at
+            }
+            at = (at + 1) & mask
+        }
+        return 0
+    }
+
+    // Twice the room, or 8 to start; the values move over, and removed slots are left behind
+    funct grow(&self) {
+        const old = self.slots
+        const old_capacity = self.capacity
+        var capacity = old_capacity * 2
+        if capacity < 8 {
+            capacity = 8
+        }
+        self.slots = @*Slot<K, V>(calloc(capacity, size_of!<Slot<K, V>>()))
+        self.capacity = capacity
+        self.used = self.count
+        for i in 0..old_capacity {
+            if old[i].state == FULL {
+                const at = self.find_slot(old[i].key)
+                self.slots[at].state = FULL
+                put(&self.slots[at].key, 0, take(&old[i].key, 0))
+                put(&self.slots[at].value, 0, take(&old[i].value, 0))
+            }
+        }
+        free(@*u8(old))
+    }
+}

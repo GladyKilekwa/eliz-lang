@@ -270,6 +270,7 @@ namespace eliz::sema {
         const Type *resolve_fails(const ast::FailsType &type);
         void report_ignored_error(const ast::Expr &expr, const Type *type);
         const Type *literal_element_type(const ast::InitListExpr &list);
+        const Type *checked_type(const ast::Expr &expr) const;
         void mark_changed(const ast::Expr &target); // the local that target is, or is part of, if any
         void warn_unchanged_vars();
         bool copies_cheaply(const Type *type) const;
@@ -324,6 +325,8 @@ namespace eliz::sema {
         // that each type given is what its T: Shape asks for; owner is what the types are for
         bool check_bounds(const std::vector<ast::GenericParam> &params, std::string_view owner,
                           const std::vector<const Type *> &args, SourceLocation at);
+        bool is_builtin_interface_met(const ast::InterfaceDecl &interface, const Type *type) const;
+        std::string builtin_interface_rule(const ast::InterfaceDecl &interface) const;
         const Instance *instantiate(const ast::FunctionDecl &function, const std::vector<const Type *> &args, SourceLocation at);
         const Type *substitute(const Type *type, const std::vector<const Type *> &args); // T becomes args[T's index]
         void report_argument_count(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,

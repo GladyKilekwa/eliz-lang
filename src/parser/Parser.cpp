@@ -823,7 +823,7 @@ namespace eliz {
         auto loop = std::make_unique<ast::ForStmt>(previous().location); // the for
 
         const Token *amp = match(TokenKind::Amp) ? &previous() : nullptr;
-        auto first = parse_loop_name();
+        auto first = parse_loop_name(&loop->parts);
         if (!first) return nullptr;
         if (match(TokenKind::Comma)) {
             if (amp) {
@@ -832,10 +832,15 @@ namespace eliz {
                                   .because("it's a number counted by the loop, not part of the list")
                                   .fix("remove the &", {Edit{amp->location, ""}}));
             }
+            if (!loop->parts.empty()) {
+                diags_.report(Diagnostic::error("expected-name", "The position comes first, as one name: for i, (a, b) in ...")
+                                  .primary(first->location));
+                return nullptr;
+            }
             loop->index = first;
             amp = match(TokenKind::Amp) ? &previous() : nullptr;
             loop->by_reference = amp != nullptr;
-            auto second = parse_loop_name();
+            auto second = parse_loop_name(&loop->parts);
             if (!second) return nullptr;
             loop->value = *second;
         } else {
@@ -875,7 +880,17 @@ namespace eliz {
         return loop;
     }
 
-    std::optional<ast::LoopName> Parser::parse_loop_name() {
+    std::optional<ast::LoopName> Parser::parse_loop_name(std::vector<ast::LoopName> *parts) {
+        // for (name, age) in people: a name for each part of each tuple
+        if (parts && check(TokenKind::LParen)) {
+            const SourceLocation open = advance().location;
+            do {
+                if (!expect(TokenKind::Identifier, "a name for each part")) return std::nullopt;
+                parts->push_back(ast::LoopName{.name = previous().text, .location = previous().location});
+            } while (match(TokenKind::Comma));
+            if (!expect(TokenKind::RParen, "')' after the names")) return std::nullopt;
+            return ast::LoopName{.name = "", .location = open};
+        }
         if (!expect(TokenKind::Identifier, "a name for each value")) return std::nullopt;
         return ast::LoopName{.name = previous().text, .location = previous().location};
     }

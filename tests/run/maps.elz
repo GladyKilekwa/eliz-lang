@@ -1,0 +1,46 @@
+// Map, a hash table from esl/map, and for loops that unpack tuples
+
+enum Colour { Red, Green }
+
+funct main() {
+    var ages @Map<str, i32> = Map::new()
+    ages.set("ann", 31)
+    ages.set(f"bo{1}", 25)
+    ages.set("ann", 32)
+    println(f"{ages.len()} {ages.get("ann") else 0} {ages.get("zed") else -1} {ages.has("bo1")}")
+    const gone = ages.remove("ann") else 0
+    println(f"removed {gone}, {ages.len()} left, has ann: {ages.has("ann")}")
+    for (name, age) in ages.entries() {
+        println(f"{name} is {age}")
+    }
+    println(f"{ages}")
+
+    // growing, with keys taken out along the way
+    var squares @Map<i64, str> = Map::new()
+    for i in 0..1000 {
+        squares.set(i, f"{i * i}")
+    }
+    for i in 0..500 {
+        squares.remove(i * 2)
+    }
+    var total @i64 = 0
+    for key in squares.keys() {
+        total += key
+    }
+    println(f"{squares.len()} {total} {squares.get(999) else "?"} {squares.get(998) else "gone"}")
+
+    // values that own memory, which the map drops
+    var fruit @Map<Colour, List<str>> = Map::new()
+    var reds @List<str> = List::new()
+    reds.push("apple")
+    fruit.set(Colour::Red, reds)
+    println(f"{fruit}")
+    const kept = fruit.copy()
+    fruit.clear()
+    println(f"{fruit.len()} {kept.len()} {fruit.is_empty()}")
+
+    const pairs @[2](str, i32) = {("a", 1), ("b", 2)}
+    for i, (letter, n) in pairs {
+        println(f"{i}: {letter} {n}")
+    }
+}

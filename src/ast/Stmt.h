@@ -101,6 +101,7 @@ namespace eliz::ast {
         static constexpr auto Kind = Stmt::Kind::For;
         std::optional<LoopName> index; // the i in `for i, x in list`
         LoopName value;                // the i of a range, or the x of a list
+        std::vector<LoopName> parts;   // for (name, age) in people: the tuple's parts, and value has no name
         bool by_reference = false;     // for &x in list: x is the element itself, and can be changed
         Ptr<Expr> iterable;            // the list, or the start of a range
         Ptr<Expr> range_end;           // null when looping over a list

@@ -51,7 +51,7 @@ namespace eliz {
         ast::Ptr<ast::Stmt> parse_for();
         ast::Ptr<ast::SwitchExpr> parse_switch();
         ast::Ptr<ast::Stmt> parse_unpack(const Token &keyword);
-        std::optional<ast::LoopName> parse_loop_name();
+        std::optional<ast::LoopName> parse_loop_name(std::vector<ast::LoopName> *parts = nullptr);
         ast::Ptr<ast::Stmt> parse_return();
         ast::Ptr<ast::Stmt> parse_defer();
         ast::Variable parse_variable(); // after var / const

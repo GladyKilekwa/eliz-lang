@@ -16,3 +16,14 @@ funct main() {
     const d = Box::empty
     const e = Box::full()
 }
+
+struct Point { x @i32 }
+
+funct keys() {
+    var points @Map<Point, i32> = Map::new()
+    points.set(@Point { x: 1 }, 2)
+    const pairs @[1](i32, i32) = {(1, 2)}
+    for (a, b, c) in pairs { }
+    for (a) in pairs { }
+    var unknown = Map::new()
+}

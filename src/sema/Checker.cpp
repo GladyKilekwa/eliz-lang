@@ -997,13 +997,34 @@ namespace eliz::sema {
                                  .is_const = true,
                                  .is_loop_name = true});
         }
-        declare_local(Symbol{.kind = Symbol::Kind::Variable,
-                             .name = loop.value.name,
-                             .location = loop.value.location,
-                             .type = type,
-                             .is_const = !loop.by_reference, // each pass gets the next one; changing it would change nothing
-                             .is_loop_name = true,
-                             .is_element = !loop.is_range()});
+        if (loop.parts.empty()) {
+            declare_local(Symbol{.kind = Symbol::Kind::Variable,
+                                 .name = loop.value.name,
+                                 .location = loop.value.location,
+                                 .type = type,
+                                 .is_const = !loop.by_reference, // each pass gets the next one; changing it would change nothing
+                                 .is_loop_name = true,
+                                 .is_element = !loop.is_range()});
+        } else {
+            const auto *tuple = type->kind == Type::Kind::Tuple ? static_cast<const TupleType *>(type) : nullptr;
+            if (!is_error(type) && (!tuple || tuple->elements.size() != loop.parts.size())) {
+                diags_.report(Diagnostic::error("cant-unpack", tuple ? std::format("each value has {} parts, but {} given",
+                                                                                   tuple->elements.size(),
+                                                                                   loop.parts.size() == 1 ? "1 name is" : std::format("{} names are", loop.parts.size()))
+                                                                     : std::format("each value is a '{}', not a tuple", to_string(*type)))
+                                  .primary(loop.value.location));
+            }
+            for (std::size_t i = 0; i < loop.parts.size(); ++i) {
+                const bool fits = tuple && tuple->elements.size() == loop.parts.size();
+                declare_local(Symbol{.kind = Symbol::Kind::Variable,
+                                     .name = loop.parts[i].name,
+                                     .location = loop.parts[i].location,
+                                     .type = fits ? tuple->elements[i] : types_.error(),
+                                     .is_const = !loop.by_reference,
+                                     .is_loop_name = true,
+                                     .is_element = true});
+            }
+        }
 
         const LateStates late_before = late_;
         ++body_.loop_depth;
@@ -2026,6 +2047,19 @@ namespace eliz::sema {
         Scope *outer = scope_;
         scope_ = &generics;
         declare_generic_params(generics, extend.generic_params);
+        // extend Map<K, V> where struct Map<K: Key, V>: K is a Key in here too, without saying so again
+        const auto *named = ast::as<ast::NamedType>(extend.type.get());
+        const Symbol *symbol = named && named->path.size() == 1 && !extend.generic_params.empty() ? scope_->find(named->path[0]) : nullptr;
+        if (symbol && symbol->kind == Symbol::Kind::Struct) {
+            const auto &structure = *ast::as<ast::StructDecl>(symbol->decl);
+            for (std::size_t i = 0; i < extend.generic_params.size() && i < structure.generic_params.size(); ++i) {
+                const auto own = bounds_.find(&structure.generic_params[i]);
+                if (own == bounds_.end()) continue;
+                auto &bounds = bounds_[&extend.generic_params[i]];
+                for (const ast::InterfaceDecl *interface : own->second)
+                    if (std::ranges::find(bounds, interface) == bounds.end()) bounds.push_back(interface);
+            }
+        }
 
         const Type *self_type = extend.type ? resolve_type(*extend.type) : types_.error();
         if (!extend.generic_params.empty() && !is_error(self_type) && self_type->kind != Type::Kind::Struct) {
@@ -2975,13 +3009,13 @@ namespace eliz::sema {
             case ast::Expr::Kind::Member: {
                 // p.x = 1 changes p, unless p points to the struct: then it changes what p points to
                 const auto &object = *ast::as<ast::MemberExpr>(&target)->object;
-                if (type_of(object)->kind == Type::Kind::Pointer) return true;
+                if (checked_type(object)->kind == Type::Kind::Pointer) return true;
                 return is_assignable(object, constant);
             }
             case ast::Expr::Kind::Index: {
                 // the same for a[0] = 1: slices and pointers point to their elements
                 const auto &object = *ast::as<ast::IndexExpr>(&target)->object;
-                const Type *type = type_of(object);
+                const Type *type = checked_type(object);
                 if (type->kind == Type::Kind::Pointer || type->kind == Type::Kind::Slice) return true;
                 return is_assignable(object, constant);
             }
@@ -3003,12 +3037,12 @@ namespace eliz::sema {
             }
             case ast::Expr::Kind::Member: {
                 const auto &object = *ast::as<ast::MemberExpr>(&target)->object;
-                if (type_of(object)->kind != Type::Kind::Pointer) mark_changed(object);
+                if (checked_type(object)->kind != Type::Kind::Pointer) mark_changed(object);
                 return;
             }
             case ast::Expr::Kind::Index: {
                 const auto &object = *ast::as<ast::IndexExpr>(&target)->object;
-                const Type *type = type_of(object);
+                const Type *type = checked_type(object);
                 if (type->kind != Type::Kind::Pointer && type->kind != Type::Kind::Slice) mark_changed(object);
                 return;
             }
@@ -3590,13 +3624,15 @@ namespace eliz::sema {
         if (expected && !is_error(expected)) unify(generic.result, expected, args);
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (args[i]) continue;
+            if (expected && is_error(expected)) return types_.error(); // what it's stored as is already wrong
             const std::string_view param = generic_params[i].name;
             auto error = Diagnostic::error("cant-infer", std::format("can't work out '{}' for '{}'", param, function_name))
                              .primary(name.span.length ? name.span : name.location)
                              .because(call.args.empty() ? std::format("nothing passed to it says what '{}' is", param)
                                                         : std::format("none of the arguments say what '{}' is", param));
             if (generic_extends_.contains(&function))
-                error.suggest(std::format("write the type where it's kept, as in @{}<i32>", name.path.front()));
+                error.suggest(std::format("write the type where it's kept, as in @{}<{}>", name.path.front(),
+                                          generic_params.size() == 1 ? "i32" : generic_params.size() == 2 ? "str, i32" : param_list(generic_params)));
             else
                 error.suggest(std::format("give it: {}!<{}>(...)", function.name, param_list(generic_params)));
             diags_.report(std::move(error));
@@ -3657,7 +3693,22 @@ namespace eliz::sema {
             if (bounds == bounds_.end()) continue;
             for (const ast::InterfaceDecl *interface : bounds->second) {
                 if (implementations_.contains({args[i], interface})) continue;
+                // Map<K, V> inside extend Map<K: Key, V>: K is a Key there too
+                if (args[i]->kind == Type::Kind::TypeParameter) {
+                    const auto own = bounds_.find(&static_cast<const TypeParameterType *>(args[i])->param);
+                    if (own != bounds_.end() && std::ranges::find(own->second, interface) != own->second.end()) continue;
+                }
                 const std::string type = to_string(*args[i]);
+                // #(builtin) interface Key {}: the compiler knows which types are one
+                const bool is_builtin = std::ranges::any_of(interface->attributes, [](const auto &a) { return a.name == "builtin"; });
+                if (is_builtin) {
+                    if (is_builtin_interface_met(*interface, args[i])) continue;
+                    diags_.report(Diagnostic::error("missing-interface", std::format("a '{}' can't be a '{}'", type, interface->name))
+                                      .primary(at, std::format("'{}' needs its {} to be one", owner, params[i].name))
+                                      .because(builtin_interface_rule(*interface)));
+                    all_met = false;
+                    continue;
+                }
                 diags_.report(Diagnostic::error("missing-interface", std::format("'{}' isn't a '{}'", type, interface->name))
                                   .primary(at, std::format("'{}' needs its {} to be one", owner, params[i].name))
                                   .related(params[i].location, std::format("{}: {} asks for it here", params[i].name, interface->name))
@@ -3666,6 +3717,19 @@ namespace eliz::sema {
             }
         }
         return all_met;
+    }
+
+    // Interfaces only the compiler can say a type has: Key, for what a Map can be looked up by
+    bool Checker::is_builtin_interface_met(const ast::InterfaceDecl &interface, const Type *type) const {
+        if (interface.name == "Key")
+            return type->kind == Type::Kind::Integer || type->kind == Type::Kind::Bool || type->kind == Type::Kind::Rune ||
+                   type->kind == Type::Kind::Enum || type->kind == Type::Kind::Str || type->kind == Type::Kind::Error;
+        return false;
+    }
+
+    std::string Checker::builtin_interface_rule(const ast::InterfaceDecl &interface) const {
+        if (interface.name == "Key") return "a key is a number, bool, rune, str or enum";
+        return "this interface is one the compiler doesn't know";
     }
 
     // The function's body, checked with the types put in: once for each set of types, which
@@ -3791,6 +3855,12 @@ namespace eliz::sema {
     }
 
     // ---- what checking found ----------------------------------------------------------------------
+
+    // what checking found so far, in the code being checked now, which may be a generic instance
+    const Type *Checker::checked_type(const ast::Expr &expr) const {
+        const auto found = facts_->expression_types.find(&expr);
+        return found != facts_->expression_types.end() ? found->second : types_.error();
+    }
 
     const Type *Checker::type_of(const ast::Expr &expr, const Instance *in) const {
         const auto &types = facts_for(in).expression_types;

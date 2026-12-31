@@ -257,7 +257,13 @@ namespace eliz::ast {
                     case Stmt::Kind::For: {
                         const auto &f = *as<ForStmt>(s);
                         std::string names = f.index ? std::format("{}, ", f.index->name) : "";
-                        names += std::format("{}{}", f.by_reference ? "&" : "", f.value.name);
+                        std::string value(f.value.name);
+                        if (!f.parts.empty()) {
+                            value = "(";
+                            for (std::size_t i = 0; i < f.parts.size(); ++i) value += std::format("{}{}", i ? ", " : "", f.parts[i].name);
+                            value += ")";
+                        }
+                        names += std::format("{}{}", f.by_reference ? "&" : "", value);
                         std::vector<Child> children{[&](bool l) { expr(f.iterable.get(), l, f.is_range() ? "from: " : "in: "); }};
                         if (f.is_range())
                             children.push_back([&](bool l) { expr(f.range_end.get(), l, f.inclusive ? "to (inclusive): " : "to: "); });

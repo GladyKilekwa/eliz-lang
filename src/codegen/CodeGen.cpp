@@ -781,7 +781,15 @@ namespace eliz::codegen {
         const sema::LoopTypes types = loop_types(loop);
         current_->scopes.emplace_back();
         if (loop.index) declare_local(loop.index->name, position, types.position);
-        declare_local(loop.value.name, value, types.value);
+        if (loop.parts.empty()) {
+            declare_local(loop.value.name, value, types.value);
+        } else {
+            // for (name, age) in people: each name is a part of the tuple in the list
+            const auto &tuple = static_cast<const sema::TupleType &>(*types.value);
+            for (std::size_t i = 0; i < loop.parts.size(); ++i)
+                declare_local(loop.parts[i].name, builder_.CreateStructGEP(types_.lower(tuple), value, static_cast<unsigned>(i)),
+                              tuple.elements[i]);
+        }
 
         current_->loops.push_back(Loop{.continue_to = next, .break_to = after, .scope_depth = current_->scopes.size()});
         if (loop.body) emit_block(*loop.body);
@@ -2091,6 +2099,42 @@ namespace eliz::codegen {
                 build.SetInsertPoint(done);
             }
             build.CreateRetVoid();
+            return;
+        }
+        if (function.name == "hash") { // hash(value): a well-mixed u64, for a Map to find its place by
+            llvm::Value *value = into->getArg(0);
+            llvm::Value *bits = nullptr;
+            if (item.kind == Type::Kind::Str) {
+                // FNV-1a, a byte at a time
+                llvm::Value *bytes = build.CreateExtractValue(value, 0);
+                llvm::Value *length = build.CreateAnd(build.CreateExtractValue(value, 1), llvm::ConstantInt::get(i64, ~owned_bit));
+                llvm::BasicBlock *entry = build.GetInsertBlock();
+                auto *loop = llvm::BasicBlock::Create(context_, "loop", into);
+                auto *body = llvm::BasicBlock::Create(context_, "body", into);
+                auto *done = llvm::BasicBlock::Create(context_, "done", into);
+                build.CreateBr(loop);
+                build.SetInsertPoint(loop);
+                llvm::PHINode *at = build.CreatePHI(i64, 2, "at");
+                llvm::PHINode *mixed = build.CreatePHI(i64, 2, "mixed");
+                at->addIncoming(build.getInt64(0), entry);
+                mixed->addIncoming(build.getInt64(0xcbf29ce484222325), entry);
+                build.CreateCondBr(build.CreateICmpULT(at, length), body, done);
+                build.SetInsertPoint(body);
+                llvm::Value *byte = build.CreateLoad(build.getInt8Ty(), build.CreateGEP(build.getInt8Ty(), bytes, at));
+                llvm::Value *next = build.CreateMul(build.CreateXor(mixed, build.CreateZExt(byte, i64)), build.getInt64(0x100000001b3));
+                at->addIncoming(build.CreateAdd(at, build.getInt64(1)), body);
+                mixed->addIncoming(next, body);
+                build.CreateBr(loop);
+                build.SetInsertPoint(done);
+                bits = mixed;
+            } else {
+                bits = build.CreateZExtOrTrunc(value, i64);
+            }
+            // splitmix64's last steps, so nearby numbers land far apart
+            llvm::Value *z = build.CreateAdd(bits, build.getInt64(0x9E3779B97F4A7C15));
+            z = build.CreateMul(build.CreateXor(z, build.CreateLShr(z, 30)), build.getInt64(0xBF58476D1CE4E5B9));
+            z = build.CreateMul(build.CreateXor(z, build.CreateLShr(z, 27)), build.getInt64(0x94D049BB133111EB));
+            build.CreateRet(build.CreateXor(z, build.CreateLShr(z, 31)));
             return;
         }
         define_builtin(function, into); // not a generic one the compiler knows
