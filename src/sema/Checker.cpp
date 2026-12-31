@@ -1164,6 +1164,9 @@ namespace eliz::sema {
                 if (field.name == member.member) return field.type;
 
         if (member.member == "len" && has_len(owner)) return types_.builtin("u64");
+        if (member.member == "ptr" && owner->kind == Type::Kind::Str) return types_.pointer_to(types_.builtin("u8"));
+        if (member.member == "ptr" && owner->kind == Type::Kind::Slice)
+            return types_.pointer_to(static_cast<const SliceType *>(owner)->element);
 
         if (const ast::FunctionDecl *method = find_method(owner, member.member)) {
             auto error = Diagnostic::error("method-not-called", std::format("'{}' is a function, so it needs to be called",
@@ -1202,6 +1205,7 @@ namespace eliz::sema {
             for (const ast::FunctionDecl *method : methods->second)
                 candidates.push_back({method->name, method->name_location});
         if (has_len(owner)) candidates.push_back({"len", {}});
+        if (owner->kind == Type::Kind::Str || owner->kind == Type::Kind::Slice) candidates.push_back({"ptr", {}});
 
         const Candidate *closest = nullptr;
         std::size_t best = max_typo_distance(member.member) + 1;
@@ -1414,6 +1418,22 @@ namespace eliz::sema {
 
         if (is_error(type)) {
             check_args_quietly();
+            return type;
+        }
+
+        // @str(p) reads a C string; on purpose, so no warning
+        if (type == types_.str()) {
+            if (construct.args.size() != 1) {
+                wrong_count(1);
+                check_args_quietly();
+                return type;
+            }
+            const Type *value = check_child(construct.args[0], type);
+            const bool convertible = is_error(value) || value == type || value == types_.pointer_to(types_.builtin("u8"));
+            if (!convertible)
+                diags_.report(Diagnostic::error("bad-conversion", std::format("can't convert '{}' to 'str'", to_string(*value)))
+                                  .primary(construct.args[0]->span)
+                                  .because("only C strings ('*u8') convert to 'str'"));
             return type;
         }
 
@@ -1636,11 +1656,51 @@ namespace eliz::sema {
             return;
         }
 
+        const Type *c_string = types_.pointer_to(types_.builtin("u8"));
+        if (found == c_string && wanted == types_.str()) {
+            warn_c_string_conversion(expr);
+            return;
+        }
+        if (found == types_.str() && wanted == c_string) {
+            report_str_to_c_string(expr, wanted_from);
+            return;
+        }
+
         auto mismatch = Diagnostic::error("type-mismatch", std::format("expected '{}' but found '{}'", to_string(*wanted),
                                                                        to_string(*found)))
                             .primary(expr.span, std::format("this is '{}'", to_string(*found)));
         if (wanted_from) mismatch.related(*wanted_from, std::format("'{}' because of this", to_string(*wanted)));
         diags_.report(std::move(mismatch));
+    }
+
+    // A C string becomes a str by counting its bytes up to the \0, so it's allowed, with a warning.
+    void Checker::warn_c_string_conversion(const ast::Expr &expr) {
+        auto warning = Diagnostic::warning("implicit-conversion", "a C string is converted to 'str' here")
+                           .primary(expr.span, "this is '*u8'")
+                           .because("this counts the bytes up to the \\0, which takes longer the longer the string is, "
+                                    "and expects a \\0 to be there");
+        const auto &span = expr.span;
+        if (span.length > 0) {
+            const SourceLocation start{.file = span.file, .line = span.line, .column = span.column};
+            const SourceLocation end{.file = span.file, .line = span.line, .column = span.column + span.length};
+            warning.fix("convert it explicitly", {{start, "@str("}, {end, ")"}});
+        }
+        diags_.report(std::move(warning));
+    }
+
+    // The other way isn't allowed: a str needn't end in \0, and C would read past its end.
+    // Literals do end in one, so those are fine, and never get here.
+    void Checker::report_str_to_c_string(const ast::Expr &expr, std::optional<SourceLocation> wanted_from) {
+        auto error = Diagnostic::error("type-mismatch", "a 'str' can't be used as a C string")
+                         .primary(expr.span, "this is 'str'")
+                         .because("a str has a length instead of a \\0 at its end, so C would read past it");
+        if (wanted_from) error.related(*wanted_from, "'*u8' because of this");
+        const auto &span = expr.span;
+        if (span.length > 0) {
+            const SourceLocation end{.file = span.file, .line = span.line, .column = span.column + span.length};
+            error.suggest("if you know it ends in \\0, pass its bytes with .ptr", {{end, ".ptr"}});
+        }
+        diags_.report(std::move(error));
     }
 
     namespace {

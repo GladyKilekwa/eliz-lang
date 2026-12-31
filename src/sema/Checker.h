@@ -91,6 +91,8 @@ namespace eliz::sema {
         void require(const ast::Expr &expr, const Type *found, const Type *wanted,
                      std::optional<SourceLocation> wanted_from = std::nullopt);
         void warn_implicit_conversion(const ast::Expr &expr, const Type *from, const Type *to);
+        void warn_c_string_conversion(const ast::Expr &expr);
+        void report_str_to_c_string(const ast::Expr &expr, std::optional<SourceLocation> wanted_from);
         bool is_assignable(const ast::Expr &target, const Symbol **constant) const;
         const Type *type_of(const ast::Expr &expr) const; // as already checked; the error type if it wasn't
 
