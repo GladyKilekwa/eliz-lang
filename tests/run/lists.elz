@@ -115,5 +115,10 @@ funct main() {
     println(f"{words} {"ann" < "bo"} {"b" < "B"} {'a' < 'b'}")
     println(f"{@Point { x: 4 }.paired("four")}")
     const points = List::of({@Point { x: 1 }, @Point { x: 2 }})
-    println(f"{points}")
+    println(f"{points} {points[1].x}")
+    var letters = @List<str>::new()
+    letters.push("a")
+    letters.push("b")
+    letters[0] = "z"
+    println(f"{letters[0]}{letters[1]} {"héllo".runes()[1]}")
 }

@@ -187,6 +187,7 @@ namespace eliz::codegen {
         };
         std::optional<NarrowedPlace> narrowed_place(const ast::Expr &expr);
         llvm::Value *field_address(const ast::MemberExpr &member);
+        llvm::Value *emit_items(const sema::LoopSource &source, const ast::Expr &object);
         llvm::Value *load_narrowed(const NarrowedPlace &place);
         void drop_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);
         llvm::Value *copy_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);

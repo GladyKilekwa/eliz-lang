@@ -89,6 +89,7 @@ namespace eliz::ast {
         static constexpr auto Kind = Expr::Kind::Name;
         std::vector<std::string_view> path;
         std::vector<Ptr<TypeExpr>> generic_args;
+        Ptr<TypeExpr> owner; // List<Token> in @List<Token>::new, with the type written out in full
 
         explicit NameExpr(SourceLocation at) : Expr(Kind, at) {}
     };

@@ -71,6 +71,7 @@ namespace eliz::sema {
         std::unordered_map<const ast::NameExpr *, const Instance *> instances_called; // max(3, 9) is max<i32>
         std::unordered_map<const ast::CallExpr *, const Instance *> method_instances; // p.swap() on a Pair<i32, f64>
         std::unordered_map<const ast::ForStmt *, LoopSource> loop_sources; // for x in names, through names.all()
+        std::unordered_map<const ast::IndexExpr *, LoopSource> index_sources; // names[2], through names.all() too
         // s.area() on a Circle | Rect: each part's own area, in the union's order
         std::unordered_map<const ast::CallExpr *, std::vector<PartMethod>> union_calls;
         std::unordered_map<const ast::Expr *, Store> stores; // a variable, field or element stored elsewhere
@@ -117,6 +118,8 @@ namespace eliz::sema {
         const Type *variable_type(const ast::Variable &variable, const Instance *in = nullptr) const;
         LoopTypes loop_types(const ast::ForStmt &loop, const Instance *in = nullptr) const;
         std::optional<LoopSource> loop_source(const ast::ForStmt &loop, const Instance *in = nullptr) const;
+        std::optional<LoopSource> index_source(const ast::IndexExpr &index, const Instance *in = nullptr) const;
+        static std::string_view element_field(const ast::InitListExpr &list, std::size_t i, const StructType &type);
         std::optional<TextMethod> text_method(const Type *type) const;
         const std::vector<PartMethod> *union_call(const ast::CallExpr &call, const Instance *in = nullptr) const;
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
@@ -223,6 +226,10 @@ namespace eliz::sema {
         // ---- written types ----
         const Type *resolve_type(const ast::TypeExpr &type); // remembers it, then resolve_type_by_kind
         const Type *resolve_type_once(const ast::TypeExpr &type);
+        std::vector<Edit> copy_edits(const ast::Expr &expr, SourceLocation at) const;
+        std::optional<std::pair<LoopSource, const Type *>> items_of(const ast::Expr &object, const Type *type);
+        const Type *check_owned_name(const ast::NameExpr &name);
+        const Type *check_type_function(const ast::NameExpr &name, const Type *type, std::string_view function);
         const Type *resolve_type_by_kind(const ast::TypeExpr &type);
         const Type *resolve_named_type(const ast::NamedType &named);
         const Type *type_named_by(const Symbol &symbol, const ast::NamedType &named);
@@ -453,6 +460,7 @@ namespace eliz::sema {
             std::string path; // name, or inner.name
         };
         mutable std::deque<FieldPlace> field_places_;
+        std::unordered_set<const ast::Expr *> shorthand_values_; // word in @Count { word, times }
         mutable std::map<std::pair<const Symbol *, std::string>, const FieldPlace *> field_place_keys_;
         mutable std::unordered_map<const Symbol *, const FieldPlace *> field_place_of_;
 

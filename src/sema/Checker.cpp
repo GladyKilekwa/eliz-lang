@@ -1119,16 +1119,9 @@ namespace eliz::sema {
                 return types_.rune();
             case Type::Kind::Struct:
                 // for x in names: anything with funct all(self) @[]T, such as a List
-                if (const ast::FunctionDecl *all = find_method(type, "all");
-                    all && all->params.size() == 1 && all->params.front().is_self) {
-                    const Instance *instance = generic_extends_.contains(all) ? instantiate_method(*all, type, list.location) : nullptr;
-                    const Type *values = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(all))->result;
-                    if (values->kind == Type::Kind::Slice) {
-                        check_method_is_visible(*all, list.span);
-                        if (all->params.front().by_reference) mark_changed(list);
-                        facts_->loop_sources[&loop] = LoopSource{.method = all, .instance = instance};
-                        return static_cast<const SliceType *>(values)->element;
-                    }
+                if (const auto source = items_of(list, type)) {
+                    facts_->loop_sources[&loop] = source->first;
+                    return source->second;
                 }
                 [[fallthrough]];
             default:
@@ -1138,6 +1131,19 @@ namespace eliz::sema {
                                            "range like 0..10"));
                 return types_.error();
         }
+    }
+
+    // What for x in names and names[i] go through: names.all(), for a struct with funct
+    // all(self) @[]T, such as a List. Gives the method and what each item is.
+    std::optional<std::pair<LoopSource, const Type *>> Checker::items_of(const ast::Expr &object, const Type *type) {
+        const ast::FunctionDecl *all = find_method(type, "all");
+        if (!all || all->params.size() != 1 || !all->params.front().is_self) return std::nullopt;
+        const Instance *instance = generic_extends_.contains(all) ? instantiate_method(*all, type, object.location) : nullptr;
+        const Type *values = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(all))->result;
+        if (values->kind != Type::Kind::Slice) return std::nullopt;
+        check_method_is_visible(*all, object.span);
+        if (all->params.front().by_reference) mark_changed(object);
+        return std::pair{LoopSource{.method = all, .instance = instance}, static_cast<const SliceType *>(values)->element};
     }
 
     void Checker::check_unpack(const ast::UnpackStmt &unpack) {
@@ -1635,6 +1641,7 @@ namespace eliz::sema {
         for (const auto &arg : name.generic_args)
             if (arg) resolve_type(*arg); // max!<i32>
 
+        if (name.owner) return check_owned_name(name);
         if (name.path.size() > 1) return check_qualified_name(name);
 
         const std::string_view text = name.path[0];
@@ -1653,6 +1660,16 @@ namespace eliz::sema {
         }
 
         return value_of(*symbol, name, outside_lambda);
+    }
+
+    // @List<Token>::new: a function of a type written out in full
+    const Type *Checker::check_owned_name(const ast::NameExpr &name) {
+        const Type *owner = resolve_type_once(*name.owner);
+        if (is_error(owner)) return owner;
+        const std::string_view function = name.path.back();
+        if (owner->kind == Type::Kind::Struct && !static_cast<const StructType *>(owner)->type_args.empty())
+            return generic_type_path(name, static_cast<const StructType *>(owner)->decl, function);
+        return check_type_function(name, owner, function);
     }
 
     const Type *Checker::check_qualified_name(const ast::NameExpr &name) {
@@ -2598,7 +2615,10 @@ namespace eliz::sema {
             }
         }
         if (is_error(type)) return type;
+        return check_type_function(name, type, function);
+    }
 
+    const Type *Checker::check_type_function(const ast::NameExpr &name, const Type *type, std::string_view function) {
         if (const ast::FunctionDecl *method = find_method(type, function)) {
             check_method_is_visible(*method, name.span);
             facts_->declarations[&name] = method;
@@ -2623,10 +2643,14 @@ namespace eliz::sema {
                     closest = method;
                 }
             }
-            if (closest)
-                error.related(closest->name_location, std::format("'{}' is declared here", closest->name))
-                    .suggest(std::format("did you mean '{}'?", closest->name),
-                             {{name.span, std::format("{}::{}", owner.name, closest->name)}});
+            if (closest) {
+                error.related(closest->name_location, std::format("'{}' is declared here", closest->name));
+                std::string replaced;
+                for (std::size_t i = 0; i + 1 < name.path.size(); ++i) replaced += std::string(name.path[i]) + "::";
+                // @List<i32>::nw keeps its written type, so only the name is offered
+                if (name.owner) error.suggest(std::format("did you mean '{}'?", closest->name));
+                else error.suggest(std::format("did you mean '{}'?", closest->name), {{name.span, replaced + std::string(closest->name)}});
+            }
         }
         diags_.report(std::move(error));
         return types_.error();
@@ -2669,10 +2693,17 @@ namespace eliz::sema {
             case Type::Kind::Slice: return static_cast<const SliceType *>(object)->element;
             case Type::Kind::Pointer: return static_cast<const PointerType *>(object)->pointee;
             case Type::Kind::Str: return types_.builtin("u8"); // a str is bytes
+            case Type::Kind::Struct:
+                // names[2] is names.all()[2], for a List or anything else with funct all(self) @[]T
+                if (const auto source = items_of(*index.object, object)) {
+                    facts_->index_sources[&index] = source->first;
+                    return source->second;
+                }
+                [[fallthrough]];
             default:
                 diags_.report(Diagnostic::error("not-indexable", std::format("'{}' can't be indexed with [...]", to_string(*object)))
                                   .primary(index.object->span)
-                                  .because("only arrays, slices, pointers and strings can"));
+                                  .because("only arrays, slices, pointers, strings and Lists can"));
                 return types_.error();
         }
     }
@@ -2886,25 +2917,29 @@ namespace eliz::sema {
 
         if (type->kind == Type::Kind::Struct) {
             check_can_build(static_cast<const StructType &>(*type), list.span);
-            const auto &fields = static_cast<const StructType *>(type)->fields;
-            const bool by_name = !list.elements.empty() && !list.elements[0].field.empty();
+            const auto &structure = static_cast<const StructType &>(*type);
+            const auto &fields = structure.fields;
+            const bool by_name = !list.elements.empty() && !element_field(list, 0, structure).empty();
             std::unordered_set<std::string_view> given;
 
             for (std::size_t i = 0; i < list.elements.size(); ++i) {
                 const auto &element = list.elements[i];
+                const std::string_view field_name = element_field(list, i, structure);
                 const StructType::Field *field = nullptr;
+                if (const auto *name = ast::as<ast::NameExpr>(element.value.get()); name && name->path.size() == 1 && field_name == name->path[0])
+                    shorthand_values_.insert(element.value.get());
 
                 if (by_name) {
                     for (const auto &candidate : fields)
-                        if (candidate.name == element.field) field = &candidate;
+                        if (candidate.name == field_name) field = &candidate;
                     if (!field) {
                         auto unknown = Diagnostic::error("unknown-field", std::format("'{}' has no field '{}'",
-                                                                                      to_string(*type), element.field))
+                                                                                      to_string(*type), field_name))
                                            .primary(element.value ? element.value->span : list.span);
-                        std::size_t best = max_typo_distance(element.field) + 1;
+                        std::size_t best = max_typo_distance(field_name) + 1;
                         const StructType::Field *close = nullptr;
                         for (const auto &candidate : fields) {
-                            const std::size_t distance = edit_distance(element.field, candidate.name);
+                            const std::size_t distance = edit_distance(field_name, candidate.name);
                             if (distance < best) {
                                 best = distance;
                                 close = &candidate;
@@ -3469,11 +3504,8 @@ namespace eliz::sema {
                                  .primary(stored.name->location)
                                  .related(again ? again->at : stored.name->location, again ? "used again here" : "");
                 if (has_copy) {
-                    SourceLocation end = at;
-                    end.column += at.length;
-                    end.length = 0;
                     error.because(std::format("it can't be handed over, and a '{}' is only copied when asked", to_string(*type)))
-                        .fix("copy it", {Edit{end, ".copy()"}});
+                        .fix("copy it", copy_edits(*stored.name, at));
                 } else {
                     error.because("it has its own drop, so a copy would close or free the same thing twice")
                         .suggest("make this its last use, so it's handed over");
@@ -3514,13 +3546,37 @@ namespace eliz::sema {
                            .primary(at, "a copy is made")
                            .because(std::move(why));
         if (used_again) warning.related(*used_again, "used again here");
-        if (at.length > 0) {
-            SourceLocation end = at;
-            end.column += at.length;
-            end.length = 0;
-            warning.fix("make the copy on purpose", {Edit{end, ".copy()"}});
-        }
+        if (at.length > 0) warning.fix("make the copy on purpose", copy_edits(expr, at));
         diags_.report(std::move(warning));
+    }
+
+    // x becomes x.copy(); in @Count { word, times } the word becomes word: word.copy()
+    std::vector<Edit> Checker::copy_edits(const ast::Expr &expr, SourceLocation at) const {
+        SourceLocation end = at;
+        end.column += at.length;
+        end.length = 0;
+        std::vector<Edit> edits;
+        if (const auto *name = ast::as<ast::NameExpr>(&expr); name && shorthand_values_.contains(&expr)) {
+            SourceLocation start = at;
+            start.length = 0;
+            edits.push_back(Edit{start, std::format("{}: ", name->path[0])});
+        }
+        edits.push_back(Edit{end, ".copy()"});
+        return edits;
+    }
+
+    // The field an item of @Point { ... } goes to: the one it names, as in x: 1, or for {x, y}
+    // where each lone name is a different field, the field of that name. Empty for one given by
+    // where it is, as in {1, 2}.
+    std::string_view Checker::element_field(const ast::InitListExpr &list, std::size_t i, const StructType &type) {
+        if (!list.elements[i].field.empty()) return list.elements[i].field;
+        std::unordered_set<std::string_view> names;
+        for (const auto &element : list.elements) {
+            const auto *name = ast::as<ast::NameExpr>(element.value.get());
+            if (!name || name->path.size() != 1 || !name->generic_args.empty() || !has_field(&type, name->path[0])) return {};
+            if (!names.insert(name->path[0]).second) return {};
+        }
+        return ast::as<ast::NameExpr>(list.elements[i].value.get())->path[0];
     }
 
     // ---- generics ---------------------------------------------------------------------------
@@ -3789,6 +3845,11 @@ namespace eliz::sema {
         report_argument_count(call, generic, 0, function.name_location);
 
         std::vector<const Type *> args(generic_params.size(), nullptr);
+        // @List<Token>::new(): the struct's own types are written out, and come first
+        if (name.owner) {
+            const auto *owner = static_cast<const StructType *>(written_type(*name.owner));
+            for (std::size_t i = 0; i < owner->type_args.size() && i < args.size(); ++i) args[i] = owner->type_args[i];
+        }
         std::vector<const Type *> found = infer_type_args(call, generic, 0, args);
         const std::size_t fixed = generic.params.size() - (generic.is_variadic ? 1 : 0);
 
@@ -4162,6 +4223,13 @@ namespace eliz::sema {
         const auto &types = facts_for(in).loop_types;
         const auto found = types.find(&loop);
         return found != types.end() ? found->second : LoopTypes{.value = types_.error(), .position = types_.error()};
+    }
+
+    std::optional<LoopSource> Checker::index_source(const ast::IndexExpr &index, const Instance *in) const {
+        const auto &sources = facts_for(in).index_sources;
+        const auto found = sources.find(&index);
+        if (found == sources.end()) return std::nullopt;
+        return found->second;
     }
 
     std::optional<LoopSource> Checker::loop_source(const ast::ForStmt &loop, const Instance *in) const {

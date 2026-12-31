@@ -298,6 +298,15 @@ pub funct join(pieces @[]str, between @str) @str {
 extend str {
     pub funct is_empty(self) @bool = self.len == 0
 
+    // each character on its own, for reading them by number; for r in text needs no list
+    pub funct runes(self) @List<rune> {
+        var found @List<rune> = List::new()
+        for r in self {
+            found.push(r)
+        }
+        return found
+    }
+
     // A copy with a \0 after it, so its .ptr can go to C as a C string
     pub funct to_c(self) @str {
         var text = Builder::new()

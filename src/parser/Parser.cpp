@@ -1448,6 +1448,17 @@ namespace eliz {
         if (match(TokenKind::LBrace)) {
             return parse_init_list(std::move(type));
         }
+        // @List<Token>::new(): one of the type's functions
+        if (const auto *named = ast::as<ast::NamedType>(type.get()); named && match(TokenKind::ColonColon)) {
+            const Token &function = peek();
+            if (!expect(TokenKind::Identifier, "a function's name after '::'")) return nullptr;
+            auto name = std::make_unique<ast::NameExpr>(at);
+            name->path = named->path;
+            name->path.push_back(function.text);
+            name->owner = std::move(type);
+            set_span(*name, at);
+            return name;
+        }
 
         diags_.error("type-as-value", "A type here must be followed by (...) or {...}, as in @i64(0) or @Point { x: 1 }", peek().location);
         return nullptr;

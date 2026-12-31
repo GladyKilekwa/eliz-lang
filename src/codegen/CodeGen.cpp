@@ -699,10 +699,7 @@ namespace eliz::codegen {
             count = llvm::ConstantInt::get(i64, array.length);
         } else if (const auto source = checker_.loop_source(loop, instance_)) {
             // for x in names: names.all() gives the values
-            llvm::Function *all = source->instance ? instance_functions_.at(source->instance) : functions_.at(source->method);
-            const bool by_reference = source->method->params.front().by_reference;
-            llvm::Value *self = by_reference ? emit_address(*loop.iterable) : emit_value(*loop.iterable);
-            llvm::Value *slice = builder_.CreateCall(all, {self});
+            llvm::Value *slice = emit_items(*source, *loop.iterable);
             first = builder_.CreateExtractValue(slice, 0);
             count = builder_.CreateExtractValue(slice, 1);
         } else {
@@ -1024,8 +1021,9 @@ namespace eliz::codegen {
                     return builder_.CreateInBoundsGEP(types_.lower(object), array, {zero, position});
                 }
                 // a pointer, or a slice or str's pointer to its first element; only a pointer has no end
-                llvm::Value *start = emit_value(*index.object);
-                if (object.kind == Type::Kind::Slice || object.kind == Type::Kind::Str) {
+                const auto source = checker_.index_source(index, instance_);
+                llvm::Value *start = source ? emit_items(*source, *index.object) : emit_value(*index.object);
+                if (source || object.kind == Type::Kind::Slice || object.kind == Type::Kind::Str) {
                     llvm::Value *length = object.kind == Type::Kind::Str ? str_length(start) : builder_.CreateExtractValue(start, 1);
                     check_in_range(position, length, index.location);
                     start = builder_.CreateExtractValue(start, 0);
@@ -1365,6 +1363,14 @@ namespace eliz::codegen {
         return values;
     }
 
+    // names.all(), for a loop over names or names[i]
+    llvm::Value *CodeGen::emit_items(const sema::LoopSource &source, const ast::Expr &object) {
+        llvm::Function *all = source.instance ? instance_functions_.at(source.instance) : functions_.at(source.method);
+        const bool by_reference = source.method->params.front().by_reference;
+        llvm::Value *self = by_reference ? emit_address(object) : emit_value(object);
+        return builder_.CreateCall(all, {self});
+    }
+
     // p.x as declared, narrowed or not; null for .len and .ptr, which are values
     llvm::Value *CodeGen::field_address(const ast::MemberExpr &member) {
         const Type &object = *type_of(*member.object);
@@ -1523,7 +1529,8 @@ namespace eliz::codegen {
             llvm::Value *value = llvm::Constant::getNullValue(types_.lower(type));
             for (std::size_t i = 0; i < list.elements.size(); ++i) {
                 const auto &element = list.elements[i];
-                const std::size_t index = element.field.empty() ? i : field_index(structure, element.field);
+                const std::string_view field_name = sema::Checker::element_field(list, i, structure);
+                const std::size_t index = field_name.empty() ? i : field_index(structure, field_name);
                 llvm::Value *field = emit_value_as(*element.value, *structure.fields[index].type);
                 value = builder_.CreateInsertValue(value, field, {static_cast<unsigned>(index)});
             }

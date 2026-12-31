@@ -1,0 +1,6 @@
+// names[i] on a List checks the end too
+
+funct main() {
+    const names = List::of({"ann", "bo"})
+    println(names[2])
+}

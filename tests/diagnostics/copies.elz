@@ -31,3 +31,12 @@ funct main() {
     var c = moved.copy()
     moved.drop()
 }
+
+struct Count { word @str, times @i32 }
+
+funct shorthand() {
+    const word = "kim".to_upper()
+    const times = 2
+    const c = @Count { word, times }
+    println(word)
+}

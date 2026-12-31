@@ -1,0 +1,14 @@
+// A lone name in { ... } fills the field it names, wherever it is
+
+struct Size { width @i32, height @i32 }
+struct Count { word @str, times @i32 }
+
+funct main() {
+    const height = 5
+    const width = 3
+    println(f"{@Size { height, width }} {@Size {1, 2}}")
+    const word = "kim".to_upper()
+    const times = 2
+    const c = @Count { times, word: word.copy() }
+    println(f"{c} {word}")
+}
