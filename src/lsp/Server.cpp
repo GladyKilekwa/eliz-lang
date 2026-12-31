@@ -1,6 +1,7 @@
 #include "lsp/Server.h"
 #include "driver/Analysis.h"
 #include "driver/Package.h"
+#include "format/Formatter.h"
 #include "lsp/AutoImport.h"
 #include "lsp/Convert.h"
 #include "lsp/Modules.h"
@@ -141,6 +142,7 @@ namespace eliz::lsp {
                 }
                 if (method == "textDocument/codeAction") return reply(id, code_actions(params));
                 if (method == "textDocument/completion") return reply(id, completions(params));
+                if (method == "textDocument/formatting") return reply(id, formatting(params));
                 reply_error(id, method_not_found, "eliz lsp doesn't know " + method);
             }
 
@@ -174,6 +176,7 @@ namespace eliz::lsp {
                      {
                          {"textDocumentSync", {{"openClose", true}, {"change", full_text}}},
                          {"codeActionProvider", {{"codeActionKinds", {"quickfix"}}}},
+                         {"documentFormattingProvider", true},
                          {"completionProvider", {{"triggerCharacters", {":", "@"}}}},
                      }},
                     {"serverInfo", {{"name", "eliz"}, {"version", ELIZ_VERSION}}},
@@ -207,6 +210,15 @@ namespace eliz::lsp {
                 if (open == open_.end()) return Json::array();
                 const AutoImport imports(modules_, path_of(uri), open->second, library_folders());
                 return imports.completions(params["position"]);
+            }
+
+            // The whole file in one edit; none when it's already formatted, or can't be
+            Json formatting(const Json &params) const {
+                const auto open = open_.find(params["textDocument"]["uri"]);
+                if (open == open_.end()) return Json::array();
+                const auto formatted = format::format_source(open->second);
+                if (!formatted || *formatted == open->second) return Json::array();
+                return Json::array({{{"range", whole_range(open->second)}, {"newText", *formatted}}});
             }
 
             // as the Loader looks: lib/ next to eliz, then the editor's eliz.importPaths

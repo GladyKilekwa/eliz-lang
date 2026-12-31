@@ -5,6 +5,7 @@ Language support for Eliz, a programming language in development, and its `.elz`
 ## Features
 
 - **The compiler's errors and warnings as you type**, from `eliz lsp`, the language server built into the compiler. Each one has the same name and words as in the terminal, with its `why:` and `try:`; a `fix:` is a quick fix (Cmd/Ctrl+.), and a name that's never used is faded. This needs `eliz` on the `PATH`, or the `eliz.compilerPath` setting.
+- **Formatting**: Format Document (Shift+Alt+F) puts the file in Eliz's one style, as `eliz fmt` does: 4-space indents, one space around operators, at most one blank line in a row. Only whitespace changes, and line breaks stay where you put them. Turn on `editor.formatOnSave` to do it on every save. Also from `eliz lsp`.
 - **Imports added for you**: completion offers the `pub` names of modules the file doesn't import yet, from the library and from the `.elz` files next to it (typing `circ` offers `geometry::circle_area`), and picking one adds the `import`. Using `string::join` or `join` before importing it gets a quick fix that does the same. Also from `eliz lsp`.
 - **Syntax highlighting** that works with any color theme: keywords, types (`@i32`, `@*u8`, `@[4]i32`, `@Pair<i32, f64>`, tuples), functions and methods, `extend` and `interface` blocks, qualified names (`io::println`), parameters and fields, f-strings with the code in `{ }` highlighted, `%s` placeholders, escapes, runes, numbers, attributes (`#(entry)`).
 - **Autocomplete**

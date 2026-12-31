@@ -1,4 +1,5 @@
 #include "driver/Driver.h"
+#include "driver/Format.h"
 #include "lsp/Server.h"
 #include "driver/Analysis.h"
 #include "driver/NewPackage.h"
@@ -56,6 +57,8 @@ namespace eliz {
                 diags.flush();
                 return result;
             }
+            case Command::Format:
+                return format_files(options, diags);
             case Command::Lsp:
                 return lsp::serve();
             case Command::Help:

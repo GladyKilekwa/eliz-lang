@@ -16,6 +16,7 @@ funct main() {
 eliz run hello.elz            # build it, then run it
 eliz build hello.elz -o hello # just build it
 eliz build hello.elz -O       # optimised (-O0 to -O3, or --release)
+eliz fmt hello.elz            # put it in Eliz's one style; eliz fmt --check only says if it isn't
 ```
 
 `println` and `print` are always there. Everything else comes from a module: `import "esl/io"`

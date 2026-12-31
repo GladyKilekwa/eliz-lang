@@ -6,6 +6,7 @@ Follows the rewrite's new module rules, and shows the compiler's own errors.
 
 - The compiler's errors and warnings show as you type, from `eliz lsp`, with the same names and words as in the terminal. A `fix:` is a quick fix, and a name that's never used is faded. The extension finds `eliz` on the `PATH`, or in the new `eliz.compilerPath` setting; without it, only missing imports are warned about, as before.
 - **Eliz: Restart Language Server**, for after the compiler is rebuilt.
+- Format Document, and format on save, through `eliz fmt`'s formatter. Eliz is the default formatter for `.elz` files.
 - Imports are added for you: completion offers names from modules that aren't imported yet, in the library or next to the file, and adds the `import` when one is picked. A name or module used before it's imported gets a quick fix that imports it.
 
 - The standard library is `esl/io` and `esl/string`, in the compiler's `lib/` folder: `import "esl/io"` gives `io::println`. Snippets, completion and examples use the new names; `ESL/IO` and `IO::` are gone.

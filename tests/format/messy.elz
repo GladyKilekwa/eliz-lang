@@ -1,0 +1,40 @@
+
+
+// Spacing, indents and blank lines, all over the place
+import "esl/math"
+struct Point { x @i32, y @i32 }
+
+extend Point {
+  pub funct sum( self ) @i32 = self.x+self.y   // spaces go around +
+}
+
+
+
+funct<T> first(items @[]T) @?T {
+        if items.len==0 {
+
+            return null
+        }
+    return items[ 0 ]
+}
+
+funct main( ) {
+const p = @Point { x: 1,y: 2 }
+var total=0
+    for n in 0..10 { total+=n*2 }
+  const big = total>10&&p.sum()<100
+    const long = total +
+    p.sum() +
+              1
+    const doubled = List::of({1,2,3})
+    .map(funct(n @i32) = n*2)
+          if !big { println(f"{-total}") } else {
+      println(f"{p.sum()} {long} {doubled} {first(doubled.all()) else -1}")
+         // a comment inside, above the }
+    }
+    const share = funct() with &total { total = -total }
+    share()
+    const biggest = math::max!<i64>(3, 9)
+    var maybe @?*i32 = null
+    println(f"{maybe == null} {biggest} {total}")      
+}

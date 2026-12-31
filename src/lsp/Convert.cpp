@@ -70,6 +70,10 @@ namespace eliz::lsp {
         return uri;
     }
 
+    nlohmann::json whole_range(std::string_view text) {
+        return {{"start", position_at(text, 0)}, {"end", position_at(text, text.size())}};
+    }
+
     std::size_t offset_of(std::string_view text, const nlohmann::json &position) {
         const int line = position.value("line", 0);
         const int character = position.value("character", 0);

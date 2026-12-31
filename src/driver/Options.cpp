@@ -44,6 +44,8 @@ namespace eliz {
                     options.optimise = 2;
                 } else if (arg == "no-prelude") {
                     options.prelude = false;
+                } else if (arg == "check") {
+                    options.check_only = true;
                 } else if (arg == "lib") {
                     options.library = true;
                 } else if (arg == "ascii") {
@@ -83,6 +85,8 @@ namespace eliz {
                         options.command = Command::New;
                     } else if (arg == "init") {
                         options.command = Command::Init;
+                    } else if (arg == "fmt") {
+                        options.command = Command::Format;
                     } else if (arg == "lsp") {
                         options.command = Command::Lsp;
                     } else if (arg == "help") {
@@ -132,6 +136,7 @@ namespace eliz {
             {"run", "eliz run [file or folder] [flags] [-- program arguments]", "Build it, then run it; what comes after -- goes to the program"},
             {"new", "eliz new <name> [--lib]", "Make a package in a new folder"},
             {"init", "eliz init [--lib]", "Make the current folder a package"},
+            {"fmt", "eliz fmt [files or folders] [--check]", "Put files in Eliz's one style; the package's files when none are given"},
             {"lsp", "eliz lsp", "Answer an editor over stdin and stdout, as a language server"},
             {"help", "eliz help [command]", "Show help, or a command's help"},
         };
@@ -140,6 +145,7 @@ namespace eliz {
             {"-o <file>", "Where the program goes (default: the file's name, or the package's output)", {"build"}},
             {"-O, --release", "Optimise the program; -O0 to -O3 pick how much (-O is -O2)", {"build", "run"}},
             {"--lib", "Make a library instead of an app", {"new", "init"}},
+            {"--check", "Change nothing; list the files that aren't formatted, and fail if there are any", {"fmt"}},
             {"--lib-path <dir>", "Another folder to look for imports such as \"esl/io\" in", {"build", "run"}},
             {"--no-prelude", "Leave out the prelude, which gives print and println without an import", {"build", "run"}},
             {"--ascii", "Draw messages with plain ASCII, for terminals without Unicode", {}},

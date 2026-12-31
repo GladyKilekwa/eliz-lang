@@ -158,6 +158,7 @@ endif()
 # examples/*.elz with a main must run and exit with 0.
 # docs/*.md: each ```eliz example must build cleanly.
 # tests/lsp/*.elz: opened in eliz lsp, what it publishes must match <name>.out.
+# tests/format/*.elz: eliz fmt must turn it into <name>.out.
 # Files in their subfolders are helpers to import, not tests.
 # ELIZ_UPDATE=1 ctest --preset debug rewrites the expected files.
 enable_testing()
@@ -189,6 +190,16 @@ foreach(_test ${_lsp_tests})
     add_test(NAME lsp/${_name}
         COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DTEST=${_test} -P ${CMAKE_SOURCE_DIR}/tests/check_lsp.cmake)
 endforeach()
+
+# tests/format/*.elz: eliz fmt must give <name>.out, and leave that as it is. The library and the
+# run tests must already be formatted.
+file(GLOB _format_tests CONFIGURE_DEPENDS tests/format/*.elz)
+foreach(_test ${_format_tests})
+    get_filename_component(_name ${_test} NAME_WE)
+    add_test(NAME format/${_name}
+        COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DTEST=${_test} -P ${CMAKE_SOURCE_DIR}/tests/check_format.cmake)
+endforeach()
+add_test(NAME format/already_formatted COMMAND eliz fmt --check lib tests/run WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 file(GLOB _examples CONFIGURE_DEPENDS examples/*.elz)
 foreach(_example ${_examples})
