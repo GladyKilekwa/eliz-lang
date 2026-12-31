@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-Follows the rewrite's new module rules.
+Follows the rewrite's new module rules, and shows the compiler's own errors.
+
+- The compiler's errors and warnings show as you type, from `eliz lsp`, with the same names and words as in the terminal. A `fix:` is a quick fix, and a name that's never used is faded. The extension finds `eliz` on the `PATH`, or in the new `eliz.compilerPath` setting; without it, only missing imports are warned about, as before.
+- **Eliz: Restart Language Server**, for after the compiler is rebuilt.
 
 - The standard library is `esl/io` and `esl/string`, in the compiler's `lib/` folder: `import "esl/io"` gives `io::println`. Snippets, completion and examples use the new names; `ESL/IO` and `IO::` are gone.
 - Imports are found like the compiler finds them: `./` and `../` paths next to the file, any other in the library folders (a `lib` folder above the file, the one next to `eliz` on the `PATH`, then `eliz.importPaths`). The `import` folder is no longer searched.

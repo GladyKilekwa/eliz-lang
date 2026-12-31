@@ -50,6 +50,13 @@
                 "path": "./language/snippets.json"
             }
         ],
+        "commands": [
+            {
+                "command": "eliz.restartServer",
+                "title": "Restart Language Server",
+                "category": "Eliz"
+            }
+        ],
         "configuration": {
             "title": "Eliz",
             "properties": {
@@ -61,10 +68,15 @@
                     "default": [],
                     "markdownDescription": "Extra library folders to search for an `import` that doesn't start with `./` or `../`. Relative paths start at the workspace folder. A `lib` folder holding `esl/` above the file, and the `lib` folder next to the `eliz` on the PATH, are always searched first."
                 },
+                "eliz.compilerPath": {
+                    "type": "string",
+                    "default": "",
+                    "markdownDescription": "The `eliz` compiler to run as the language server, which shows its errors and warnings as you type, with quick fixes. Relative paths start at the workspace folder. Empty means the `eliz` on the PATH."
+                },
                 "eliz.diagnostics.unresolvedImports": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Warn when an import cannot be found."
+                    "description": "Warn when an import cannot be found. Only used when the compiler isn't found: it reports these itself."
                 }
             }
         },
@@ -88,8 +100,11 @@
         "@types/node": "^20.0.0",
         "@types/vscode": "~1.85.0",
         "@vscode/vsce": "^3.0.0",
-        "typescript": "^5.9.0",
-        "ovsx": "^1.5.0"
+        "ovsx": "^1.5.0",
+        "typescript": "^5.9.0"
     },
-    "preview": true
+    "preview": true,
+    "dependencies": {
+        "vscode-languageclient": "^9.0.1"
+    }
 }

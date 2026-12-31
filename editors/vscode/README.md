@@ -4,6 +4,7 @@ Language support for Eliz, a programming language in development, and its `.elz`
 
 ## Features
 
+- **The compiler's errors and warnings as you type**, from `eliz lsp`, the language server built into the compiler. Each one has the same name and words as in the terminal, with its `why:` and `try:`; a `fix:` is a quick fix (Cmd/Ctrl+.), and a name that's never used is faded. This needs `eliz` on the `PATH`, or the `eliz.compilerPath` setting.
 - **Syntax highlighting** that works with any color theme: keywords, types (`@i32`, `@*u8`, `@[4]i32`, `@Pair<i32, f64>`, tuples), functions and methods, `extend` and `interface` blocks, qualified names (`io::println`), parameters and fields, f-strings with the code in `{ }` highlighted, `%s` placeholders, escapes, runes, numbers, attributes (`#(entry)`).
 - **Autocomplete**
   - functions, variables, structs and aliases from the file, the prelude's `print`, `println`, `eprint` and `eprintln`, and the names of imported modules
@@ -16,7 +17,7 @@ Language support for Eliz, a programming language in development, and its `.elz`
 - **Go to definition** (F12, or Cmd/Ctrl+click), also into imported files. Import paths are links.
 - **Outline**, breadcrumbs and Go to Symbol (Cmd/Ctrl+Shift+O), with fields under their struct and methods under their `extend` block or interface.
 - **Snippets**: `main`, `funct`, `struct`, `extend`, `implement`, `interface`, `if`, `ifelse`, `while`, `defer`, `var`, `const`, `global`, `import`, `println`, and more.
-- **Warnings** for imports that cannot be found.
+- **Warnings** for imports that cannot be found, when the compiler isn't there to report them.
 
 ## Imports and the prelude
 
@@ -34,8 +35,11 @@ A module is named by its `module` line (`module io`), not by its file name, and 
 
 | Setting | Default | |
 | --- | --- | --- |
+| `eliz.compilerPath` | `""` | The `eliz` to run as the language server, relative to the workspace folder. Empty means the one on the `PATH`. |
 | `eliz.importPaths` | `[]` | Extra library folders to search for imports, relative to the workspace folder. |
-| `eliz.diagnostics.unresolvedImports` | `true` | Warn when an import cannot be found. |
+| `eliz.diagnostics.unresolvedImports` | `true` | Warn when an import cannot be found, when the compiler isn't found. |
+
+**Eliz: Restart Language Server** in the command palette starts `eliz lsp` again, after rebuilding the compiler for example.
 
 ## Developing
 
@@ -50,6 +54,7 @@ To release: raise `version` in `package.json`, add a line to `CHANGELOG.md`, run
 
 | Path | |
 | --- | --- |
+| `src/server.ts` | Finds the compiler and starts `eliz lsp`, the language server. |
 | `src/language.ts` | Keywords, built-in types and attributes. Update it when the language changes. |
 | `src/parser.ts` | Finds declarations in a file (not the compiler's parser; tolerant of half-typed code). |
 | `src/workspace.ts` | Reads, caches and resolves imported files; finds the library folders and the prelude. |

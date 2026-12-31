@@ -1,17 +1,19 @@
-// Warns about imports that cannot be found.
+// Warns about imports that cannot be found, when the compiler's language server isn't running
+// to report them itself.
 
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { positionOf } from '../parser';
 import { ElizIndex } from '../workspace';
 
-export function registerDiagnostics(context: vscode.ExtensionContext, index: ElizIndex) {
+/** Returns a function that checks every open file again, for when `enabled` changes. */
+export function registerDiagnostics(context: vscode.ExtensionContext, index: ElizIndex, enabled: () => boolean): () => void {
     const collection = vscode.languages.createDiagnosticCollection('eliz');
     const timers = new Map<string, NodeJS.Timeout>();
 
     const check = (doc: vscode.TextDocument) => {
         if (doc.languageId !== 'eliz') return;
-        if (!vscode.workspace.getConfiguration('eliz', doc.uri).get('diagnostics.unresolvedImports', true)) {
+        if (!enabled() || !vscode.workspace.getConfiguration('eliz', doc.uri).get('diagnostics.unresolvedImports', true)) {
             collection.delete(doc.uri);
             return;
         }
@@ -55,4 +57,5 @@ export function registerDiagnostics(context: vscode.ExtensionContext, index: Eli
             if (e.affectsConfiguration('eliz')) vscode.workspace.textDocuments.forEach(check);
         }),
     );
+    return () => vscode.workspace.textDocuments.forEach(check);
 }
