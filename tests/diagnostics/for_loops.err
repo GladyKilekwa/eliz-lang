@@ -38,7 +38,7 @@
 │ 10 │     for x in n { }
 │    │              ━
 │
-╰ why: a for loop goes through an array or a slice, or counts through a range like 0..10
+╰ why: a for loop goes through an array, a slice, a str or a List, or counts through a range like 0..10
 
 
 ╭─ [error] 6/9  'i' can't change [assign-to-const]                              for_loops.elz:11:21

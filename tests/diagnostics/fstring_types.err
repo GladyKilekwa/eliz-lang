@@ -1,4 +1,4 @@
-╭─ [error] 1/5  Decimals are only for floats, not 'i32' [bad-format]            fstring_types.elz:7:17
+╭─ [error] 1/4  Decimals are only for floats, not 'i32' [bad-format]            fstring_types.elz:7:17
 │
 │ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
 │   │                 ━━━
@@ -9,25 +9,16 @@
   7 │ +     println(f"{x} {p} {c} {2.5:.1}")
 
 
-╭─ [error] 2/5  'Point' can't go in an f-string [cant-format]                   fstring_types.elz:7:23
-│
-│ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
-│   │                       ━ this is 'Point'
-│
-├ why: only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now
-╰ try: put its fields in one by one, such as {p.x}
-
-
-╭─ [error] 3/5  '*u8' can't go in an f-string [cant-format]                     fstring_types.elz:7:27
+╭─ [error] 2/4  '*u8' can't go in an f-string [cant-format]                     fstring_types.elz:7:27
 │
 │ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
 │   │                           ━ this is '*u8'
 │
-├ why: only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now
+├ why: numbers, bool, rune, str, enums, and lists, tuples, structs and unions of those can be turned into text
 ╰ try: if it's a C string, make it a str with @str(...)
 
 
-╭─ [warning] 4/5  This f-string has nothing to fill in [plain-f-string]         fstring_types.elz:8:13
+╭─ [warning] 3/4  This f-string has nothing to fill in [plain-f-string]         fstring_types.elz:8:13
 │
 │ 8 │     println(f"nothing here")
 │   │             ━
@@ -39,7 +30,7 @@
   8 │ +     println("nothing here")
 
 
-╭─ [warning] 5/5  '{x}' is printed as it is, not filled in [missing-f]          fstring_types.elz:9:13
+╭─ [warning] 4/4  '{x}' is printed as it is, not filled in [missing-f]          fstring_types.elz:9:13
 │
 │ 9 │     println("x is {x}")
 │   │             ━━━━━━━━━━
@@ -49,4 +40,4 @@
   9 │ +     println(f"x is {x}")
     │               ^
 
-✖ build failed: 3 errors, 2 warnings
+✖ build failed: 2 errors, 2 warnings

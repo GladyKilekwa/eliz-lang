@@ -138,7 +138,9 @@ namespace eliz::codegen {
         llvm::Value *c_callback(const ast::Expr &expr);
         llvm::Value *emit_format(const ast::FormatExpr &format);
         void emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part);
-        void emit_format_text(llvm::Value *text_builder, llvm::Value *value, const sema::Type &type, std::optional<std::uint32_t> decimals);
+        void emit_format_text(llvm::Value *text_builder, llvm::Value *value, const sema::Type &type, std::optional<std::uint32_t> decimals,
+                              bool inside = false);
+        llvm::Function *format_function(const sema::Type &type);
         llvm::Function *builder_method(std::string_view name); // string::Builder's, for f-strings
         llvm::Value *make_slice(const sema::Type &element, std::span<llvm::Value *const> values);
         llvm::Value *make_str(llvm::Value *bytes, llvm::Value *count);
@@ -212,6 +214,7 @@ namespace eliz::codegen {
         std::unordered_map<const sema::Instance *, llvm::Function *> instance_functions_;
         std::unordered_map<const sema::Type *, llvm::Function *> drop_functions_;
         std::unordered_map<const sema::Type *, llvm::Function *> copy_functions_;
+        std::unordered_map<const sema::Type *, llvm::Function *> format_functions_;
         std::unordered_map<const ast::Decl *, std::string> name_prefixes_; // app. or io., for instances' names
         const sema::Instance *instance_ = nullptr; // the generic instance being generated
         llvm::Function *str_equal_ = nullptr;

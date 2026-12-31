@@ -1552,6 +1552,14 @@ namespace eliz {
             if (!match(TokenKind::Comma)) break; // a comma after the last one is allowed
         }
         if (!expect(TokenKind::RBrace, "'}' or ','")) return nullptr;
+
+        // { name: "kim", tags }: among named fields, a lone name is short for tags: tags
+        const bool any_named = std::ranges::any_of(list->elements, [](const auto &element) { return !element.field.empty(); });
+        for (auto &element : list->elements) {
+            const auto *name = ast::as<ast::NameExpr>(element.value.get());
+            if (any_named && element.field.empty() && name && name->path.size() == 1 && name->generic_args.empty())
+                element.field = name->path[0];
+        }
         return list;
     }
 

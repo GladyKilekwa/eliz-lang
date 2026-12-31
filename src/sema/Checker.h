@@ -34,6 +34,19 @@ namespace eliz::sema {
     // the old place no longer drops it, or else copied
     enum class Store { Move, Copy };
 
+    // for x in names, when names is a struct: the all(self) @[]T that gives the values, and its
+    // instance for a generic struct such as List
+    struct LoopSource {
+        const ast::FunctionDecl *method;
+        const Instance *instance;
+    };
+
+    // funct to_text(self) @str, which says how a struct looks in an f-string
+    struct TextMethod {
+        const ast::FunctionDecl *method;
+        const Instance *instance; // for a generic struct
+    };
+
     // for i, x in list: x is a value, i its position; in a range, value is the number
     struct LoopTypes {
         const Type *value;
@@ -50,6 +63,7 @@ namespace eliz::sema {
         std::unordered_map<const ast::CallExpr *, const ast::FunctionDecl *> methods_called;
         std::unordered_map<const ast::NameExpr *, const Instance *> instances_called; // max(3, 9) is max<i32>
         std::unordered_map<const ast::CallExpr *, const Instance *> method_instances; // p.swap() on a Pair<i32, f64>
+        std::unordered_map<const ast::ForStmt *, LoopSource> loop_sources; // for x in names, through names.all()
         std::unordered_map<const ast::Expr *, Store> stores; // a variable, field or element stored elsewhere
         // new values that own memory and aren't stored anywhere: dropped after their statement
         std::unordered_set<const ast::Expr *> temporaries;
@@ -92,6 +106,8 @@ namespace eliz::sema {
         const Type *written_type(const ast::TypeExpr &type, const Instance *in = nullptr) const;
         const Type *variable_type(const ast::Variable &variable, const Instance *in = nullptr) const;
         LoopTypes loop_types(const ast::ForStmt &loop, const Instance *in = nullptr) const;
+        std::optional<LoopSource> loop_source(const ast::ForStmt &loop, const Instance *in = nullptr) const;
+        std::optional<TextMethod> text_method(const Type *type) const;
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
         const Type *case_name_type(const ast::SwitchCase &arm, const Instance *in = nullptr) const; // null without one
@@ -320,6 +336,7 @@ namespace eliz::sema {
         const Type *check_init_list(const ast::InitListExpr &list, const Type *expected);
         const Type *check_lambda(const ast::LambdaExpr &lambda, const Type *expected);
         const Type *check_format(const ast::FormatExpr &format);
+        bool can_format(const Type *type, const Type *&blocker);
         void warn_if_meant_as_format(const ast::StringExpr &literal);
 
         // ---- members: fields, .len, methods, and functions named through a type ----
@@ -381,6 +398,7 @@ namespace eliz::sema {
         std::unordered_map<const ast::FunctionDecl *, const ast::ExtendDecl *> generic_extends_;
         std::vector<const StructType *> struct_instances_; // with all their types known
         std::unordered_map<const Type *, const Instance *> drop_instances_;
+        std::unordered_map<const Type *, TextMethod> text_methods_;
         std::unordered_map<const ast::AliasDecl *, const ast::StructDecl *> generic_aliases_; // alias List = @list::List
 
         // for code generation: what ordinary code found, and where it's being written now

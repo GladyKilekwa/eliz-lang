@@ -1,5 +1,14 @@
 funct greet(who @str) @str = who
 
+struct Point { x @i32, y @f64 }
+struct End {}
+struct Named { name @str, at @Point, tags @List<str> }
+struct Celsius { degrees @f64 }
+
+extend Celsius {
+    funct to_text(self) @str = f"{self.degrees:.1}°C"
+}
+
 funct main() {
     var x = 3
     var big @i64 = -9_223_372_036_854_775_807 - 1
@@ -14,4 +23,18 @@ funct main() {
     var stored = f"kept {x + 1}"
     println(stored)
     println(f"{stored.len}")
+
+    // lists, tuples and structs, with text inside them in quotes
+    const numbers @[3]i32 = {1, 2, 3}
+    const words @[]str = {"a", "b c"}
+    const point = @Point { x: 1, y: 2.5 }
+    var tags @List<str> = List::new()
+    tags.push("tall")
+    const named = @Named { name: "kim", at: point, tags }
+    const shape @Point | End = @End {}
+    const nothing @?Point = null
+    println(f"{numbers} {words} {(1, "one", 'x')}")
+    println(f"{point} {shape} {nothing} {@Celsius { degrees: 21.456 }}")
+    println(f"{named}")
+    println(f"{List::of({1.5, 2.0})} {"a,b".split(",")}")
 }

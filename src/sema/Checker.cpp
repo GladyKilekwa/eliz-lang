@@ -1087,10 +1087,25 @@ namespace eliz::sema {
                                       .suggest("build a new str with a string::Builder"));
                 }
                 return types_.rune();
+            case Type::Kind::Struct:
+                // for x in names: anything with funct all(self) @[]T, such as a List
+                if (const ast::FunctionDecl *all = find_method(type, "all");
+                    all && all->params.size() == 1 && all->params.front().is_self) {
+                    const Instance *instance = generic_extends_.contains(all) ? instantiate_method(*all, type, list.location) : nullptr;
+                    const Type *values = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(all))->result;
+                    if (values->kind == Type::Kind::Slice) {
+                        check_method_is_visible(*all, list.span);
+                        if (all->params.front().by_reference) mark_changed(list);
+                        facts_->loop_sources[&loop] = LoopSource{.method = all, .instance = instance};
+                        return static_cast<const SliceType *>(values)->element;
+                    }
+                }
+                [[fallthrough]];
             default:
                 diags_.report(Diagnostic::error("cant-loop", std::format("'{}' can't be looped over", to_string(*type)))
                                   .primary(list.span)
-                                  .because("a for loop goes through an array or a slice, or counts through a range like 0..10"));
+                                  .because("a for loop goes through an array, a slice, a str or a List, or counts through a "
+                                           "range like 0..10"));
                 return types_.error();
         }
     }
@@ -1371,20 +1386,20 @@ namespace eliz::sema {
             const Type *type = check_expression(*part.value, nullptr);
             if (type->kind == Type::Kind::Error) continue;
 
-            // a union is text if each of its parts is; null is written as null
-            const auto is_text = [&](const Type *part) {
-                return part->kind == Type::Kind::Integer || part->kind == Type::Kind::Float || part->kind == Type::Kind::Bool ||
-                       part->kind == Type::Kind::Rune || part->kind == Type::Kind::Enum || part->kind == Type::Kind::Null ||
-                       part == types_.str();
-            };
             const auto parts = parts_of(type);
-            const bool can_be_text = type != types_.null_type() && std::ranges::all_of(parts, is_text);
-            if (!can_be_text) {
+            const Type *blocker = nullptr;
+            if (type == types_.null_type() || !can_format(type, blocker)) {
                 auto error = Diagnostic::error("cant-format", std::format("'{}' can't go in an f-string", to_string(*type)))
                                  .primary(part.value->span.length ? part.value->span : part.value->location,
-                                          std::format("this is '{}'", to_string(*type)))
-                                 .because("only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now");
-                if (type->kind == Type::Kind::Struct) error.suggest("put its fields in one by one, such as {p.x}");
+                                          std::format("this is '{}'", to_string(*type)));
+                if (blocker && blocker != type)
+                    error.because(std::format("it holds a '{}', which can't be turned into text", to_string(*blocker)));
+                else if (blocker && blocker->kind == Type::Kind::Struct)
+                    error.because("some of its fields aren't pub, so it can't be shown from here")
+                        .suggest("give it a funct to_text(self) @str, which says how it looks");
+                else
+                    error.because("numbers, bool, rune, str, enums, and lists, tuples, structs and unions of those can be "
+                                  "turned into text");
                 if (type == types_.pointer_to(types_.builtin("u8"))) error.suggest("if it's a C string, make it a str with @str(...)");
                 diags_.report(std::move(error));
                 continue;
@@ -1406,6 +1421,56 @@ namespace eliz::sema {
                        .fix("make it a plain string", {Edit{f, ""}}));
         }
         return types_.str();
+    }
+
+    // What an f-string can show: plain values, and lists, tuples, unions and structs made of them.
+    // A struct with funct to_text(self) @str shows that instead. blocker is what can't be shown.
+    bool Checker::can_format(const Type *type, const Type *&blocker) {
+        const auto all = [&](const auto &types) { return std::ranges::all_of(types, [&](const Type *t) { return can_format(t, blocker); }); };
+        switch (type->kind) {
+            case Type::Kind::Integer:
+            case Type::Kind::Float:
+            case Type::Kind::Bool:
+            case Type::Kind::Rune:
+            case Type::Kind::Enum:
+            case Type::Kind::Null:
+            case Type::Kind::Str:
+            case Type::Kind::Error:
+                return true;
+            case Type::Kind::Union: return all(static_cast<const UnionType *>(type)->parts);
+            case Type::Kind::Tuple: return all(static_cast<const TupleType *>(type)->elements);
+            case Type::Kind::Slice: return can_format(static_cast<const SliceType *>(type)->element, blocker);
+            case Type::Kind::Array: return can_format(static_cast<const ArrayType *>(type)->element, blocker);
+            case Type::Kind::Struct: {
+                if (text_methods_.contains(type)) return true;
+                if (const ast::FunctionDecl *method = find_method(type, "to_text");
+                    method && method->params.size() == 1 && method->params.front().is_self) {
+                    const Instance *instance = generic_extends_.contains(method) ? instantiate_method(*method, type, method->name_location) : nullptr;
+                    const Type *result = instance ? instance->type->result : static_cast<const FunctionType *>(decl_types_.at(method))->result;
+                    if (result == types_.str()) {
+                        text_methods_[type] = TextMethod{.method = method, .instance = instance};
+                        return true;
+                    }
+                }
+                const auto &structure = *static_cast<const StructType *>(type);
+                const bool hidden = std::ranges::any_of(structure.fields, [&](const auto &field) { return !field.is_pub; }) &&
+                                    !is_in_this_file(structure.decl);
+                if (hidden) {
+                    blocker = type;
+                    return false;
+                }
+                return std::ranges::all_of(structure.fields, [&](const auto &field) { return can_format(field.type, blocker); });
+            }
+            default:
+                blocker = type;
+                return false;
+        }
+    }
+
+    std::optional<TextMethod> Checker::text_method(const Type *type) const {
+        const auto found = text_methods_.find(type);
+        if (found == text_methods_.end()) return std::nullopt;
+        return found->second;
     }
 
     // "x is {x}" where x is a variable: almost always a forgotten f
@@ -3790,6 +3855,13 @@ namespace eliz::sema {
         const auto &types = facts_for(in).loop_types;
         const auto found = types.find(&loop);
         return found != types.end() ? found->second : LoopTypes{.value = types_.error(), .position = types_.error()};
+    }
+
+    std::optional<LoopSource> Checker::loop_source(const ast::ForStmt &loop, const Instance *in) const {
+        const auto &sources = facts_for(in).loop_sources;
+        const auto found = sources.find(&loop);
+        if (found == sources.end()) return std::nullopt;
+        return found->second;
     }
 
     const StructType *Checker::struct_type(const ast::StructDecl &decl) const {

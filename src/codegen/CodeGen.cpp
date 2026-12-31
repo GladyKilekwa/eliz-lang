@@ -681,6 +681,14 @@ namespace eliz::codegen {
             const auto &array = static_cast<const sema::ArrayType &>(list);
             first = emit_address(*loop.iterable);
             count = llvm::ConstantInt::get(i64, array.length);
+        } else if (const auto source = checker_.loop_source(loop, instance_)) {
+            // for x in names: names.all() gives the values
+            llvm::Function *all = source->instance ? instance_functions_.at(source->instance) : functions_.at(source->method);
+            const bool by_reference = source->method->params.front().by_reference;
+            llvm::Value *self = by_reference ? emit_address(*loop.iterable) : emit_value(*loop.iterable);
+            llvm::Value *slice = builder_.CreateCall(all, {self});
+            first = builder_.CreateExtractValue(slice, 0);
+            count = builder_.CreateExtractValue(slice, 1);
         } else {
             llvm::Value *slice = emit_value(*loop.iterable);
             first = builder_.CreateExtractValue(slice, 0);
@@ -1562,19 +1570,35 @@ namespace eliz::codegen {
         emit_format_text(text_builder, emit_value(*part.value), *type_of(*part.value), part.decimals);
     }
 
-    void CodeGen::emit_format_text(llvm::Value *text_builder, llvm::Value *value, const Type &type, std::optional<std::uint32_t> decimals) {
+    // Inside a list, tuple or struct, text is shown in quotes, so {"a, b"} isn't taken for two
+    void CodeGen::emit_format_text(llvm::Value *text_builder, llvm::Value *value, const Type &type, std::optional<std::uint32_t> decimals,
+                                   bool inside) {
         auto *i64 = llvm::Type::getInt64Ty(context_);
         auto *f64 = llvm::Type::getDoubleTy(context_);
+        const auto add_text = [&](std::string_view text) {
+            llvm::Value *stored = builder_.CreateGlobalString(text, "text", 0, module_.get());
+            builder_.CreateCall(builder_method("add"), {text_builder, make_str(stored, builder_.getInt64(text.size()))});
+        };
 
         switch (type.kind) {
             case Type::Kind::Str:
+                if (inside) add_text("\"");
                 builder_.CreateCall(builder_method("add"), {text_builder, value});
+                if (inside) add_text("\"");
                 return;
             case Type::Kind::Bool:
                 builder_.CreateCall(builder_method("add_bool"), {text_builder, value});
                 return;
             case Type::Kind::Rune:
+                if (inside) add_text("'");
                 builder_.CreateCall(builder_method("add_rune"), {text_builder, value});
+                if (inside) add_text("'");
+                return;
+            case Type::Kind::Slice:
+            case Type::Kind::Array:
+            case Type::Kind::Tuple:
+            case Type::Kind::Struct:
+                builder_.CreateCall(format_function(type), {text_builder, value});
                 return;
             case Type::Kind::Enum: // its member's name
                 builder_.CreateCall(builder_method("add"), {text_builder, builder_.CreateCall(enum_names(type), {value})});
@@ -1603,13 +1627,14 @@ namespace eliz::codegen {
             case Type::Kind::Union: {
                 // whichever part it holds
                 const auto &whole = static_cast<const sema::UnionType &>(type);
-                auto *after = llvm::BasicBlock::Create(context_, "after_part", current_->function);
+                llvm::Function *function = builder_.GetInsertBlock()->getParent();
+                auto *after = llvm::BasicBlock::Create(context_, "after_part", function);
                 llvm::SwitchInst *pick = builder_.CreateSwitch(builder_.CreateExtractValue(value, 0), after);
                 for (std::size_t i = 0; i < whole.parts.size(); ++i) {
-                    auto *block = llvm::BasicBlock::Create(context_, "format_part", current_->function);
+                    auto *block = llvm::BasicBlock::Create(context_, "format_part", function);
                     pick->addCase(builder_.getInt32(static_cast<std::uint32_t>(i)), block);
                     builder_.SetInsertPoint(block);
-                    emit_format_text(text_builder, narrow_union(value, whole, *whole.parts[i]), *whole.parts[i], decimals);
+                    emit_format_text(text_builder, narrow_union(value, whole, *whole.parts[i]), *whole.parts[i], decimals, inside);
                     builder_.CreateBr(after);
                 }
                 builder_.SetInsertPoint(after);
@@ -1618,6 +1643,116 @@ namespace eliz::codegen {
             default:
                 return; // the checker allows nothing else
         }
+    }
+
+    // How a list, tuple or struct looks: {1, 2}, (1, "a"), Point { x: 1, y: 2 }, or what its
+    // to_text says. One function for each type, which adds it to a string::Builder.
+    llvm::Function *CodeGen::format_function(const Type &type) {
+        if (const auto known = format_functions_.find(&type); known != format_functions_.end()) return known->second;
+
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        llvm::Type *lowered = types_.lower(type);
+        auto *function = llvm::Function::Create(llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {pointer, lowered}, false),
+                                                llvm::Function::InternalLinkage, "eliz.format." + sema::to_string(type), module_.get());
+        format_functions_[&type] = function;
+
+        const llvm::IRBuilderBase::InsertPointGuard come_back(builder_);
+        builder_.SetInsertPoint(llvm::BasicBlock::Create(context_, "entry", function));
+        llvm::Value *text_builder = function->getArg(0);
+        llvm::Value *value = function->getArg(1);
+        const auto add_text = [&](std::string_view text) {
+            llvm::Value *stored = builder_.CreateGlobalString(text, "text", 0, module_.get());
+            builder_.CreateCall(builder_method("add"), {text_builder, make_str(stored, builder_.getInt64(text.size()))});
+        };
+
+        if (const auto text = type.kind == Type::Kind::Struct ? checker_.text_method(&type) : std::nullopt) {
+            llvm::Function *to_text = text->instance ? instance_functions_.at(text->instance) : functions_.at(text->method);
+            llvm::Value *shown = builder_.CreateCall(to_text, {value});
+            builder_.CreateCall(builder_method("add"), {text_builder, shown});
+            llvm::AllocaInst *held = builder_.CreateAlloca(shown->getType());
+            builder_.CreateStore(shown, held);
+            const Type &result = *(text->instance ? text->instance->type->result
+                                                  : static_cast<const sema::FunctionType &>(*type_of(*text->method)).result);
+            drop(held, result);
+            builder_.CreateRetVoid();
+            return function;
+        }
+
+        switch (type.kind) {
+            case Type::Kind::Slice:
+            case Type::Kind::Array: {
+                const bool is_slice = type.kind == Type::Kind::Slice;
+                const Type &element = is_slice ? *static_cast<const sema::SliceType &>(type).element
+                                               : *static_cast<const sema::ArrayType &>(type).element;
+                llvm::Value *first = nullptr;
+                llvm::Value *count = nullptr;
+                if (is_slice) {
+                    first = builder_.CreateExtractValue(value, 0);
+                    count = builder_.CreateExtractValue(value, 1);
+                } else {
+                    llvm::AllocaInst *held = builder_.CreateAlloca(lowered);
+                    builder_.CreateStore(value, held);
+                    first = held;
+                    count = builder_.getInt64(static_cast<const sema::ArrayType &>(type).length);
+                }
+                add_text("{");
+                llvm::BasicBlock *entry = builder_.GetInsertBlock();
+                auto *loop = llvm::BasicBlock::Create(context_, "loop", function);
+                auto *body = llvm::BasicBlock::Create(context_, "body", function);
+                auto *gap = llvm::BasicBlock::Create(context_, "gap", function);
+                auto *show = llvm::BasicBlock::Create(context_, "show", function);
+                auto *done = llvm::BasicBlock::Create(context_, "done", function);
+                builder_.CreateBr(loop);
+                builder_.SetInsertPoint(loop);
+                llvm::PHINode *at = builder_.CreatePHI(i64, 2, "at");
+                at->addIncoming(builder_.getInt64(0), entry);
+                builder_.CreateCondBr(builder_.CreateICmpULT(at, count), body, done);
+                builder_.SetInsertPoint(body);
+                builder_.CreateCondBr(builder_.CreateICmpEQ(at, builder_.getInt64(0)), show, gap);
+                builder_.SetInsertPoint(gap);
+                add_text(", ");
+                builder_.CreateBr(show);
+                builder_.SetInsertPoint(show);
+                llvm::Type *element_type = types_.lower(element);
+                llvm::Value *item = builder_.CreateLoad(element_type, builder_.CreateGEP(element_type, first, at));
+                emit_format_text(text_builder, item, element, std::nullopt, true);
+                at->addIncoming(builder_.CreateAdd(at, builder_.getInt64(1)), builder_.GetInsertBlock());
+                builder_.CreateBr(loop);
+                builder_.SetInsertPoint(done);
+                add_text("}");
+                break;
+            }
+            case Type::Kind::Tuple: {
+                const auto &tuple = static_cast<const sema::TupleType &>(type);
+                add_text("(");
+                for (std::size_t i = 0; i < tuple.elements.size(); ++i) {
+                    if (i > 0) add_text(", ");
+                    emit_format_text(text_builder, builder_.CreateExtractValue(value, {static_cast<unsigned>(i)}), *tuple.elements[i],
+                                     std::nullopt, true);
+                }
+                add_text(")");
+                break;
+            }
+            case Type::Kind::Struct: {
+                const auto &structure = static_cast<const sema::StructType &>(type);
+                add_text(structure.decl.name);
+                if (structure.fields.empty()) break;
+                add_text(" { ");
+                for (std::size_t i = 0; i < structure.fields.size(); ++i) {
+                    if (i > 0) add_text(", ");
+                    add_text(std::format("{}: ", structure.fields[i].name));
+                    emit_format_text(text_builder, builder_.CreateExtractValue(value, {static_cast<unsigned>(i)}),
+                                     *structure.fields[i].type, std::nullopt, true);
+                }
+                add_text(" }");
+                break;
+            }
+            default:
+                break;
+        }
+        builder_.CreateRetVoid();
+        return function;
     }
 
     llvm::Function *CodeGen::builder_method(std::string_view name) {

@@ -40,6 +40,9 @@ extend List<T> {
     // The values as a slice, for a for loop or [i]. It's only good until the list changes.
     pub funct all(self) @[]T = @[]T(self.items, self.count)
 
+    // How it looks in an f-string: {1, 2, 3}
+    pub funct to_text(self) @str = f"{self.all()}"
+
     pub funct push(&self, value @T) {
         self.make_room(1)
         put(self.items, self.count, value.copy())
