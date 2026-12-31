@@ -37,15 +37,24 @@ namespace eliz::lsp {
             return fs::equivalent(a, b, ignored);
         }
 
-        // The places diagnostics point at are files by their display name; the editor wants URIs
+        // The places diagnostics point at are files by their display name; the editor wants URIs.
+        // An open file keeps the URI the editor gave it: written another way (c: or C:, %3A or :),
+        // the editor may not see it's the same file.
         class Places {
         public:
-            Places(const Analysis &analysis, const Diagnostics &diags) : diags_(diags) {
-                for (const LoadedFile &file : analysis.loader().files()) paths_[file.source.name] = file.source.path;
+            Places(const Analysis &analysis, const Diagnostics &diags, const std::map<std::string, std::string> &open)
+                : diags_(diags) {
+                for (const LoadedFile &file : analysis.loader().files()) {
+                    std::string uri = uri_of(file.source.path);
+                    for (const auto &[open_uri, text] : open) {
+                        if (same_file(path_of(open_uri), file.source.path)) uri = open_uri;
+                    }
+                    uris_[file.source.name] = std::move(uri);
+                }
             }
 
-            bool knows(std::string_view file) const { return paths_.contains(std::string(file)); }
-            std::string uri(std::string_view file) const { return uri_of(paths_.at(std::string(file))); }
+            bool knows(std::string_view file) const { return uris_.contains(std::string(file)); }
+            std::string uri(std::string_view file) const { return uris_.at(std::string(file)); }
             Json range(const SourceLocation &location) const { return range_of(location, diags_.source(location.file)); }
             Json location(const SourceLocation &location) const {
                 return {{"uri", uri(location.file)}, {"range", range(location)}};
@@ -53,7 +62,7 @@ namespace eliz::lsp {
 
         private:
             const Diagnostics &diags_;
-            std::map<std::string, fs::path> paths_;
+            std::map<std::string, std::string> uris_; // display name -> URI
         };
 
         // A suggestion's edits, ready to apply: a code action takes them from the diagnostic's data
@@ -253,7 +262,7 @@ namespace eliz::lsp {
                 Analysis analysis(options, diags);
                 analysis.run(unsaved);
                 const std::vector<Diagnostic> found = diags.take();
-                const Places places(analysis, diags);
+                const Places places(analysis, diags, open_);
 
                 Json diagnostics = Json::array();
                 for (const Diagnostic &diagnostic : found) {
