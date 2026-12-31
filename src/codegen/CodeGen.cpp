@@ -565,6 +565,21 @@ namespace eliz::codegen {
         llvm::Value *address = emit_address(*assign.target);
         llvm::Value *value = emit_value_as(*assign.value, type);
 
+        if (assign.op == TokenKind::PlusEq && type.kind == Type::Kind::Str) {
+            // text += more: new text from both, then the old text is dropped
+            llvm::Function *finish = builder_method("finish");
+            if (!finish) return;
+            llvm::Value *old = builder_.CreateLoad(types_.lower(type), address);
+            llvm::Type *builder_type = finish->getArg(0)->getType();
+            llvm::AllocaInst *text_builder = create_local(builder_type, "joined");
+            builder_.CreateStore(llvm::Constant::getNullValue(builder_type), text_builder);
+            builder_.CreateCall(builder_method("add"), {text_builder, old});
+            builder_.CreateCall(builder_method("add"), {text_builder, value});
+            llvm::Value *joined = builder_.CreateCall(finish, {builder_.CreateLoad(builder_type, text_builder)});
+            drop(address, type);
+            builder_.CreateStore(joined, address);
+            return;
+        }
         if (assign.op != TokenKind::Eq) {
             llvm::Value *old = builder_.CreateLoad(types_.lower(type), address);
             check_divisor(operator_of_compound(assign.op), value, type, assign.value->location);
@@ -1104,6 +1119,19 @@ namespace eliz::codegen {
             llvm::Value *lhs = emit_value(*binary.lhs);
             llvm::Value *rhs = convert(emit_value(*binary.rhs), rhs_type, lhs_type);
             return emit_arithmetic(op, lhs, rhs, lhs_type);
+        }
+
+        if (op == TokenKind::Plus && lhs_type.kind == Type::Kind::Str && rhs_type.kind == Type::Kind::Str) {
+            llvm::Value *lhs = emit_value(*binary.lhs);
+            llvm::Value *rhs = emit_value(*binary.rhs);
+            llvm::Function *finish = builder_method("finish");
+            if (!finish) return llvm::PoisonValue::get(types_.lower(lhs_type));
+            llvm::Type *builder_type = finish->getArg(0)->getType();
+            llvm::AllocaInst *text_builder = create_local(builder_type, "joined");
+            builder_.CreateStore(llvm::Constant::getNullValue(builder_type), text_builder);
+            builder_.CreateCall(builder_method("add"), {text_builder, lhs});
+            builder_.CreateCall(builder_method("add"), {text_builder, rhs});
+            return builder_.CreateCall(finish, {builder_.CreateLoad(builder_type, text_builder)});
         }
 
         // both sides meet at one type first, as the checker worked out: i32 + i64 is done in i64

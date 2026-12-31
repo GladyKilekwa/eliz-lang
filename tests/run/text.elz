@@ -1,6 +1,7 @@
 // The functions every str has, from esl/string
 
 import "esl/string"
+import "esl/math"
 
 // handed back from inside an if, though it's used again below
 funct words(text @str) @List<str> {
@@ -43,4 +44,15 @@ funct main() {
         print(f"{greeting}; ")
     }
     println("")
+
+    // joining with +, and characters
+    var joined = "hi " + t.part(0, 5) + "!"
+    joined += " bye"
+    println(joined)
+    println(f"{'7'.is_digit()} {'x'.is_letter()} {'a'.to_upper()} {'5'.digit() else 99} {'é'.to_str()}")
+    println(f"{"2.5".to_float() else 0.0} {"1e3".to_float() else 0.0} {"x".to_float() else -1.0} {"3.5x".to_float() else -1.0}")
+
+    // esl/math
+    println(f"{math::sqrt(16.0)} {math::pow(2.0, 10.0)} {math::floor(2.7)} {math::round(2.5)} {math::PI:.4}")
+    println(f"{math::min(3, 9)} {math::max(2.5, 1.0)} {math::abs(-4)} {math::clamp(15, 0, 10)} {math::min("b", "a")}")
 }

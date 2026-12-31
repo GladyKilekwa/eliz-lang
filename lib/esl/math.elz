@@ -1,0 +1,37 @@
+// Numbers: the C library's maths, and small helpers that work on any number type
+#(no_prelude)
+module math
+
+#(c_name: "sqrt") funct c_sqrt(x @f64) @f64;
+#(c_name: "pow") funct c_pow(x @f64, y @f64) @f64;
+#(c_name: "floor") funct c_floor(x @f64) @f64;
+#(c_name: "ceil") funct c_ceil(x @f64) @f64;
+#(c_name: "round") funct c_round(x @f64) @f64;
+#(c_name: "sin") funct c_sin(x @f64) @f64;
+#(c_name: "cos") funct c_cos(x @f64) @f64;
+#(c_name: "tan") funct c_tan(x @f64) @f64;
+#(c_name: "atan2") funct c_atan2(y @f64, x @f64) @f64;
+#(c_name: "exp") funct c_exp(x @f64) @f64;
+#(c_name: "log") funct c_log(x @f64) @f64;
+
+pub const PI @f64 = 3.141592653589793
+pub const E @f64 = 2.718281828459045
+
+pub funct sqrt(x @f64) @f64 = c_sqrt(x)
+pub funct pow(x @f64, y @f64) @f64 = c_pow(x, y)
+pub funct floor(x @f64) @f64 = c_floor(x)
+pub funct ceil(x @f64) @f64 = c_ceil(x)
+pub funct round(x @f64) @f64 = c_round(x) // halves go away from 0: 2.5 is 3
+pub funct sin(x @f64) @f64 = c_sin(x)
+pub funct cos(x @f64) @f64 = c_cos(x)
+pub funct tan(x @f64) @f64 = c_tan(x)
+pub funct atan2(y @f64, x @f64) @f64 = c_atan2(y, x)
+pub funct exp(x @f64) @f64 = c_exp(x)
+pub funct ln(x @f64) @f64 = c_log(x) // the natural logarithm
+
+pub funct<T> min(a @T, b @T) @T = if a < b { a.copy() } else { b.copy() }
+pub funct<T> max(a @T, b @T) @T = if a > b { a.copy() } else { b.copy() }
+pub funct<T> abs(x @T) @T = if x < 0 { 0 - x } else { x.copy() }
+
+// x kept between low and high
+pub funct<T> clamp(x @T, low @T, high @T) @T = if x < low { low.copy() } else if x > high { high.copy() } else { x.copy() }

@@ -11,6 +11,7 @@ funct memcpy(to @*u8, from @*u8, count @u64) @*u8;
 funct write(file @i32, bytes @*u8, count @u64) @i64;
 funct exit(code @i32);
 funct memcmp(a @*u8, b @*u8, count @u64) @i32;
+funct strtod(text @*u8, end @**u8) @f64;
 
 // A str that owns its bytes, which must come from malloc: they're freed when it's dropped.
 // The compiler writes this one.
@@ -452,6 +453,20 @@ extend str {
         return text.finish()
     }
 
+    // A number with an optional point and exponent, such as -2.5 or 1e3; null if it isn't one
+    pub funct to_float(self) @?f64 {
+        if self.len == 0 {
+            return null
+        }
+        const c_text = self.to_c()
+        var end @*u8 = null
+        const value = strtod(c_text.ptr, &end)
+        if end != &c_text.ptr[self.len] {
+            return null // something after the number, or no number at all
+        }
+        return value
+    }
+
     // A whole number, written in base 10 with an optional - or + first; null if it isn't one
     pub funct to_int(self) @?i64 {
         if self.len == 0 {
@@ -485,6 +500,33 @@ extend str {
             return null
         }
         return @i64(value)
+    }
+}
+
+// What a character is, for the ASCII ones; letters and digits beyond ASCII count as neither, for now
+extend rune {
+    pub funct is_digit(self) @bool = self >= '0' && self <= '9'
+    pub funct is_letter(self) @bool = (self >= 'a' && self <= 'z') || (self >= 'A' && self <= 'Z')
+    pub funct is_space(self) @bool = self == ' ' || self == '\t' || self == '\n' || self == '\r'
+    pub funct is_upper(self) @bool = self >= 'A' && self <= 'Z'
+    pub funct is_lower(self) @bool = self >= 'a' && self <= 'z'
+
+    pub funct to_upper(self) @rune = if self.is_lower() { @rune(@u32(self) - 32) } else { self }
+    pub funct to_lower(self) @rune = if self.is_upper() { @rune(@u32(self) + 32) } else { self }
+
+    // 0 to 9 for '0' to '9'; null for anything else
+    pub funct digit(self) @?u32 {
+        if !self.is_digit() {
+            return null
+        }
+        return @u32(self) - @u32('0')
+    }
+
+    // The character as a str of its own
+    pub funct to_str(self) @str {
+        var text = Builder::new()
+        text.add_rune(self)
+        return text.finish()
     }
 }
 

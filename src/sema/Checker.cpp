@@ -1247,14 +1247,16 @@ namespace eliz::sema {
             return;
         }
 
-        if (assign.op != TokenKind::Eq && !is_error(target) && !is_number(target)) {
+        // text += "more": the text is joined into new text, so what's added is only read
+        const bool joins = assign.op == TokenKind::PlusEq && target == types_.str();
+        if (assign.op != TokenKind::Eq && !is_error(target) && !is_number(target) && !joins) {
             diags_.report(Diagnostic::error("bad-operand", std::format("'{}' needs a number, but this is '{}'",
                                                                        spelling(assign.op), to_string(*target)))
                               .primary(assign.target->span));
             return;
         }
         require(*assign.value, value, target);
-        note_stored(*assign.value);
+        if (!joins) note_stored(*assign.value);
     }
 
     void Checker::check_condition(const ast::Ptr<ast::Expr> &condition) {
@@ -1856,6 +1858,9 @@ namespace eliz::sema {
                               .related(binary.location, "this comparison"));
             return types_.bool_type();
         }
+
+        // "a" + "b" joins them into new text
+        if (op == TokenKind::Plus && lhs == types_.str() && rhs == types_.str()) return types_.str();
 
         const bool needs_integers = op == TokenKind::Percent || op == TokenKind::Amp || op == TokenKind::Pipe ||
                                     op == TokenKind::Caret || op == TokenKind::LtLt || op == TokenKind::GtGt;
@@ -3256,6 +3261,10 @@ namespace eliz::sema {
                 // @str(p) only borrows C's text; @Point(...) is a new struct
                 const auto found = facts_->expression_types.find(&expr);
                 return found != facts_->expression_types.end() && found->second->kind != Type::Kind::Str;
+            }
+            case ast::Expr::Kind::Binary: { // "a" + b makes new text
+                const auto found = facts_->expression_types.find(&expr);
+                return found != facts_->expression_types.end() && found->second->kind == Type::Kind::Str;
             }
             default:
                 return false;
