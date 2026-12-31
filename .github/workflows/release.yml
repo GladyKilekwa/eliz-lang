@@ -62,6 +62,9 @@ jobs:
           cp -R lib README.md LICENSE-APACHE LICENSE-MIT "$name/"
           tar -czf "$name.tar.gz" "$name"
 
+      - name: Check the download runs on its own
+        run: env -i PATH=/usr/bin:/bin ./eliz-*-${{ matrix.platform }}/eliz --version
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
@@ -99,10 +102,17 @@ jobs:
           name="eliz-${VERSION#v}-windows-x64"
           mkdir -p "$name"
           cp build/release/eliz.exe "$name/"
-          # the DLLs it loads from MSYS2, so it runs outside of it
-          ldd build/release/eliz.exe | awk '/\/clang64\/bin\// { print $3 }' | xargs -r -I{} cp {} "$name/"
+          # every DLL it loads that isn't part of Windows (LLVM's is next to it in build/release)
+          ldd build/release/eliz.exe | awk '$3 ~ /^\// && tolower($3) !~ /^\/c\/windows\// { print $3 }' | xargs -r -I{} cp {} "$name/"
           cp -R lib README.md LICENSE-APACHE LICENSE-MIT "$name/"
           zip -qr "$name.zip" "$name"
+
+      - name: Check the download runs on its own
+        shell: pwsh
+        run: |
+          $folder = Get-ChildItem -Directory eliz-*-windows-x64 | Select-Object -First 1
+          & "$($folder.FullName)\eliz.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
