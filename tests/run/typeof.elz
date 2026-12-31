@@ -1,0 +1,29 @@
+struct Point { x @i32, y @i32 }
+
+funct origin() @Point = @Point { x: 0, y: 0 }
+
+global limit @u16 = 300
+
+funct<T> largest(values @[]T) @T {
+    var best @typeof(values[0]) = values[0]
+    for v in values { if v > best { best = v } }
+    return best
+}
+
+funct main() @i32 {
+    var big @typeof(limit) = 65000
+    var p @typeof(origin()) = @Point { x: 3, y: 4 }
+    var copy @typeof(p) = p
+    var pair @typeof((1, 2.5)) = (7, 0.5)
+    println(f"{big} {copy.x} {copy.y} {pair.0} {pair.1}")
+    var numbers @[]i32 = {3, 9, 2}
+    var halves @[]f64 = {1.5, 0.5}
+    println(f"{largest(numbers)} {largest(halves)}")
+
+    // only the type is taken, so this doesn't count as using name again: it's still handed over
+    var name = f"item {big}"
+    var kept = name
+    var other @typeof(name) = "x"
+    println(f"{kept} {other}")
+    return 0
+}

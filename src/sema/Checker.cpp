@@ -36,6 +36,7 @@ namespace eliz::sema {
 
         in_every_file([&](const ast::Decl &decl) {
             if (const auto *structure = ast::as<ast::StructDecl>(&decl)) resolve_struct_fields(*structure);
+            if (const auto *enumeration = ast::as<ast::EnumDecl>(&decl)) resolve_enum_members(*enumeration);
         });
 
         in_every_file([&](const ast::Decl &decl) {
@@ -147,7 +148,8 @@ namespace eliz::sema {
         }
 
         for (const auto &decl : file.decls) {
-            const bool is_type = decl && (decl->kind == ast::Decl::Kind::Struct || decl->kind == ast::Decl::Kind::Interface);
+            const bool is_type = decl && (decl->kind == ast::Decl::Kind::Struct || decl->kind == ast::Decl::Kind::Enum ||
+                                          decl->kind == ast::Decl::Kind::Interface);
             if (!is_type || is_pascal_case(decl->name)) continue;
 
             const std::string better = to_pascal_case(decl->name);
@@ -240,7 +242,7 @@ namespace eliz::sema {
             }
         }
         const auto is_type = [](const Symbol &symbol) {
-            return symbol.kind == Symbol::Kind::Struct || symbol.kind == Symbol::Kind::Alias;
+            return symbol.kind == Symbol::Kind::Struct || symbol.kind == Symbol::Kind::Enum || symbol.kind == Symbol::Kind::Alias;
         };
         if (const Symbol *type = scope_->closest(module, is_type);
             type && edit_distance(module, type->name) < best)
@@ -295,6 +297,7 @@ namespace eliz::sema {
             switch (decl->kind) {
                 case ast::Decl::Kind::Function: kind = Symbol::Kind::Function; break;
                 case ast::Decl::Kind::Struct: kind = Symbol::Kind::Struct; break;
+                case ast::Decl::Kind::Enum: kind = Symbol::Kind::Enum; break;
                 case ast::Decl::Kind::Interface: kind = Symbol::Kind::Interface; break;
                 case ast::Decl::Kind::Alias: kind = Symbol::Kind::Alias; break;
                 case ast::Decl::Kind::Var: kind = Symbol::Kind::Global; break;
@@ -317,6 +320,8 @@ namespace eliz::sema {
             // a struct's type exists from the start, so fields anywhere in the file can name it
             if (const auto *structure = ast::as<ast::StructDecl>(decl.get()))
                 struct_types_[structure] = types_.new_struct(*structure);
+            if (const auto *enumeration = ast::as<ast::EnumDecl>(decl.get()))
+                enum_types_[enumeration] = types_.new_enum(*enumeration);
         }
     }
 
@@ -529,6 +534,20 @@ namespace eliz::sema {
                 const Type *result = function->result ? resolve(function->result) : types_.void_type();
                 return types_.function(std::move(params), result);
             }
+            case ast::TypeExpr::Kind::Typeof: {
+                const auto &of = *ast::as<ast::TypeofType>(&type);
+                if (!of.expr) return types_.error();
+                // only its type is wanted: it isn't run, so it doesn't count as a use of anything
+                const bool outer = std::exchange(body_.in_typeof, true);
+                const Type *found = check_expression(*of.expr);
+                body_.in_typeof = outer;
+                if (is_void(found)) {
+                    diags_.report(Diagnostic::error("no-value", "this gives no value, so it has no type to take")
+                                      .primary(of.expr->span));
+                    return types_.error();
+                }
+                return found;
+            }
         }
         return types_.error();
     }
@@ -589,6 +608,8 @@ namespace eliz::sema {
             }
             case Symbol::Kind::TypeParameter:
                 return symbol.type;
+            case Symbol::Kind::Enum:
+                return enum_types_.at(ast::as<ast::EnumDecl>(symbol.decl));
             case Symbol::Kind::Interface:
                 diags_.report(Diagnostic::error("interface-as-type", std::format("'{}' is an interface, not a type", symbol.name))
                                   .primary(named.location)
@@ -629,8 +650,8 @@ namespace eliz::sema {
 
         // first the types declared in the code, then the built-in ones
         const auto is_type = [](const Symbol &symbol) {
-            return symbol.kind == Symbol::Kind::Struct || symbol.kind == Symbol::Kind::Interface ||
-                   symbol.kind == Symbol::Kind::TypeParameter ||
+            return symbol.kind == Symbol::Kind::Struct || symbol.kind == Symbol::Kind::Enum ||
+                   symbol.kind == Symbol::Kind::Interface || symbol.kind == Symbol::Kind::TypeParameter ||
                    (symbol.kind == Symbol::Kind::Alias && ast::as<ast::AliasDecl>(symbol.decl)->type);
         };
         std::string guess;
@@ -1179,6 +1200,8 @@ namespace eliz::sema {
                 return check_member(*ast::as<ast::MemberExpr>(&expr));
             case ast::Expr::Kind::Index:
                 return check_index(*ast::as<ast::IndexExpr>(&expr));
+            case ast::Expr::Kind::Switch:
+                return check_switch(*ast::as<ast::SwitchExpr>(&expr), expected);
             case ast::Expr::Kind::If:
                 return check_if_expression(*ast::as<ast::IfExpr>(&expr), expected);
             case ast::Expr::Kind::Tuple:
@@ -1212,7 +1235,7 @@ namespace eliz::sema {
 
             const bool can_be_text = type->kind == Type::Kind::Integer || type->kind == Type::Kind::Float ||
                                      type->kind == Type::Kind::Bool || type->kind == Type::Kind::Rune ||
-                                     type == types_.str();
+                                     type->kind == Type::Kind::Enum || type == types_.str();
             if (!can_be_text) {
                 auto error = Diagnostic::error("cant-format", std::format("A '{}' can't go in an f-string", to_string(*type)))
                                  .primary(part.value->span.length ? part.value->span : part.value->location,
@@ -1415,7 +1438,7 @@ namespace eliz::sema {
                                       .suggest(std::format("pass '{}' in as a parameter", text)));
                     return types_.error();
                 }
-                if (symbol.variable) {
+                if (symbol.variable && !body_.in_typeof) {
                     const std::size_t order = body_.next_order++;
                     body_.locals[symbol.variable].reads.push_back(
                         Body::Read{.order = order, .loop_depth = body_.loop_depth, .in_defer = body_.in_defer, .at = name.location});
@@ -1430,6 +1453,15 @@ namespace eliz::sema {
                 if (function && !function->generic_params.empty()) return generic_function_value(*function, name);
                 facts_->declarations[&name] = symbol.decl;
                 return decl_types_.at(symbol.decl);
+            }
+            case Symbol::Kind::Enum: {
+                const EnumType &type = *enum_types_.at(ast::as<ast::EnumDecl>(symbol.decl));
+                diags_.report(Diagnostic::error("type-as-value", std::format("'{}' is an enum, not a value", text))
+                                  .primary(name.location)
+                                  .related(symbol.location, "declared here")
+                                  .suggest(std::format("name one of its members, such as {}::{}", text,
+                                                       type.members.empty() ? "Member" : type.members.front().name)));
+                return types_.error();
             }
             case Symbol::Kind::Alias:
                 if (const auto *alias = ast::as<ast::AliasDecl>(symbol.decl); !alias->type) {
@@ -1915,6 +1947,19 @@ namespace eliz::sema {
                 type = alias_type(*alias);
                 break;
             }
+            case Symbol::Kind::Enum: {
+                const EnumType *enumeration = enum_types_.at(ast::as<ast::EnumDecl>(owner.decl));
+                if (const auto *member = enumeration->find(function)) {
+                    facts_->enum_values[&name] = member->value;
+                    return enumeration;
+                }
+                if (!find_method(enumeration, function)) {
+                    report_unknown_enum_member(*enumeration, function, name.span);
+                    return types_.error();
+                }
+                type = enumeration;
+                break;
+            }
             case Symbol::Kind::Interface:
             case Symbol::Kind::TypeParameter:
                 return types_.error(); // come with generics
@@ -2122,7 +2167,9 @@ namespace eliz::sema {
                 return type;
             }
             const Type *value = check_child(construct.args[0], type);
-            const bool convertible = is_error(value) || (is_number(type) ? is_number(value) : value == type);
+            // an enum member to its number: @i32(Direction::South)
+            const bool from_enum = is_integer(type) && value->kind == Type::Kind::Enum;
+            const bool convertible = is_error(value) || from_enum || (is_number(type) ? is_number(value) : value == type);
             if (!convertible)
                 diags_.report(Diagnostic::error("bad-conversion", std::format("can't convert '{}' to '{}'", to_string(*value),
                                                                               to_string(*type)))
@@ -2537,6 +2584,7 @@ namespace eliz::sema {
             case ast::Expr::Kind::Format:
             case ast::Expr::Kind::Tuple:
             case ast::Expr::Kind::If:
+            case ast::Expr::Kind::Switch:
                 return true;
             case ast::Expr::Kind::InitList: {
                 const auto found = facts_->expression_types.find(&expr);
@@ -3126,6 +3174,17 @@ namespace eliz::sema {
         const auto &types = facts_for(in).variable_types;
         const auto found = types.find(&variable);
         return found != types.end() ? found->second : types_.error();
+    }
+
+    std::optional<std::uint64_t> Checker::enum_value(const ast::Expr &expr, const Instance *in) const {
+        const auto &values = facts_for(in).enum_values;
+        const auto found = values.find(&expr);
+        if (found == values.end()) return std::nullopt;
+        return found->second;
+    }
+
+    bool Checker::owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in) const {
+        return facts_for(in).owned_subjects.contains(&switch_expr);
     }
 
     LoopTypes Checker::loop_types(const ast::ForStmt &loop, const Instance *in) const {

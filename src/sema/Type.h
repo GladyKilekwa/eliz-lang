@@ -29,6 +29,7 @@ namespace eliz::sema {
             Slice,
             Tuple,
             Struct,
+            Enum,
             Function,
             TypeParameter, // the T of funct<T>, in its signature; checking a body uses the real type
         };
@@ -120,6 +121,28 @@ namespace eliz::sema {
             : Type(Kind), decl(decl), type_args(std::move(type_args)) {}
     };
 
+    // One per enum declaration. Each member is a number of the backing type, i32 unless written.
+    struct EnumType : Type {
+        struct Member {
+            std::string_view name;
+            std::uint64_t value; // the bits; a negative number is stored as its two's complement
+            SourceLocation location;
+        };
+
+        static constexpr auto Kind = Type::Kind::Enum;
+        const ast::EnumDecl &decl;
+        const IntegerType *backing = nullptr; // filled in with the members
+        std::vector<Member> members;
+
+        const Member *find(std::string_view name) const {
+            for (const auto &member : members)
+                if (member.name == name) return &member;
+            return nullptr;
+        }
+
+        explicit EnumType(const ast::EnumDecl &decl) : Type(Kind), decl(decl) {}
+    };
+
     struct TypeParameterType : Type {
         static constexpr auto Kind = Type::Kind::TypeParameter;
         const ast::GenericParam &param;
@@ -158,6 +181,7 @@ namespace eliz::sema {
         const FunctionType *function(std::vector<const Type *> params, const Type *result, bool is_variadic = false,
                                      bool is_c_variadic = false);
         StructType *new_struct(const ast::StructDecl &decl);
+        EnumType *new_enum(const ast::EnumDecl &decl);
         // Pair<i32, f64>: made once for each set of types. made is false when it already existed,
         // so its fields are filled in only the first time.
         StructType *struct_instance(const ast::StructDecl &decl, const std::vector<const Type *> &args, bool &made);

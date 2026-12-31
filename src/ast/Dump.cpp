@@ -50,6 +50,7 @@ namespace eliz::ast {
                     if (function.result) text += " " + type_text(function.result.get());
                     return text;
                 }
+                case TypeExpr::Kind::Typeof: return "typeof(...)";
             }
             return "?";
         }
@@ -162,6 +163,15 @@ namespace eliz::ast {
                             });
                         }
                         return node(last, std::format("{}Struct {}{}{}", pub, s.name, generics_text(s.generic_params), s.is_opaque ? ";" : ""), children);
+                    }
+                    case Decl::Kind::Enum: {
+                        const auto &e = *as<EnumDecl>(d);
+                        for (const auto &member : e.members) {
+                            if (member.value) children.push_back([&](bool l) { expr(member.value.get(), l, std::format("{} = ", member.name)); });
+                            else children.push_back([&](bool l) { node(l, std::string(member.name)); });
+                        }
+                        const std::string backing = e.backing ? " @" + type_text(e.backing.get()) : "";
+                        return node(last, std::format("{}Enum {}{}", pub, e.name, backing), children);
                     }
                     case Decl::Kind::Interface: {
                         const auto &interface = *as<InterfaceDecl>(d);
@@ -308,6 +318,24 @@ namespace eliz::ast {
                         return line("If", {[&](bool l) { expr(i.condition.get(), l, "condition: "); },
                                            [&](bool l) { expr(i.then_value.get(), l, "then: "); },
                                            [&](bool l) { expr(i.else_value.get(), l, "else: "); }});
+                    }
+                    case Expr::Kind::Switch: {
+                        const auto &s = *as<SwitchExpr>(e);
+                        std::vector<Child> children{[&](bool l) { expr(s.subject.get(), l, "on: "); }};
+                        for (const auto &arm : s.cases) {
+                            children.push_back([&](bool l) {
+                                std::vector<Child> parts;
+                                for (const auto &pattern : arm.patterns) {
+                                    parts.push_back([&](bool l2) { expr(pattern.value.get(), l2, pattern.range_end ? "from: " : ""); });
+                                    if (pattern.range_end)
+                                        parts.push_back([&](bool l2) { expr(pattern.range_end.get(), l2, pattern.inclusive ? "to (inclusive): " : "to: "); });
+                                }
+                                if (arm.value) parts.push_back([&](bool l2) { expr(arm.value.get(), l2, "= "); });
+                                if (arm.body) parts.push_back([&](bool l2) { stmt(arm.body.get(), l2); });
+                                node(l, arm.is_else() ? "Else" : "Case", parts);
+                            });
+                        }
+                        return line(s.is_statement ? "Switch" : "Switch (value)", children);
                     }
                     case Expr::Kind::Tuple: {
                         std::vector<Child> children;

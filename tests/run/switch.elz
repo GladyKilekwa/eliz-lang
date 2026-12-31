@@ -1,0 +1,71 @@
+enum Direction { North, East, South, West }
+
+enum Code @u8 { Ok = 0, Moved = 30, Missing = 40, Gone }
+
+extend Direction {
+    funct opposite(self) @Direction = switch self {
+        case North = Direction::South
+        case South = Direction::North
+        case East = Direction::West
+        case West = Direction::East
+    }
+}
+
+funct describe(n @i32) @str = switch n {
+    case 0 = "none"
+    case 1, 2, 3 = "a few"
+    case 4..=9 = "several"
+    case -9..0 = "below zero"
+    else = "lots"
+}
+
+funct kind(c @rune) @str = switch c {
+    case 'a'..='z', 'A'..='Z' = "letter"
+    case '0'..='9' = "digit"
+    else = "other"
+}
+
+funct command(name @str) @i32 {
+    switch name {
+        case "build" { return 1 }
+        case "run", "go" { return 2 }
+        else { }
+    }
+    return 0
+}
+
+funct shout(word @str) @str = f"{word}!"
+
+funct main() @i32 {
+    var d = Direction::East
+    println(f"{d} -> {d.opposite()}")
+    println(f"{Direction::North == Direction::North} {d != Direction::West}")
+    println(f"{@i32(Direction::West)} {@u8(Code::Gone)} {Code::Moved}")
+
+    for n in -2..12 by 3 { println(f"{n}: {describe(n)}") }
+    println(f"{kind('q')} {kind('7')} {kind('?')}")
+    println(f"{command("build")} {command("go")} {command("help")}")
+
+    // the subject is made here, and freed once the switch is done
+    switch shout("hey") {
+        case "hey!" = println("matched a new string")
+        else = println("no match")
+    }
+
+    var total = 0
+    for i in 0..10 {
+        switch i % 3 {
+            case 0 { continue }
+            case 1 { total += 1 }
+            else { total += 10 }
+        }
+    }
+    println(f"{total}")
+
+    const label = switch d {
+        case North, South = shout("up or down")
+        case East, West = f"sideways {d}"
+    }
+    println(label)
+    return 0
+}

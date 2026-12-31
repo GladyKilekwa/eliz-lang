@@ -13,6 +13,7 @@ namespace eliz {
             {"const", TokenKind::Const},       {"funct", TokenKind::Funct},   {"return", TokenKind::Return},
             {"if", TokenKind::If},             {"else", TokenKind::Else},     {"while", TokenKind::While},
             {"for", TokenKind::For},           {"in", TokenKind::In},
+            {"switch", TokenKind::Switch},     {"case", TokenKind::Case},     {"enum", TokenKind::Enum},
             {"break", TokenKind::Break},       {"continue", TokenKind::Continue}, {"defer", TokenKind::Defer},
             {"sizeof", TokenKind::Sizeof},     {"true", TokenKind::True},     {"false", TokenKind::False},
             {"null", TokenKind::Null},

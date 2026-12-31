@@ -140,6 +140,12 @@ namespace eliz::codegen {
         // A function from the C library, such as strlen, declared the first time it's needed
         llvm::FunctionCallee c_function(std::string_view name, llvm::Type *result, std::vector<llvm::Type *> params);
         llvm::Function *str_equal(); // made the first time a == compares two str
+        llvm::Function *enum_names(const sema::Type &type); // a member's name, for f"{direction}"
+
+        // ---- switch (Switch.cpp) ----
+        llvm::Value *emit_switch(const ast::SwitchExpr &switch_expr); // the value, or null on its own line
+        llvm::Value *case_matches(const ast::SwitchCase &arm, llvm::Value *subject, const sema::Type &type);
+        void emit_case(const ast::SwitchCase &arm, llvm::AllocaInst *result, const sema::Type *result_type);
 
         void report_unsupported(std::string_view what, SourceLocation at);
 
@@ -178,6 +184,7 @@ namespace eliz::codegen {
         std::unordered_map<const ast::Decl *, std::string> name_prefixes_; // app. or io., for instances' names
         const sema::Instance *instance_ = nullptr; // the generic instance being generated
         llvm::Function *str_equal_ = nullptr;
+        std::unordered_map<const sema::Type *, llvm::Function *> enum_names_;
         const ast::File *runtime_ = nullptr;
         std::unordered_map<std::string_view, llvm::Function *> builder_methods_;
         llvm::Function *globals_init_ = nullptr; // sets globals whose values aren't known until the program runs

@@ -138,4 +138,33 @@ namespace eliz::ast {
 
         explicit DeferStmt(SourceLocation at) : Stmt(Kind, at) {}
     };
+
+    // One thing a case matches: North, 3, "build", or a range 'a'..='z'
+    struct CasePattern {
+        Ptr<Expr> value;
+        Ptr<Expr> range_end; // null unless it's a range
+        bool inclusive = false;
+    };
+
+    // case North, South { ... }    case 3 = "three"    else { ... }
+    struct SwitchCase {
+        SourceLocation location;           // the case or else
+        std::vector<CasePattern> patterns; // empty for else
+        Ptr<Expr> value;                   // case X = value
+        Ptr<BlockStmt> body;               // case X { }
+
+        bool is_else() const { return patterns.empty(); }
+    };
+
+    // A switch on its own line runs one case. Used as a value, as in var name = switch d { ... },
+    // each case gives the value with =. Kept with the statements because its cases hold blocks.
+    struct SwitchExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Switch;
+        Ptr<Expr> subject;
+        std::vector<SwitchCase> cases;
+        bool is_statement = false; // on its own line, so no value is wanted from it
+        SourceLocation closing_brace;
+
+        explicit SwitchExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
 } // namespace eliz::ast

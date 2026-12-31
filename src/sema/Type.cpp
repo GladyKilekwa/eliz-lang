@@ -111,6 +111,10 @@ namespace eliz::sema {
         return keep(std::make_unique<StructType>(decl, std::vector<const Type *>{}));
     }
 
+    EnumType *TypeContext::new_enum(const ast::EnumDecl &decl) {
+        return keep(std::make_unique<EnumType>(decl));
+    }
+
     StructType *TypeContext::struct_instance(const ast::StructDecl &decl, const std::vector<const Type *> &args, bool &made) {
         const auto key = std::make_pair(&decl, args);
         made = false;
@@ -163,6 +167,8 @@ namespace eliz::sema {
                 return "[]" + to_string(*static_cast<const SliceType &>(type).element);
             case Type::Kind::Tuple:
                 return "(" + joined(static_cast<const TupleType &>(type).elements) + ")";
+            case Type::Kind::Enum:
+                return std::string(static_cast<const EnumType &>(type).decl.name);
             case Type::Kind::Struct: {
                 const auto &structure = static_cast<const StructType &>(type);
                 if (structure.type_args.empty()) return std::string(structure.decl.name);

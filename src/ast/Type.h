@@ -7,9 +7,9 @@
 #include <vector>
 
 namespace eliz::ast {
-    // A type as written in the source (@i32, @*Point, @[4]i32, @[]i32, @Pair<A, B>, @(i32, i32)).
+    // A type as written in the source (@i32, @*Point, @[4]i32, @[]i32, @Pair<A, B>, @(i32, i32), @typeof(x)).
     struct TypeExpr {
-        enum class Kind { Named, Pointer, Array, Slice, Tuple, Function };
+        enum class Kind { Named, Pointer, Array, Slice, Tuple, Function, Typeof };
 
         const Kind kind;
         SourceLocation location;

@@ -22,6 +22,9 @@ namespace eliz::codegen {
             case sema::Type::Kind::Rune:
                 result = llvm::Type::getInt32Ty(context_);
                 break;
+            case sema::Type::Kind::Enum:
+                result = lower(*static_cast<const sema::EnumType &>(type).backing);
+                break;
             case sema::Type::Kind::Float: {
                 const bool is_double = static_cast<const sema::FloatType &>(type).bits == 64;
                 result = is_double ? llvm::Type::getDoubleTy(context_) : llvm::Type::getFloatTy(context_);

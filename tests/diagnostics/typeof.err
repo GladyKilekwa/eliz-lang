@@ -1,0 +1,14 @@
+╭─ [error] 1/2  this gives no value, so it has no type to take [no-value]       typeof.elz:2:30
+│
+│ 2 │ funct main() { var x @typeof(f()) = 1 
+│   │                              ━━━
+╰─
+
+
+╭─ [error] 2/2  unknown name 'nope' [unknown-name]                              typeof.elz:3:16
+│
+│ 3 │  var y @typeof(nope) = 2 }
+│   │                ━━━━
+╰─
+
+✖ build failed: 2 errors

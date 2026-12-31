@@ -1,0 +1,3 @@
+funct f() {}
+funct main() { var x @typeof(f()) = 1 
+ var y @typeof(nope) = 2 }

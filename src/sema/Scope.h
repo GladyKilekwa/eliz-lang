@@ -11,7 +11,7 @@ namespace eliz::sema {
 
     // Something a name can refer to.
     struct Symbol {
-        enum class Kind { Variable, Parameter, Global, Function, Struct, Interface, Alias, TypeParameter };
+        enum class Kind { Variable, Parameter, Global, Function, Struct, Enum, Interface, Alias, TypeParameter };
 
         Kind kind;
         std::string_view name;

@@ -14,7 +14,7 @@ namespace eliz::ast {
         enum class Kind {
             Integer, Float, String, Char, Bool, Null,
             Name, Unary, Binary, Call, Member, Index,
-            If, Tuple, Construct, InitList, Sizeof, Lambda, Format,
+            If, Switch, Tuple, Construct, InitList, Sizeof, Lambda, Format,
         };
 
         const Kind kind;
@@ -184,5 +184,14 @@ namespace eliz::ast {
         Ptr<TypeExpr> type;
 
         explicit SizeofExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
+
+    // @typeof(x): the type of an expression, which is only checked, never run. Kept here, with
+    // the expressions it holds, rather than with the other types.
+    struct TypeofType : TypeExpr {
+        static constexpr auto Kind = TypeExpr::Kind::Typeof;
+        Ptr<Expr> expr;
+
+        explicit TypeofType(SourceLocation at) : TypeExpr(Kind, at) {}
     };
 } // namespace eliz::ast

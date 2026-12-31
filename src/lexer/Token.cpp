@@ -64,6 +64,9 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::Continue: return "Continue";
             case TokenKind::Defer: return "Defer";
             case TokenKind::For: return "For";
+            case TokenKind::Switch: return "Switch";
+            case TokenKind::Case: return "Case";
+            case TokenKind::Enum: return "Enum";
             case TokenKind::In: return "In";
             case TokenKind::Sizeof: return "Sizeof";
             case TokenKind::True: return "True";

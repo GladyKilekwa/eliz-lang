@@ -32,6 +32,7 @@ namespace eliz {
         ast::Ptr<ast::Decl> parse_declaration(std::vector<ast::Attribute> attributes); // reads pub, then one of these:
         ast::Ptr<ast::FunctionDecl> parse_function();
         ast::Ptr<ast::StructDecl> parse_struct();
+        ast::Ptr<ast::EnumDecl> parse_enum();
         ast::Ptr<ast::InterfaceDecl> parse_interface();
         ast::Ptr<ast::ExtendDecl> parse_extend();
         ast::Ptr<ast::AliasDecl> parse_alias();
@@ -48,6 +49,7 @@ namespace eliz {
         ast::Ptr<ast::Stmt> parse_if();
         ast::Ptr<ast::Stmt> parse_while();
         ast::Ptr<ast::Stmt> parse_for();
+        ast::Ptr<ast::SwitchExpr> parse_switch();
         ast::Ptr<ast::Stmt> parse_unpack(const Token &keyword);
         std::optional<ast::LoopName> parse_loop_name();
         ast::Ptr<ast::Stmt> parse_return();

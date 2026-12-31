@@ -1,0 +1,150 @@
+╭─ [error] 1/17  an enum is kept as an integer, and 'f64' isn't one [bad-enum-type]  switch.elz:2:11
+│
+│ 2 │ enum Bad @f64 { A }
+│   │           ━━━
+│
+╰ try: leave it out for i32, or pick an integer type such as @u8
+
+
+╭─ [error] 2/17  'B' has the same value as 'A' [same-value]                     switch.elz:3:25
+│
+│ 3 │ enum Twice { A = 1, B = 1, A }
+│   │                         ━
+│   │              ─ 'A' is 1 too
+│
+╰ why: a switch couldn't tell them apart
+
+
+╭─ [error] 3/17  'Twice' already has a member 'A' [duplicate-name]              switch.elz:3:28
+│
+│ 3 │ enum Twice { A = 1, B = 1, A }
+│   │                            ━ declared again here
+│   │              ─ first declared here
+╰─
+
+
+╭─ [error] 4/17  'Way' would be 256, which doesn't fit in 'u8' [enum-overflow]  switch.elz:4:57
+│
+│ 4 │ enum Small @u8 { Low = 250, Mid, High, Top, Over, Past, Way }
+│   │                                                         ━━━
+│
+╰ try: give the enum a wider type: enum Small @i64
+
+
+╭─ [error] 5/17  this switch doesn't handle East, South and West [missing-case]  switch.elz:8:12
+│
+│ 8 │     switch d {
+│   │            ━ a 'Direction'
+│
+├ why: a switch on an enum handles every member, so adding one shows each switch to update
+╰ try: add case East, South and West, or an else
+
+
+╭─ [error] 6/17  'Direction' has no member 'Sout' [unknown-member]              switch.elz:10:14
+│
+│  1 │ enum Direction { North, East, South, West }
+│    │                               ───── 'South' is declared here
+│  ⋮ │ 
+│ 10 │         case Sout { }
+│    │              ━━━━
+│
+╰ try: did you mean 'South'?
+
+
+╭─ [error] 7/17  this is already handled by an earlier case [duplicate-case]    switch.elz:15:14
+│
+│ 14 │         case 1 { }
+│    │              ─ handled here
+│ 15 │         case 0..=3 { }
+│    │              ━━━━━
+│
+╰ why: the first case that matches runs, so this one never would
+
+
+╭─ [error] 8/17  this range has nothing in it [empty-case-range]                switch.elz:16:14
+│
+│ 16 │         case 5..2 { }
+│    │              ━━━━
+│
+╰ why: it ends before it starts
+
+
+╭─ [error] 9/17  a case has to be a number written out, like 3 or 'a' [case-not-written]  switch.elz:17:14
+│
+│ 17 │         case n { }
+│    │              ━
+│
+├ why: each case is known before the program runs, so two can never match the same value
+╰ try: compare it with if instead
+
+
+╭─ [error] 10/17  a switch that gives a value needs an else [missing-else]      switch.elz:19:41
+│
+│ 19 │     const s = switch n { case 1 = "one" }
+│    │                                         ━
+│
+├ why: a value has to come out even when no case matches
+╰ try: add else = and the value for everything else
+
+
+╭─ [error] 11/17  this case gives no value [case-needs-value]                   switch.elz:20:41
+│
+│ 20 │     const t = switch d { case North = 1 case East { } else = 2 }
+│    │                                         ━━━━
+│
+├ why: the switch is used as a value, so every case has to give one
+╰ try: give it with = value, or end the block with return or break
+
+
+╭─ [error] 12/17  a switch picks by an integer, rune, str or enum, and this is 'f64' [cant-switch]  switch.elz:21:12
+│
+│ 21 │     switch 2.5 { else { } }
+│    │            ━━━
+│
+╰ try: compare it with if and else if instead
+
+
+╭─ [error] 13/17  this is already handled by an earlier case [duplicate-case]   switch.elz:22:36
+│
+│ 22 │     switch "x" { case "a" { } case "a" { } }
+│    │                                    ━━━
+│    │                       ─── handled here
+│
+╰ why: the first case that matches runs, so this one never would
+
+
+╭─ [error] 14/17  'Direction' is an enum, not a value [type-as-value]           switch.elz:23:13
+│
+│  1 │ enum Direction { North, East, South, West }
+│    │      ───────── declared here
+│  ⋮ │ 
+│ 23 │     var x = Direction
+│    │             ━━━━━━━━━
+│
+╰ try: name one of its members, such as Direction::North
+
+
+╭─ [error] 15/17  'Direction' has no member 'Up' [unknown-member]               switch.elz:24:13
+│
+│ 24 │     var y = Direction::Up
+│    │             ━━━━━━━━━━━━━
+╰─
+
+
+╭─ [error] 16/17  nothing can come after else [after-else]                      switch.elz:25:25
+│
+│ 25 │     switch n { else { } case 1 { } }
+│    │                         ━━━━
+│    │                ──── the else
+│
+╰ why: else takes everything the cases before it don't, so this could never run
+
+
+╭─ [error] 17/17  enum members can't make a range [enum-range]                  switch.elz:26:21
+│
+│ 26 │     switch d { case North..West { } else { } }
+│    │                     ━━━━━
+│
+╰ try: list them instead: case A, B, C
+
+✖ build failed: 17 errors

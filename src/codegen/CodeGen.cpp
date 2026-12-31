@@ -9,16 +9,23 @@ namespace eliz::codegen {
     using sema::Type;
 
     namespace {
+        // an enum is kept as its backing integer
+        const Type &stored_as(const Type &type) {
+            return type.kind == Type::Kind::Enum ? *static_cast<const sema::EnumType &>(type).backing : type;
+        }
+
         bool is_integer_like(const Type &type) {
-            return type.kind == Type::Kind::Integer || type.kind == Type::Kind::Rune;
+            return type.kind == Type::Kind::Integer || type.kind == Type::Kind::Rune || type.kind == Type::Kind::Enum;
         }
 
         // a rune is a code point, which is never negative
         bool is_signed(const Type &type) {
-            return type.kind == Type::Kind::Integer && static_cast<const sema::IntegerType &>(type).is_signed;
+            const Type &stored = stored_as(type);
+            return stored.kind == Type::Kind::Integer && static_cast<const sema::IntegerType &>(stored).is_signed;
         }
 
         unsigned bits_of(const Type &type) {
+            if (type.kind == Type::Kind::Enum) return static_cast<const sema::EnumType &>(type).backing->bits;
             if (type.kind == Type::Kind::Integer) return static_cast<const sema::IntegerType &>(type).bits;
             if (type.kind == Type::Kind::Float) return static_cast<const sema::FloatType &>(type).bits;
             return 32; // rune
@@ -670,6 +677,8 @@ namespace eliz::codegen {
                 return emit_literal(expr, type);
             case ast::Expr::Kind::Name:
                 return emit_name(*ast::as<ast::NameExpr>(&expr));
+            case ast::Expr::Kind::Switch:
+                return emit_switch(*ast::as<ast::SwitchExpr>(&expr));
             case ast::Expr::Kind::Unary:
                 return emit_unary(*ast::as<ast::UnaryExpr>(&expr));
             case ast::Expr::Kind::Binary:
@@ -735,6 +744,8 @@ namespace eliz::codegen {
     }
 
     llvm::Value *CodeGen::emit_name(const ast::NameExpr &name) {
+        if (const auto member = checker_.enum_value(name, instance_)) // Direction::North
+            return llvm::ConstantInt::get(types_.lower(*type_of(name)), *member);
         if (name.path.size() == 1) {
             if (const Local *local = find_local(name.path[0])) return builder_.CreateLoad(types_.lower(*local->type), local->address);
         }
@@ -1203,6 +1214,9 @@ namespace eliz::codegen {
                 return;
             case Type::Kind::Rune:
                 builder_.CreateCall(builder_method("add_rune"), {text_builder, value});
+                return;
+            case Type::Kind::Enum: // its member's name
+                builder_.CreateCall(builder_method("add"), {text_builder, builder_.CreateCall(enum_names(type), {value})});
                 return;
             case Type::Kind::Integer: {
                 const bool signed_number = is_signed(type);

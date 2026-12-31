@@ -46,6 +46,9 @@ namespace eliz::sema {
         std::unordered_set<const ast::Expr *> temporaries;
         std::unordered_set<const ast::CallExpr *> builtin_copies; // s.copy()
         std::unordered_map<const ast::ForStmt *, LoopTypes> loop_types;
+        std::unordered_map<const ast::Expr *, std::uint64_t> enum_values; // Direction::North, or North in a case
+        // switch name() { ... }: a new value that owns memory, kept until the switch is done
+        std::unordered_set<const ast::SwitchExpr *> owned_subjects;
     };
 
     // A generic function made for one set of types: max<i32>
@@ -72,6 +75,8 @@ namespace eliz::sema {
         const Type *written_type(const ast::TypeExpr &type, const Instance *in = nullptr) const;
         const Type *variable_type(const ast::Variable &variable, const Instance *in = nullptr) const;
         LoopTypes loop_types(const ast::ForStmt &loop, const Instance *in = nullptr) const;
+        std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
+        bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
         const StructType *struct_type(const ast::StructDecl &decl) const;
         // the top-level declaration or method a name stands for, with aliases followed; null for
         // locals and parameters
@@ -196,6 +201,23 @@ namespace eliz::sema {
         bool is_new_value(const ast::Expr &expr) const; // made here, such as a call's result or an f-string
         bool always_returns(const ast::Stmt &stmt) const;
 
+        // ---- enums and switch (Switch.cpp) ----
+        // What one case covers: a number, a range of them, or a string
+        struct Covered {
+            __int128 from = 0, to = 0; // inclusive
+            std::optional<std::string> text;
+            SourceLocation location;
+        };
+        void resolve_enum_members(const ast::EnumDecl &decl);
+        const Type *check_switch(const ast::SwitchExpr &switch_expr, const Type *expected);
+        void check_case_pattern(const ast::CasePattern &pattern, const Type *subject, std::vector<Covered> &covered);
+        std::optional<Covered> check_enum_case(const ast::CasePattern &pattern, const EnumType &type);
+        std::optional<Covered> check_number_case(const ast::CasePattern &pattern, const Type *subject);
+        void check_case_result(const ast::SwitchCase &arm, bool gives_value, const Type *&result,
+                               std::optional<SourceLocation> &result_from);
+        void report_missing_cases(const ast::SwitchExpr &switch_expr, const EnumType &type, const std::vector<Covered> &covered);
+        void report_unknown_enum_member(const EnumType &type, std::string_view name, SourceLocation at);
+
         // ---- expressions: each returns the expression's type; expected, if given, is the type
         // the context wants, which literals, lists, null and lambdas take on ----
         const Type *check_expression(const ast::Expr &expr, const Type *expected = nullptr);
@@ -275,6 +297,7 @@ namespace eliz::sema {
         // the type each declaration stands for; structs are kept apart because their fields are
         // filled in after they're made
         std::unordered_map<const ast::StructDecl *, StructType *> struct_types_;
+        std::unordered_map<const ast::EnumDecl *, EnumType *> enum_types_; // members are filled in with struct fields
         std::unordered_map<const ast::Decl *, const Type *> decl_types_; // aliases, functions, globals
         std::unordered_set<const ast::AliasDecl *> aliases_being_resolved_; // to catch alias A = @B, alias B = @A
         std::unordered_set<const ast::VarDecl *> globals_being_resolved_;
@@ -326,6 +349,7 @@ namespace eliz::sema {
             std::vector<StoredRead> stored;
             std::size_t next_order = 0;
             bool in_defer = false;
+            bool in_typeof = false; // in @typeof(x), which is never run
         };
         Body body_;
     };

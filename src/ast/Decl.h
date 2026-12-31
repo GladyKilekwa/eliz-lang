@@ -23,7 +23,7 @@ namespace eliz::ast {
     };
 
     struct Decl {
-        enum class Kind { Function, Struct, Interface, Extend, Alias, Var };
+        enum class Kind { Function, Struct, Enum, Interface, Extend, Alias, Var };
 
         const Kind kind;
         SourceLocation location;
@@ -85,6 +85,21 @@ namespace eliz::ast {
         bool is_opaque = false; // struct Handle;
 
         explicit StructDecl(SourceLocation at) : Decl(Kind, at) {}
+    };
+
+    // enum Direction { North, East, South, West }    enum Code @u8 { Ok = 0, Missing = 4 }
+    struct EnumDecl : Decl {
+        struct Member {
+            std::string_view name;
+            SourceLocation location;
+            Ptr<Expr> value; // = 4; null to count on from the one before
+        };
+
+        static constexpr auto Kind = Decl::Kind::Enum;
+        Ptr<TypeExpr> backing; // the integer each member is stored as; null for i32
+        std::vector<Member> members;
+
+        explicit EnumDecl(SourceLocation at) : Decl(Kind, at) {}
     };
 
     struct InterfaceDecl : Decl {

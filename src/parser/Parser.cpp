@@ -44,6 +44,7 @@ namespace eliz {
                 case TokenKind::If:
                 case TokenKind::While:
                 case TokenKind::For:
+                case TokenKind::Switch:
                 case TokenKind::Return:
                 case TokenKind::Break:
                 case TokenKind::Continue:
@@ -56,6 +57,7 @@ namespace eliz {
             switch (kind) {
                 case TokenKind::Funct:
                 case TokenKind::Struct:
+                case TokenKind::Enum:
                 case TokenKind::Interface:
                 case TokenKind::Extend:
                 case TokenKind::Alias:
@@ -250,6 +252,10 @@ namespace eliz {
                 advance();
                 decl = parse_struct();
                 break;
+            case TokenKind::Enum:
+                advance();
+                decl = parse_enum();
+                break;
             case TokenKind::Interface:
                 advance();
                 decl = parse_interface();
@@ -377,6 +383,49 @@ namespace eliz {
         }
 
         if (!expect(TokenKind::RBrace, "'}' to close the struct")) return nullptr;
+        return decl;
+    }
+
+    // enum Direction { North, East, South, West }    enum Code @u8 { Ok = 0, Missing = 4 }
+    ast::Ptr<ast::EnumDecl> Parser::parse_enum() {
+        auto decl = std::make_unique<ast::EnumDecl>(previous().location); // the enum
+
+        const Token &name = peek();
+        if (!expect(TokenKind::Identifier, "an enum name")) return nullptr;
+        decl->name = name.text;
+        decl->name_location = name.location;
+
+        if (match(TokenKind::At)) {
+            decl->backing = parse_type();
+            if (!decl->backing) return nullptr;
+        }
+        if (!expect(TokenKind::LBrace, "'{' and the enum's members")) return nullptr;
+
+        // Members are separated by commas or new lines
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            ast::EnumDecl::Member member;
+            const Token &member_name = peek();
+            if (!expect(TokenKind::Identifier, "a member name")) return nullptr;
+            member.name = member_name.text;
+            member.location = member_name.location;
+            if (match(TokenKind::Eq)) {
+                member.value = parse_expression();
+                if (!member.value) return nullptr;
+            }
+            decl->members.push_back(std::move(member));
+
+            if (!match(TokenKind::Comma) && !check(TokenKind::RBrace) && !peek().newline_before) {
+                diags_.error("unexpected-token", std::format("Expected ',' or a new line but found '{}' instead", peek().text), peek().location);
+                return nullptr;
+            }
+        }
+
+        if (!expect(TokenKind::RBrace, "'}' to close the enum")) return nullptr;
+        if (decl->members.empty()) {
+            diags_.report(Diagnostic::error("empty-enum", std::format("'{}' has no members", decl->name))
+                              .primary(decl->name_location)
+                              .because("a value of it could never be made"));
+        }
         return decl;
     }
 
@@ -612,6 +661,17 @@ namespace eliz {
             case TokenKind::For:
                 advance();
                 return parse_for();
+            case TokenKind::Switch: {
+                // on its own line: it runs a case, and gives no value
+                auto statement = std::make_unique<ast::ExprStmt>(first.location);
+                advance();
+                auto switch_expr = parse_switch();
+                if (!switch_expr) return nullptr;
+                switch_expr->is_statement = true;
+                switch_expr->span = first.location;
+                statement->expr = std::move(switch_expr);
+                return statement;
+            }
             case TokenKind::Return:
                 advance();
                 return parse_return();
@@ -1008,6 +1068,9 @@ namespace eliz {
             case TokenKind::If:
                 advance();
                 return parse_if_expr();
+            case TokenKind::Switch:
+                advance();
+                return parse_switch();
             case TokenKind::Funct:
                 advance();
                 return parse_lambda();
@@ -1309,6 +1372,54 @@ namespace eliz {
         return result;
     }
 
+    // switch d { case North, South { ... }  case East = "e"  else { ... } }; the switch is already taken
+    ast::Ptr<ast::SwitchExpr> Parser::parse_switch() {
+        auto result = std::make_unique<ast::SwitchExpr>(previous().location);
+
+        result->subject = parse_expression();
+        if (!result->subject) return nullptr;
+        if (!expect(TokenKind::LBrace, "'{' and the cases")) return nullptr;
+
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            ast::SwitchCase arm;
+            arm.location = peek().location;
+            if (match(TokenKind::Case)) {
+                do {
+                    ast::CasePattern pattern;
+                    pattern.value = parse_expression();
+                    if (!pattern.value) return nullptr;
+                    if (match(TokenKind::DotDot) || match(TokenKind::DotDotEq)) {
+                        pattern.inclusive = previous().kind == TokenKind::DotDotEq;
+                        pattern.range_end = parse_expression();
+                        if (!pattern.range_end) return nullptr;
+                    }
+                    arm.patterns.push_back(std::move(pattern));
+                } while (match(TokenKind::Comma));
+            } else if (!match(TokenKind::Else)) {
+                diags_.error("unexpected-token", std::format("Expected 'case' or 'else' but found '{}' instead", peek().text), peek().location);
+                return nullptr;
+            }
+
+            if (match(TokenKind::Eq)) {
+                arm.value = parse_expression();
+                if (!arm.value) return nullptr;
+            } else if (check(TokenKind::LBrace)) {
+                arm.body = parse_block();
+                if (!arm.body) return nullptr;
+            } else {
+                diags_.error("unexpected-token", std::format("Expected '{{' or '=' after the case but found '{}' instead", peek().text),
+                             peek().location);
+                return nullptr;
+            }
+            match(TokenKind::Semicolon); // case A = 1; case B = 2 on one line
+            result->cases.push_back(std::move(arm));
+        }
+
+        if (!expect(TokenKind::RBrace, "'}' to close the switch")) return nullptr;
+        result->closing_brace = previous().location;
+        return result;
+    }
+
     ast::Ptr<ast::Expr> Parser::parse_paren() {
         const SourceLocation at = previous().location; // the (
         auto first = parse_expression();
@@ -1433,6 +1544,17 @@ namespace eliz {
                 if (!function->result) return nullptr;
             }
             return function;
+        }
+
+        // typeof(x), a word only here, so it's still free as a name elsewhere
+        if (check(TokenKind::Identifier) && peek().text == "typeof" && peek(1).kind == TokenKind::LParen) {
+            advance();
+            advance();
+            auto of = std::make_unique<ast::TypeofType>(at);
+            of->expr = parse_expression();
+            if (!of->expr) return nullptr;
+            if (!expect(TokenKind::RParen, "')' after the value")) return nullptr;
+            return of;
         }
 
         // i32, Point, Geometry::Vec2, Pair<A, B>

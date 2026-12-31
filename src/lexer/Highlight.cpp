@@ -15,6 +15,7 @@ namespace eliz {
                 case TokenKind::Pub:
                 case TokenKind::As:
                 case TokenKind::Global:
+                case TokenKind::Enum:
                 case TokenKind::Var:
                 case TokenKind::Const:
                 case TokenKind::Funct: return Colour::Blue;
@@ -24,6 +25,8 @@ namespace eliz {
                 case TokenKind::Else:
                 case TokenKind::While:
                 case TokenKind::For:
+                case TokenKind::Switch:
+                case TokenKind::Case:
                 case TokenKind::In:
                 case TokenKind::Break:
                 case TokenKind::Continue:
