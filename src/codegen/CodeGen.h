@@ -106,6 +106,7 @@ namespace eliz::codegen {
         // between are dropped at the end
         void begin_temporaries();
         void end_temporaries();
+        void keep_temporaries();
 
         // ---- expressions ----
         llvm::Value *emit_value(const ast::Expr &expr);

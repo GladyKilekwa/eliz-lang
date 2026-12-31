@@ -1,4 +1,4 @@
-╭─ [warning] 1/10  this range is empty, so the loop never runs [empty-range]    for_loops.elz:4:18
+╭─ [warning] 1/9  this range is empty, so the loop never runs [empty-range]     for_loops.elz:4:18
 │
 │ 4 │     for i in 10..0 { }
 │   │                  ━ the end is below the start
@@ -9,7 +9,7 @@
     │                     ^^^^^^
 
 
-╭─ [error] 2/10  a step of 0 never gets anywhere [zero-step]                    for_loops.elz:5:23
+╭─ [error] 2/9  a step of 0 never gets anywhere [zero-step]                     for_loops.elz:5:23
 │
 │ 5 │     for i in 0..10 by 0 { }
 │   │                       ━
@@ -17,22 +17,14 @@
 ╰ try: count up with a positive step, or down with a negative one
 
 
-╭─ [error] 3/10  a range counts with integers, but this is 'f64' [bad-range]    for_loops.elz:6:14
+╭─ [error] 3/9  a range counts with integers, but this is 'f64' [bad-range]     for_loops.elz:6:14
 │
 │ 6 │     for x in 2.5..4 { }
 │   │              ━━━
 ╰─
 
 
-╭─ [error] 4/10  this is made here and gone before the loop could use it [loop-over-new]  for_loops.elz:7:14
-│
-│ 7 │     for x in names() { }
-│   │              ━━━━━━━
-│
-╰ try: store it in a var first, and loop over that
-
-
-╭─ [error] 5/10  a str's characters can't be changed in place [cant-change]     for_loops.elz:8:10
+╭─ [error] 4/9  a str's characters can't be changed in place [cant-change]      for_loops.elz:8:10
 │
 │ 8 │     for &c in "text" { }
 │   │          ━
@@ -41,7 +33,7 @@
 ╰ try: build a new str with a string::Builder
 
 
-╭─ [error] 6/10  'i32' can't be looped over [cant-loop]                         for_loops.elz:10:14
+╭─ [error] 5/9  'i32' can't be looped over [cant-loop]                          for_loops.elz:10:14
 │
 │ 10 │     for x in n { }
 │    │              ━
@@ -49,7 +41,7 @@
 ╰ why: a for loop goes through an array or a slice, or counts through a range like 0..10
 
 
-╭─ [error] 7/10  'i' can't change [assign-to-const]                             for_loops.elz:11:21
+╭─ [error] 6/9  'i' can't change [assign-to-const]                              for_loops.elz:11:21
 │
 │ 11 │     for i in 0..3 { i = 2 }
 │    │                     ━
@@ -58,7 +50,7 @@
 ╰ try: copy it into a var to change it: var n = i
 
 
-╭─ [error] 8/10  the elements can't be changed here, so &x doesn't work [cant-change]  for_loops.elz:14:15
+╭─ [error] 7/9  the elements can't be changed here, so &x doesn't work [cant-change]  for_loops.elz:14:15
 │
 │ 13 │     const fixed @[2]i32 = {1, 2}
 │    │           ───── 'fixed' is a const
@@ -68,7 +60,7 @@
 ╰ try: loop with 'for x in' to only read them
 
 
-╭─ [warning] 9/10  'w' is copied here [implicit-copy]                           for_loops.elz:18:29
+╭─ [warning] 8/9  'w' is copied here [implicit-copy]                            for_loops.elz:18:29
 │
 │ 18 │     for w in words { kept = w }
 │    │                             ━ a copy is made
@@ -79,7 +71,7 @@
      │                                ^^^^^^^
 
 
-╭─ [error] 10/10  'w' can't change [assign-to-const]                            for_loops.elz:19:22
+╭─ [error] 9/9  'w' can't change [assign-to-const]                              for_loops.elz:19:22
 │
 │ 19 │     for w in words { w = "z" }
 │    │                      ━
@@ -89,4 +81,4 @@
   19 │ +     for &w in words { w = "z" }
      │           ^
 
-✖ build failed: 8 errors, 2 warnings
+✖ build failed: 7 errors, 2 warnings

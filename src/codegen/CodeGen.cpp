@@ -413,8 +413,15 @@ namespace eliz::codegen {
                 break;
             case ast::Stmt::Kind::For: {
                 const auto &loop = *ast::as<ast::ForStmt>(&stmt);
-                if (loop.is_range()) emit_range_loop(loop);
-                else emit_list_loop(loop);
+                if (loop.is_range()) {
+                    emit_range_loop(loop);
+                    break;
+                }
+                // what the list is made from, as in for x in names().all(), lasts until the loop ends
+                current_->scopes.emplace_back();
+                emit_list_loop(loop);
+                if (block_is_open()) run_cleanups_down_to(current_->scopes.size() - 1);
+                current_->scopes.pop_back();
                 break;
             }
             case ast::Stmt::Kind::Return:
@@ -469,6 +476,14 @@ namespace eliz::codegen {
         current_->temporaries.pop_back();
         if (!block_is_open()) return;
         for (auto temporary = made.rbegin(); temporary != made.rend(); ++temporary) drop(temporary->address, *temporary->type);
+    }
+
+    // The temporaries made since begin_temporaries, dropped when the scope ends instead
+    void CodeGen::keep_temporaries() {
+        std::vector<Temporary> made = std::move(current_->temporaries.back());
+        current_->temporaries.pop_back();
+        for (const Temporary &temporary : made)
+            current_->scopes.back().cleanups.push_back(Cleanup{.address = temporary.address, .type = temporary.type});
     }
 
     void CodeGen::emit_variable(const ast::Variable &variable) {
@@ -629,7 +644,7 @@ namespace eliz::codegen {
             first = builder_.CreateExtractValue(slice, 0);
             count = builder_.CreateExtractValue(slice, 1);
         }
-        end_temporaries();
+        keep_temporaries();
 
         llvm::AllocaInst *position = create_local(i64, loop.index ? loop.index->name : "position");
         builder_.CreateStore(llvm::ConstantInt::get(i64, 0), position);
@@ -665,7 +680,7 @@ namespace eliz::codegen {
 
         begin_temporaries();
         llvm::Value *text = emit_value(*loop.iterable);
-        end_temporaries();
+        keep_temporaries();
         llvm::Value *count = str_length(text);
 
         llvm::AllocaInst *position = create_local(i64, loop.index ? loop.index->name : "position");

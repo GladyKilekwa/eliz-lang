@@ -1063,13 +1063,6 @@ namespace eliz::sema {
         const Type *type = check_expression(list);
         if (is_error(type)) return type;
 
-        if (needs_drop(type) && is_new_value(list)) {
-            diags_.report(Diagnostic::error("loop-over-new", "this is made here and gone before the loop could use it")
-                              .primary(list.span)
-                              .suggest("store it in a var first, and loop over that"));
-            return types_.error();
-        }
-
         switch (type->kind) {
             case Type::Kind::Array:
                 if (loop.by_reference) {
@@ -1287,7 +1280,9 @@ namespace eliz::sema {
             return;
         }
         require(*stmt.value, value, body_.result, written);
+        body_.returning = true;
         note_stored(*stmt.value);
+        body_.returning = false;
     }
 
     // ---- expressions --------------------------------------------------------------------------
@@ -3090,7 +3085,8 @@ namespace eliz::sema {
                 if (facts_->instances_called.contains(&name)) return;
                 if (const auto read = body_.reads.find(&name); read != body_.reads.end()) {
                     // a local: handed over if this is its last use, which is only known at the end
-                    body_.stored.push_back(Body::StoredRead{.name = &name, .variable = read->second.first, .order = read->second.second});
+                    body_.stored.push_back(Body::StoredRead{
+                        .name = &name, .variable = read->second.first, .order = read->second.second, .leaves = body_.returning});
                     return;
                 }
                 facts_->stores[&expr] = Store::Copy;
@@ -3153,12 +3149,12 @@ namespace eliz::sema {
                 if (read.order == stored.order) {
                     in_loop = read.loop_depth > local.loop_depth;
                     in_defer = read.in_defer;
-                } else if ((read.order > stored.order || read.in_defer) && !again) {
+                } else if (((read.order > stored.order && !stored.leaves) || read.in_defer) && !again) {
                     again = &read;
                 }
             }
 
-            const bool moves = !again && !in_loop && !in_defer;
+            const bool moves = !again && (!in_loop || stored.leaves) && !in_defer;
             facts_->stores[stored.name] = moves ? Store::Move : Store::Copy;
             if (moves) continue;
 

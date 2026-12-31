@@ -422,11 +422,13 @@ namespace eliz::sema {
                 const ast::NameExpr *name;
                 const ast::Variable *variable;
                 std::size_t order;
+                bool leaves = false; // in a return: nothing after it runs, but a defer
             };
             std::unordered_map<const ast::Variable *, Local> locals;
             std::unordered_map<const ast::NameExpr *, std::pair<const ast::Variable *, std::size_t>> reads; // by order
             std::vector<StoredRead> stored;
             std::size_t next_order = 0;
+            bool returning = false; // checking what a return gives back
             bool in_defer = false;
             bool in_typeof = false; // in @typeof(x), which is never run
             // var x = ...: each one, with where var is written, and those that are ever changed
