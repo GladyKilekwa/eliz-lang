@@ -1,0 +1,33 @@
+╭─ [warning] 1/3  'i32' is converted to 'i8' here [implicit-conversion]         conversions.elz:13:30
+│
+│ 13 │     const lost = takes_small(small)
+│    │                              ━━━━━ this is 'i32'
+│
+├ why: a 'i8' can't hold every 'i32', so the value may change
+╰ fix: convert it explicitly
+  13 │ +     const lost = takes_small(@i8(small))
+     │                                ^^^^     ^
+
+
+╭─ [warning] 2/3  'i32' is converted to 'u64' here [implicit-conversion]        conversions.elz:14:23
+│
+│ 14 │     const sign @u64 = small
+│    │                       ━━━━━ this is 'i32'
+│
+├ why: a 'u64' can't hold every 'i32', so the value may change
+╰ fix: convert it explicitly
+  14 │ +     const sign @u64 = @u64(small)
+     │                         ^^^^^     ^
+
+
+╭─ [warning] 3/3  'i64' is converted to 'f32' here [implicit-conversion]        conversions.elz:15:26
+│
+│ 15 │     const rounded @f32 = big
+│    │                          ━━━ this is 'i64'
+│
+├ why: a 'f32' can't hold every 'i64', so the value may change
+╰ fix: convert it explicitly
+  15 │ +     const rounded @f32 = @f32(big)
+     │                            ^^^^^   ^
+
+▲ built with 3 warnings

@@ -1,0 +1,17 @@
+funct takes_wide(n @i64) @i64 = n
+funct takes_double(x @f64) @f64 = x
+funct takes_small(n @i8) @i8 = n
+
+funct main() @i32 {
+    const small @i32 = 5
+    const byte @u8 = 200
+    const single @f32 = 1.5
+    const big = takes_wide(small)
+    const wider = takes_wide(byte)
+    const exact = takes_double(single)
+    const counted = takes_double(small)
+    const lost = takes_small(small)
+    const sign @u64 = small
+    const rounded @f32 = big
+    return 0
+}

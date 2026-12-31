@@ -2680,13 +2680,14 @@ namespace eliz::sema {
         }
     } // namespace
 
+    // Only when the value may change: an i32 into an i64, or an f32 into an f64, is silent
     void Checker::warn_implicit_conversion(const ast::Expr &expr, const Type *from, const Type *to) {
+        if (!may_lose_data(from, to)) return;
         auto warning = Diagnostic::warning("implicit-conversion", std::format("'{}' is converted to '{}' here",
                                                                               to_string(*from), to_string(*to)))
-                           .primary(expr.span, std::format("this is '{}'", to_string(*from)));
-        if (may_lose_data(from, to))
-            warning.because(std::format("a '{}' can't hold every '{}', so the value may change", to_string(*to),
-                                        to_string(*from)));
+                           .primary(expr.span, std::format("this is '{}'", to_string(*from)))
+                           .because(std::format("a '{}' can't hold every '{}', so the value may change", to_string(*to),
+                                                to_string(*from)));
 
         // wrap it: x becomes @i64(x), which says the same thing on purpose
         const auto &span = expr.span;
