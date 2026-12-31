@@ -1,8 +1,35 @@
 # Eliz
 
-Eliz is a programming language. The compiler is written in C++23 with LLVM 23.
+Eliz is a compiled programming language with the safety of Rust and the flexibility of Go and TypeScript.
+Every value has one owner and there's no garbage collector, but the code stays short, and when something's
+wrong the compiler says what, why, and how to fix it.
 
-[docs/tour.md](docs/tour.md) shows the whole language through short examples.
+```eliz
+struct NotADigit { found @rune }
+
+funct digit(r @rune) @i32 fails NotADigit {
+    if !r.is_digit() { fail @NotADigit { found: r } }
+    return @i32(r) - @i32('0')
+}
+
+funct main() {
+    const n = digit('x') else as e {
+        println(f"'{e.found}' isn't a digit")
+        return
+    }
+    println(f"{n * 2}")
+}
+```
+
+- **Website:** [eliz-lang.org](https://eliz-lang.org)
+- **Tour of the language:** [eliz-lang.org/tour](https://eliz-lang.org/tour/), also in [docs/tour.md](docs/tour.md)
+- **Editor support:** the VS Code extension in [editors/vscode](editors/vscode), and `eliz lsp` for any editor
+  that speaks the language server protocol
+
+Eliz is in development and there's no release yet. To try it today, build the compiler from source as below.
+Questions, ideas and bug reports are welcome in the issues, or at hello@eliz-lang.org.
+
+The compiler is written in C++23 and builds with LLVM 23.
 
 ## Building
 
@@ -29,6 +56,8 @@ The **clangd** extension gives C++ completion and errors, from `build/debug/comp
 ## Other folders
 
 - `docs/`: the language tour; `ctest` builds every example in it.
+- `lib/`: the standard library, written in Eliz.
+- `site/`: the website, built with Astro. `npm run deploy` there publishes it.
 - `editors/vscode/`: the VS Code extension.
 - `legacy/`: the original compiler, kept for reference; its history is in git.
 
