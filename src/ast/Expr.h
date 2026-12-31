@@ -105,6 +105,7 @@ namespace eliz::ast {
         static constexpr auto Kind = Expr::Kind::Member;
         Ptr<Expr> object;
         std::string_view member;
+        SourceLocation member_location;
 
         explicit MemberExpr(SourceLocation at) : Expr(Kind, at) {}
     };

@@ -70,6 +70,21 @@ namespace eliz::sema {
         const Type *check_init_list(const ast::InitListExpr &list, const Type *expected);
         const Type *check_lambda(const ast::LambdaExpr &lambda, const Type *expected);
 
+        // ---- members: fields, .len, methods, and functions named through a type ----
+        void register_method(const Type *owner, const ast::FunctionDecl &function);
+        const ast::FunctionDecl *find_method(const Type *owner, std::string_view name) const;
+        const Type *member_type(const ast::MemberExpr &member, const Type *object);
+        const Type *check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
+                                      const ast::FunctionDecl &method);
+        void check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method);
+        const Type *check_type_path(const ast::NameExpr &name, const Symbol &owner); // Point::origin
+        void report_unknown_member(const ast::MemberExpr &member, const Type *owner);
+
+        // The arguments of a call against the function's parameters, from the first one given.
+        // A method skips its self, which is the value before the dot.
+        void check_arguments(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,
+                             std::optional<SourceLocation> declared_at);
+
         // ---- comparing types ----
         // That a value of type found can go where wanted is needed. Numbers convert, with a
         // warning; anything else that differs is an error. wanted_from points at what asked for it.
@@ -77,6 +92,7 @@ namespace eliz::sema {
                      std::optional<SourceLocation> wanted_from = std::nullopt);
         void warn_implicit_conversion(const ast::Expr &expr, const Type *from, const Type *to);
         bool is_assignable(const ast::Expr &target, const Symbol **constant) const;
+        const Type *type_of(const ast::Expr &expr) const; // as already checked; the error type if it wasn't
 
         Diagnostics &diags_;
         TypeContext types_;
@@ -89,6 +105,9 @@ namespace eliz::sema {
         std::unordered_map<const ast::Decl *, const Type *> decl_types_; // aliases, functions, globals
         std::unordered_set<const ast::AliasDecl *> aliases_being_resolved_; // to catch alias A = @B, alias B = @A
         std::unordered_set<const ast::VarDecl *> globals_being_resolved_;
+
+        // the functions in each type's extend blocks, in the order written
+        std::unordered_map<const Type *, std::vector<const ast::FunctionDecl *>> methods_;
 
         std::unordered_map<const ast::Expr *, const Type *> expression_types_; // for code generation
 

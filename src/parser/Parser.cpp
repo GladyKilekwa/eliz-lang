@@ -831,6 +831,7 @@ namespace eliz {
                 auto access = std::make_unique<ast::MemberExpr>(at);
                 access->object = std::move(expr);
                 access->member = member.text;
+                access->member_location = member.location;
                 set_span(*access, start);
                 expr = std::move(access);
             } else if (match(TokenKind::LBracket)) {

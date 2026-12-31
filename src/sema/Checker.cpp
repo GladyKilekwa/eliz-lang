@@ -26,8 +26,11 @@ namespace eliz::sema {
             if (const auto *extend = ast::as<ast::ExtendDecl>(decl.get())) {
                 const Type *self_type = extend->type ? resolve_type(*extend->type) : types_.error();
                 if (extend->interface) resolve_type(*extend->interface);
-                for (const auto &function : extend->functions)
-                    if (function) resolve_signature(*function, self_type);
+                for (const auto &function : extend->functions) {
+                    if (!function) continue;
+                    resolve_signature(*function, self_type);
+                    register_method(self_type, *function);
+                }
             }
 
             if (const auto *interface = ast::as<ast::InterfaceDecl>(decl.get())) {
@@ -838,7 +841,12 @@ namespace eliz::sema {
         for (const auto &arg : name.generic_args)
             if (arg) resolve_type(*arg); // max!<i32>
 
-        // A::b names something inside a module or type; those come with imports and members.
+        // Point::origin names a function of a type. Anything else with :: is inside a module, and
+        // those come with imports.
+        if (name.path.size() == 2) {
+            const Symbol *owner = scope_->find(name.path[0]);
+            if (owner) return check_type_path(name, *owner);
+        }
         if (name.path.size() != 1) return types_.error();
 
         const std::string_view text = name.path[0];
@@ -1026,7 +1034,21 @@ namespace eliz::sema {
     }
 
     const Type *Checker::check_call(const ast::CallExpr &call) {
-        const Type *callee = check_child(call.callee);
+        // p.move(1, 2) calls a method; anything else is a value that should be a function
+        const Type *callee = nullptr;
+        if (const auto *member = ast::as<ast::MemberExpr>(call.callee.get())) {
+            const Type *object = check_child(member->object);
+            const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
+            if (const ast::FunctionDecl *method = find_method(owner, member->member)) {
+                const Type *result = check_method_call(call, *member, object, *method);
+                expression_types_[member] = decl_types_.at(method);
+                return result;
+            }
+            callee = member_type(*member, object); // a field that holds a function
+            expression_types_[member] = callee;
+        } else {
+            callee = check_child(call.callee);
+        }
 
         if (is_error(callee)) {
             for (const auto &arg : call.args) check_child(arg); // still check what's inside them
@@ -1039,9 +1061,23 @@ namespace eliz::sema {
             return types_.error();
         }
 
+        // for "'add' is declared here" when the count is wrong
+        std::optional<SourceLocation> declared_at;
+        if (const auto *name = ast::as<ast::NameExpr>(call.callee.get()); name && name->path.size() == 1) {
+            const Symbol *symbol = scope_->find(name->path[0]);
+            if (symbol && symbol->kind == Symbol::Kind::Function) declared_at = symbol->location;
+        }
+
         const auto *function = static_cast<const FunctionType *>(callee);
-        const std::size_t fixed = function->params.size() - (function->is_variadic ? 1 : 0);
-        const bool takes_more = function->is_variadic || function->is_c_variadic;
+        check_arguments(call, *function, 0, declared_at);
+        return function->result;
+    }
+
+    void Checker::check_arguments(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,
+                                  std::optional<SourceLocation> declared_at) {
+        const std::size_t variadic = function.is_variadic ? 1 : 0;
+        const std::size_t fixed = function.params.size() - first_param - variadic;
+        const bool takes_more = function.is_variadic || function.is_c_variadic;
         const bool too_few = call.args.size() < fixed;
         const bool too_many = call.args.size() > fixed && !takes_more;
 
@@ -1051,36 +1087,251 @@ namespace eliz::sema {
             auto error = Diagnostic::error("argument-count", std::format("this takes {}{} argument{}, but got {}", at_least,
                                                                          fixed, plural, call.args.size()))
                              .primary(call.span);
-            if (const auto *name = ast::as<ast::NameExpr>(call.callee.get()); name && name->path.size() == 1) {
-                const Symbol *symbol = scope_->find(name->path[0]);
-                if (symbol && symbol->kind == Symbol::Kind::Function)
-                    error.related(symbol->location, std::format("'{}' is declared here", symbol->name));
-            }
+            if (declared_at) error.related(*declared_at, "declared here");
             diags_.report(std::move(error));
         }
 
         for (std::size_t i = 0; i < call.args.size(); ++i) {
             const Type *wanted = nullptr;
-            if (i < fixed) wanted = function->params[i];
-            else if (function->is_variadic) wanted = static_cast<const SliceType *>(function->params.back())->element;
+            if (i < fixed) wanted = function.params[first_param + i];
+            else if (function.is_variadic) wanted = static_cast<const SliceType *>(function.params.back())->element;
             // C's ... takes anything; a literal there gets its default type
 
             const Type *found = check_child(call.args[i], wanted);
             if (wanted && call.args[i]) require(*call.args[i], found, wanted);
         }
-        return function->result;
     }
 
     const Type *Checker::check_member(const ast::MemberExpr &member) {
-        const Type *object = check_child(member.object);
+        return member_type(member, check_child(member.object));
+    }
+
+    // ---- members ----------------------------------------------------------------------------
+
+    void Checker::register_method(const Type *owner, const ast::FunctionDecl &function) {
+        if (is_error(owner)) return; // generics and unknown types: already reported or still to come
+
+        // a method can't share its name with a field, or p.x would mean two things
+        if (owner->kind == Type::Kind::Struct) {
+            for (const auto &field : static_cast<const StructType *>(owner)->fields) {
+                if (field.name != function.name) continue;
+                diags_.report(Diagnostic::error("duplicate-name", std::format("'{}' already has a field '{}'",
+                                                                              to_string(*owner), field.name))
+                                  .primary(function.name_location, "a method with the same name")
+                                  .related(field.location, "the field"));
+                return;
+            }
+        }
+
+        // extend blocks for the same type share their names, even when they're far apart
+        if (const ast::FunctionDecl *earlier = find_method(owner, function.name)) {
+            diags_.report(Diagnostic::error("duplicate-name", std::format("'{}' already has a function '{}'",
+                                                                          to_string(*owner), function.name))
+                              .primary(function.name_location, "declared again here")
+                              .related(earlier->name_location, "first declared here"));
+            return;
+        }
+        methods_[owner].push_back(&function);
+    }
+
+    const ast::FunctionDecl *Checker::find_method(const Type *owner, std::string_view name) const {
+        const auto found = methods_.find(owner);
+        if (found == methods_.end()) return nullptr;
+        for (const ast::FunctionDecl *method : found->second)
+            if (method->name == name) return method;
+        return nullptr;
+    }
+
+    namespace {
+        bool has_self(const ast::FunctionDecl &function) {
+            return !function.params.empty() && function.params.front().is_self;
+        }
+
+        bool has_len(const Type *type) {
+            return type->kind == Type::Kind::Slice || type->kind == Type::Kind::Array || type->kind == Type::Kind::Str;
+        }
+    } // namespace
+
+    // p.x, nums.len, and p.sum without the call, which is an error
+    const Type *Checker::member_type(const ast::MemberExpr &member, const Type *object) {
+        if (is_error(object)) return object;
 
         // p.x works the same when p is a pointer to the struct
-        if (object->kind == Type::Kind::Pointer) object = static_cast<const PointerType *>(object)->pointee;
-        if (object->kind != Type::Kind::Struct) return types_.error(); // methods and more come with members
+        const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
 
-        for (const auto &field : static_cast<const StructType *>(object)->fields)
-            if (field.name == member.member) return field.type;
-        return types_.error(); // maybe a method: those come with members
+        if (owner->kind == Type::Kind::Struct)
+            for (const auto &field : static_cast<const StructType *>(owner)->fields)
+                if (field.name == member.member) return field.type;
+
+        if (member.member == "len" && has_len(owner)) return types_.builtin("u64");
+
+        if (const ast::FunctionDecl *method = find_method(owner, member.member)) {
+            auto error = Diagnostic::error("method-not-called", std::format("'{}' is a function, so it needs to be called",
+                                                                            member.member))
+                             .primary(member.span)
+                             .related(method->name_location, "declared here")
+                             .because("a method can't be used as a value yet; wrap it in a lambda to pass it on");
+            const auto &span = member.span;
+            if (span.length > 0 && method->params.size() == 1 && has_self(*method)) {
+                const SourceLocation end{.file = span.file, .line = span.line, .column = span.column + span.length};
+                error.fix("call it", {{end, "()"}});
+            }
+            diags_.report(std::move(error));
+            return types_.error();
+        }
+
+        report_unknown_member(member, owner);
+        return types_.error();
+    }
+
+    void Checker::report_unknown_member(const ast::MemberExpr &member, const Type *owner) {
+        auto error = Diagnostic::error("unknown-member", std::format("'{}' has no field or function '{}'", to_string(*owner),
+                                                                     member.member))
+                         .primary(member.member_location);
+
+        // the closest of everything it does have
+        struct Candidate {
+            std::string_view name;
+            SourceLocation location;
+        };
+        std::vector<Candidate> candidates;
+        if (owner->kind == Type::Kind::Struct)
+            for (const auto &field : static_cast<const StructType *>(owner)->fields)
+                candidates.push_back({field.name, field.location});
+        if (const auto methods = methods_.find(owner); methods != methods_.end())
+            for (const ast::FunctionDecl *method : methods->second)
+                candidates.push_back({method->name, method->name_location});
+        if (has_len(owner)) candidates.push_back({"len", {}});
+
+        const Candidate *closest = nullptr;
+        std::size_t best = max_typo_distance(member.member) + 1;
+        for (const auto &candidate : candidates) {
+            const std::size_t distance = edit_distance(member.member, candidate.name);
+            if (distance < best) {
+                best = distance;
+                closest = &candidate;
+            }
+        }
+        if (closest) {
+            if (closest->location.line != 0) error.related(closest->location, std::format("'{}' is declared here", closest->name));
+            error.suggest(std::format("did you mean '{}'?", closest->name), {{member.member_location, std::string(closest->name)}});
+        } else if (candidates.empty()) {
+            error.because(std::format("'{}' has no fields or functions at all", to_string(*owner)));
+        }
+        diags_.report(std::move(error));
+    }
+
+    const Type *Checker::check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
+                                           const ast::FunctionDecl &method) {
+        const auto *function = static_cast<const FunctionType *>(decl_types_.at(&method));
+        const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
+
+        // Point::origin() belongs to the type: there's no value for self
+        if (!has_self(method)) {
+            const std::string path = std::format("{}::{}", to_string(*owner), method.name);
+            auto error = Diagnostic::error("static-on-value", std::format("'{}' belongs to '{}' itself, not to a value",
+                                                                          method.name, to_string(*owner)))
+                             .primary(member.span)
+                             .related(method.name_location, "it has no self");
+            if (member.span.length > 0) error.fix(std::format("call it as {}()", path), {{member.span, path}});
+            diags_.report(std::move(error));
+            check_arguments(call, *function, 0, method.name_location);
+            return function->result;
+        }
+
+        if (method.params.front().by_reference && object->kind != Type::Kind::Pointer) check_self_can_change(member, method);
+        check_arguments(call, *function, 1, method.name_location);
+        return function->result;
+    }
+
+    // a.move(1, 2), with move(&self, ...), changes a: so a must be a place that can change
+    void Checker::check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method) {
+        const Symbol *constant = nullptr;
+        if (is_assignable(*member.object, &constant)) return;
+
+        const SourceLocation self = method.params.front().location;
+        if (constant) {
+            diags_.report(Diagnostic::error("assign-to-const", std::format("'{}' is a constant, but '{}' changes it",
+                                                                           constant->name, method.name))
+                              .primary(member.object->span)
+                              .related(constant->location, "declared with const here")
+                              .related(self, "&self: it changes the value it's called on"));
+            return;
+        }
+        diags_.report(Diagnostic::error("not-assignable", std::format("'{}' changes the value it's called on, so that "
+                                                                      "value has to be stored somewhere",
+                                                                      method.name))
+                          .primary(member.object->span, "a value with nowhere to keep the change")
+                          .related(self, "&self: it changes the value")
+                          .suggest("put it in a variable first, then call the method on that"));
+    }
+
+    // Point::origin and Point::sum: a function in the type's extend blocks
+    const Type *Checker::check_type_path(const ast::NameExpr &name, const Symbol &owner) {
+        const std::string_view function = name.path[1];
+
+        const Type *type = nullptr;
+        switch (owner.kind) {
+            case Symbol::Kind::Struct: {
+                const auto *decl = ast::as<ast::StructDecl>(owner.decl);
+                if (!decl->generic_params.empty()) return types_.error(); // generics come later
+                type = struct_types_.at(decl);
+                break;
+            }
+            case Symbol::Kind::Alias: {
+                const auto *alias = ast::as<ast::AliasDecl>(owner.decl);
+                if (!alias->type) return types_.error(); // an alias of a module, which come with imports
+                type = alias_type(*alias);
+                break;
+            }
+            case Symbol::Kind::Interface:
+            case Symbol::Kind::TypeParameter:
+                return types_.error(); // come with generics
+            case Symbol::Kind::Variable:
+            case Symbol::Kind::Parameter:
+            case Symbol::Kind::Global:
+            case Symbol::Kind::Function: {
+                // x::y where x is a value: most likely x.y was meant
+                auto error = Diagnostic::error("not-a-type", std::format("'{}' isn't a type, so it has nothing to name "
+                                                                         "with '::'",
+                                                                         owner.name))
+                                 .primary(name.span)
+                                 .related(owner.location, "declared here");
+                if (owner.kind != Symbol::Kind::Function)
+                    error.suggest("use '.' for a field or method", {{name.span, std::format("{}.{}", owner.name, function)}});
+                diags_.report(std::move(error));
+                return types_.error();
+            }
+        }
+        if (is_error(type)) return type;
+
+        if (const ast::FunctionDecl *method = find_method(type, function)) return decl_types_.at(method);
+
+        auto error = Diagnostic::error("unknown-member", std::format("'{}' has no function '{}'", to_string(*type), function))
+                         .primary(name.span);
+        bool is_field = false;
+        if (type->kind == Type::Kind::Struct)
+            for (const auto &field : static_cast<const StructType *>(type)->fields)
+                if (field.name == function) is_field = true;
+        if (is_field) {
+            error.because(std::format("'{}' is a field, and fields belong to values, as in p.{}", function, function));
+        } else if (const auto methods = methods_.find(type); methods != methods_.end()) {
+            const ast::FunctionDecl *closest = nullptr;
+            std::size_t best = max_typo_distance(function) + 1;
+            for (const ast::FunctionDecl *method : methods->second) {
+                const std::size_t distance = edit_distance(function, method->name);
+                if (distance < best) {
+                    best = distance;
+                    closest = method;
+                }
+            }
+            if (closest)
+                error.related(closest->name_location, std::format("'{}' is declared here", closest->name))
+                    .suggest(std::format("did you mean '{}'?", closest->name),
+                             {{name.span, std::format("{}::{}", name.path[0], closest->name)}});
+        }
+        diags_.report(std::move(error));
+        return types_.error();
     }
 
     const Type *Checker::check_index(const ast::IndexExpr &index) {
@@ -1451,13 +1702,29 @@ namespace eliz::sema {
                 }
                 return is_variable;
             }
-            case ast::Expr::Kind::Member:
-            case ast::Expr::Kind::Index:
-                return true;
+            case ast::Expr::Kind::Member: {
+                // p.x = 1 changes p, unless p points to the struct: then it changes what p points to
+                const auto &object = *ast::as<ast::MemberExpr>(&target)->object;
+                if (type_of(object)->kind == Type::Kind::Pointer) return true;
+                return is_assignable(object, constant);
+            }
+            case ast::Expr::Kind::Index: {
+                // the same for a[0] = 1: slices and pointers point to their elements
+                const auto &object = *ast::as<ast::IndexExpr>(&target)->object;
+                const Type *type = type_of(object);
+                if (type->kind == Type::Kind::Pointer || type->kind == Type::Kind::Slice) return true;
+                return is_assignable(object, constant);
+            }
             case ast::Expr::Kind::Unary:
                 return ast::as<ast::UnaryExpr>(&target)->op == TokenKind::Star; // *p = 1
             default:
                 return false;
         }
+    }
+
+    const Type *Checker::type_of(const ast::Expr &expr) const {
+        const auto found = expression_types_.find(&expr);
+        if (found == expression_types_.end()) return types_.error();
+        return found->second;
     }
 } // namespace eliz::sema
