@@ -1,0 +1,5 @@
+funct first<T>(items @[]T) @T = items[0]
+
+funct main() {
+    println(f"{first({1, 2})}")
+}

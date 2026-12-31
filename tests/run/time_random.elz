@@ -1,0 +1,37 @@
+import "esl/random"
+import "esl/time"
+
+funct main() {
+    // The same seed gives the same numbers, so only their shape is printed here
+    var rng = random::Random::new(42)
+    var again = random::Random::new(42)
+    println(f"same seed, same numbers: {rng.next() == again.next()}")
+
+    var counts @[3]i32 = {0, 0, 0}
+    for _ in 0..3000 {
+        counts[@u64(rng.int(0, 3))] += 1
+    }
+    println(f"each side about a third: {counts[0] > 900 && counts[1] > 900 && counts[2] > 900}")
+    println(f"{rng.int(5, 5)} {rng.float() < 1.0} {rng.chance(0.0)} {rng.chance(1.0)}")
+
+    const words = List::of({"red", "green", "blue"})
+    const word = rng.pick(words.all()) else "none"
+    println(f"picked one of them: {words.contains(word)}")
+    const nothing @[]str = {}
+    println(rng.pick(nothing) else "none")
+
+    const start = time::now()
+    time::sleep(0.02)
+    const took = time::now() - start
+    println(f"slept: {took >= 0.015 && took < 1.0}, clock past 2023: {time::millis() > 1700000000000}")
+
+    var bits @u32 = 0b1100
+    bits |= 0b0011
+    bits &= 0b1010
+    bits ^= 0b1111
+    bits <<= 2
+    bits >>= 1
+    var left = 17
+    left %= 5
+    println(f"{bits} {left}")
+}

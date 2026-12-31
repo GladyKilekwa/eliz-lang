@@ -1,0 +1,78 @@
+// Random numbers, from a generator that gives the same ones again for the same seed. Not for
+// secrets: someone who sees enough of them can work out the rest.
+#(no_prelude)
+module random
+
+import "esl/time"
+
+// xoshiro256**, by David Blackman and Sebastiano Vigna
+pub struct Random {
+    a @u64,
+    b @u64,
+    c @u64,
+    d @u64
+}
+
+// splitmix64, to spread a seed over the four parts
+funct mix(state @*u64) @u64 {
+    *state += 0x9E3779B97F4A7C15
+    var z = *state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    return z ^ (z >> 31)
+}
+
+funct rotate(x @u64, by @u64) @u64 = (x << by) | (x >> (64 - by))
+
+extend Random {
+    // The same seed gives the same numbers, which helps tests and replays
+    pub funct new(seed @u64) @Random {
+        var state = seed
+        return @Random { a: mix(&state), b: mix(&state), c: mix(&state), d: mix(&state) }
+    }
+
+    // Different numbers each run, from the clock
+    pub funct from_time() @Random = Random::new(@u64(time::millis()) ^ @u64(time::now() * 1000000.0))
+
+    // Any u64, each as likely as the others
+    pub funct next(&self) @u64 {
+        const result = rotate(self.b * 5, 7) * 9
+        const t = self.b << 17
+        self.c ^= self.a
+        self.d ^= self.b
+        self.b ^= self.c
+        self.a ^= self.d
+        self.c ^= t
+        self.d = rotate(self.d, 45)
+        return result
+    }
+
+    // A whole number from low up to, but not including, high; low when there's no room
+    pub funct int(&self, low @i64, high @i64) @i64 {
+        if high <= low {
+            return low
+        }
+        const span = @u64(high - low)
+        // the top of the u64s that divide evenly, so no number comes up more often
+        const fair = 0xFFFFFFFFFFFFFFFF - (0xFFFFFFFFFFFFFFFF % span)
+        var roll = self.next()
+        while roll >= fair {
+            roll = self.next()
+        }
+        return low + @i64(roll % span)
+    }
+
+    // A float from 0 up to, but not including, 1
+    pub funct float(&self) @f64 = @f64(self.next() >> 11) / 9007199254740992.0
+
+    // true about this often: 0.25 is one time in four
+    pub funct chance(&self, likely @f64) @bool = self.float() < likely
+
+    // One of the items, or null when there are none
+    pub funct<T> pick(&self, items @[]T) @?T {
+        if items.len == 0 {
+            return null
+        }
+        return items[@u64(self.int(0, @i64(items.len)))].copy()
+    }
+}

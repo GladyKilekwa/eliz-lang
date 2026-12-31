@@ -1,0 +1,11 @@
+funct main() {
+    var ratio = 1.5
+    ratio %= 2.0
+    ratio <<= 1
+    var flags @u8 = 1
+    flags |= 2
+    flags <<= 1
+    var name = "a"
+    name &= "b"
+    println(f"{ratio} {flags} {name}")
+}

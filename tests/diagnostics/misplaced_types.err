@@ -1,0 +1,8 @@
+╭─ [error] A function's types go straight after funct [misplaced-types]         misplaced_types.elz:1:12
+│
+│ 1 │ funct first<T>(items @[]T) @T = items[0]
+│   │            ━
+│
+╰ try: write it as funct<T> first(...)
+
+✖ build failed: 1 error

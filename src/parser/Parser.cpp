@@ -314,6 +314,12 @@ namespace eliz {
         func->name = name.text;
         func->name_location = name.location;
 
+        if (check(TokenKind::Lt)) {
+            diags_.report(Diagnostic::error("misplaced-types", "A function's types go straight after funct")
+                              .primary(peek().location)
+                              .suggest(std::format("write it as funct<T> {}(...)", func->name)));
+            return nullptr;
+        }
         if (!expect(TokenKind::LParen, "'(' after the function name")) return nullptr;
         func->params = parse_params(func->is_c_variadic);
         if (diags_.error_count() > errors) return nullptr;
@@ -738,7 +744,13 @@ namespace eliz {
             case TokenKind::PlusEq:
             case TokenKind::MinusEq:
             case TokenKind::StarEq:
-            case TokenKind::SlashEq: {
+            case TokenKind::SlashEq:
+            case TokenKind::PercentEq:
+            case TokenKind::AmpEq:
+            case TokenKind::PipeEq:
+            case TokenKind::CaretEq:
+            case TokenKind::LtLtEq:
+            case TokenKind::GtGtEq: {
                 advance();
                 auto assign = std::make_unique<ast::AssignStmt>(op.location);
                 assign->op = op.kind;

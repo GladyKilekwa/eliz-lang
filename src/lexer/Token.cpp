@@ -33,6 +33,12 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::MinusEq: return "-=";
             case TokenKind::StarEq: return "*=";
             case TokenKind::SlashEq: return "/=";
+            case TokenKind::PercentEq: return "%=";
+            case TokenKind::AmpEq: return "&=";
+            case TokenKind::PipeEq: return "|=";
+            case TokenKind::CaretEq: return "^=";
+            case TokenKind::LtLtEq: return "<<=";
+            case TokenKind::GtGtEq: return ">>=";
             default: return to_string(kind);
         }
     }
@@ -119,6 +125,12 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::MinusEq: return "MinusEq";
             case TokenKind::StarEq: return "StarEq";
             case TokenKind::SlashEq: return "SlashEq";
+            case TokenKind::PercentEq: return "PercentEq";
+            case TokenKind::AmpEq: return "AmpEq";
+            case TokenKind::PipeEq: return "PipeEq";
+            case TokenKind::CaretEq: return "CaretEq";
+            case TokenKind::LtLtEq: return "LtLtEq";
+            case TokenKind::GtGtEq: return "GtGtEq";
             case TokenKind::EndOfFile: return "EndOfFile";
             case TokenKind::Error: return "Error";
         }

@@ -1,0 +1,38 @@
+// Time: the clock, and waiting
+#(no_prelude)
+module time
+
+struct Timespec {
+    seconds @i64,
+    nanoseconds @i64
+}
+
+funct timespec_get(at @*Timespec, base @i32) @i32;
+funct nanosleep(wanted @*Timespec, left @*Timespec) @i32;
+
+const TIME_UTC @i32 = 1
+
+// Seconds since the start of 1970, UTC, to the nearest nanosecond or so. Two of them taken
+// apart say how long something took.
+pub funct now() @f64 {
+    var at = @Timespec { seconds: 0, nanoseconds: 0 }
+    timespec_get(&at, TIME_UTC)
+    return @f64(at.seconds) + @f64(at.nanoseconds) / 1000000000.0
+}
+
+// Whole milliseconds since the start of 1970, UTC
+pub funct millis() @i64 {
+    var at = @Timespec { seconds: 0, nanoseconds: 0 }
+    timespec_get(&at, TIME_UTC)
+    return at.seconds * 1000 + at.nanoseconds / 1000000
+}
+
+// Waits this many seconds, or carries on at once for 0 or less
+pub funct sleep(seconds @f64) {
+    if seconds <= 0.0 {
+        return
+    }
+    const whole = @i64(seconds)
+    var wanted = @Timespec { seconds: whole, nanoseconds: @i64((seconds - @f64(whole)) * 1000000000.0) }
+    nanosleep(&wanted, null)
+}

@@ -1,0 +1,21 @@
+╭─ [error] 1/3  '%=' needs integers, but this is 'f64' [bad-operand]            compound.elz:3:5
+│
+│ 3 │     ratio %= 2.0
+│   │     ━━━━━
+╰─
+
+
+╭─ [error] 2/3  '<<=' needs integers, but this is 'f64' [bad-operand]           compound.elz:4:5
+│
+│ 4 │     ratio <<= 1
+│   │     ━━━━━
+╰─
+
+
+╭─ [error] 3/3  '&=' needs a number, but this is 'str' [bad-operand]            compound.elz:9:5
+│
+│ 9 │     name &= "b"
+│   │     ━━━━
+╰─
+
+✖ build failed: 3 errors

@@ -297,8 +297,8 @@ namespace eliz {
                 case '@': add(TokenKind::At, start, where); break;
                 case '#': add(TokenKind::Hash, start, where); break;
                 case '~': add(TokenKind::Tilde, start, where); break;
-                case '%': add(TokenKind::Percent, start, where); break;
-                case '^': add(TokenKind::Caret, start, where); break;
+                case '%': add(match('=') ? TokenKind::PercentEq : TokenKind::Percent, start, where); break;
+                case '^': add(match('=') ? TokenKind::CaretEq : TokenKind::Caret, start, where); break;
 
                 // two-character tokens: match() takes the second character only if it's there
                 case ':': add(match(':') ? TokenKind::ColonColon : TokenKind::Colon, start, where); break;
@@ -308,15 +308,15 @@ namespace eliz {
                 case '/': add(match('=') ? TokenKind::SlashEq : TokenKind::Slash, start, where); break;
                 case '=': add(match('=') ? TokenKind::EqEq : TokenKind::Eq, start, where); break;
                 case '!': add(match('=') ? TokenKind::BangEq : TokenKind::Bang, start, where); break;
-                case '&': add(match('&') ? TokenKind::AmpAmp : TokenKind::Amp, start, where); break;
-                case '|': add(match('|') ? TokenKind::PipePipe : TokenKind::Pipe, start, where); break;
+                case '&': add(match('&') ? TokenKind::AmpAmp : match('=') ? TokenKind::AmpEq : TokenKind::Amp, start, where); break;
+                case '|': add(match('|') ? TokenKind::PipePipe : match('=') ? TokenKind::PipeEq : TokenKind::Pipe, start, where); break;
                 case '?': add(TokenKind::Question, start, where); break;
 
                 case '<':
                     if (match('='))
                         add(TokenKind::LtEq, start, where);
                     else if (match('<'))
-                        add(TokenKind::LtLt, start, where);
+                        add(match('=') ? TokenKind::LtLtEq : TokenKind::LtLt, start, where);
                     else
                         add(TokenKind::Lt, start, where);
                     break;
@@ -324,7 +324,7 @@ namespace eliz {
                     if (match('='))
                         add(TokenKind::GtEq, start, where);
                     else if (match('>'))
-                        add(TokenKind::GtGt, start, where);
+                        add(match('=') ? TokenKind::GtGtEq : TokenKind::GtGt, start, where);
                     else
                         add(TokenKind::Gt, start, where);
                     break;

@@ -47,6 +47,9 @@ if count > 0 { label = "some" } else { label = "none" }
 println(f"{name} {count} {ratio} {label}")
 ```
 
+Every operator that works on two numbers has an assigning form: `+=`, `-=`, `*=`, `/=`, `%=`, and for
+whole numbers `&=`, `|=`, `^=`, `<<=` and `>>=`.
+
 A `var` that never changes gets a warning, with a fix that makes it a `const`. A variable that's
 never used gets one too. Call a value `_` when only the work that makes it matters:
 `const _ = save()`.
@@ -535,6 +538,8 @@ The standard library:
 | `esl/fs` | `read`, `write`, `append`, `exists` and `delete`, failing with `FileError` |
 | `esl/os` | `exit`, `env` |
 | `esl/math` | `sqrt`, `pow`, `floor`, `ceil`, `round`, `sin`, `cos`, `tan`, `atan2`, `exp`, `ln`, `PI`, `E`, and `min`, `max`, `abs`, `clamp` for any number |
+| `esl/time` | `now` and `millis` since 1970, and `sleep` |
+| `esl/random` | `Random`, seeded with `new(seed)` or `from_time()`, giving `next`, `int`, `float`, `chance` and `pick` |
 
 ## Talking to C
 

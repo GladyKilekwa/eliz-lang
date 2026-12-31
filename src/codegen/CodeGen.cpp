@@ -78,6 +78,12 @@ namespace eliz::codegen {
                 case TokenKind::MinusEq: return TokenKind::Minus;
                 case TokenKind::StarEq: return TokenKind::Star;
                 case TokenKind::SlashEq: return TokenKind::Slash;
+                case TokenKind::PercentEq: return TokenKind::Percent;
+                case TokenKind::AmpEq: return TokenKind::Amp;
+                case TokenKind::PipeEq: return TokenKind::Pipe;
+                case TokenKind::CaretEq: return TokenKind::Caret;
+                case TokenKind::LtLtEq: return TokenKind::LtLt;
+                case TokenKind::GtGtEq: return TokenKind::GtGt;
                 default: return op;
             }
         }

@@ -94,6 +94,12 @@ namespace eliz {
         MinusEq,
         StarEq,
         SlashEq,
+        PercentEq,
+        AmpEq,
+        PipeEq,
+        CaretEq,
+        LtLtEq,
+        GtGtEq,
 
         // special
         EndOfFile,

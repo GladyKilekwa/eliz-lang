@@ -1319,6 +1319,18 @@ namespace eliz::sema {
                               .primary(assign.target->span));
             return;
         }
+        // x &= mask and x <<= 2 work on whole numbers only, as & and << do
+        const bool bitwise = assign.op == TokenKind::PercentEq || assign.op == TokenKind::AmpEq || assign.op == TokenKind::PipeEq ||
+                             assign.op == TokenKind::CaretEq || assign.op == TokenKind::LtLtEq || assign.op == TokenKind::GtGtEq;
+        if (bitwise && !is_error(target) && !is_integer(target)) {
+            diags_.report(Diagnostic::error("bad-operand", std::format("'{}' needs integers, but this is '{}'", spelling(assign.op),
+                                                                       to_string(*target)))
+                              .primary(assign.target->span));
+            return;
+        }
+        // x <<= n: n can be any whole number, as in x << n
+        const bool shifts = assign.op == TokenKind::LtLtEq || assign.op == TokenKind::GtGtEq;
+        if (shifts && is_integer(value)) return;
         require(*assign.value, value, target);
         if (!joins) note_stored(*assign.value);
     }
