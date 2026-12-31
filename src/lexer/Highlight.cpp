@@ -27,6 +27,7 @@ namespace eliz {
                 case TokenKind::For:
                 case TokenKind::Switch:
                 case TokenKind::Case:
+                case TokenKind::Is:
                 case TokenKind::In:
                 case TokenKind::Break:
                 case TokenKind::Continue:

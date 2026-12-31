@@ -45,7 +45,7 @@ namespace eliz::codegen {
             emit_case(*else_case, result, result_type);
             if (block_is_open()) builder_.CreateBr(after);
         } else if (gives_value) {
-            builder_.CreateUnreachable(); // the checker made sure every enum member has a case
+            builder_.CreateUnreachable(); // the checker made sure every enum member, or every part, has a case
         } else {
             builder_.CreateBr(after);
         }
@@ -63,7 +63,9 @@ namespace eliz::codegen {
         llvm::Value *any = builder_.getFalse();
         for (const auto &pattern : arm.patterns) {
             llvm::Value *matches = nullptr;
-            if (type.kind == Type::Kind::Str) {
+            if (type.kind == Type::Kind::Union) {
+                matches = holds(subject, static_cast<const sema::UnionType &>(type), *type_of(*pattern.value)); // case Circle
+            } else if (type.kind == Type::Kind::Str) {
                 matches = builder_.CreateCall(str_equal(), {subject, emit_value(*pattern.value)});
             } else if (!pattern.range_end) {
                 matches = builder_.CreateICmpEQ(subject, emit_value_as(*pattern.value, type));

@@ -14,6 +14,7 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::Percent: return "%";
             case TokenKind::Amp: return "&";
             case TokenKind::Pipe: return "|";
+            case TokenKind::Question: return "?";
             case TokenKind::Caret: return "^";
             case TokenKind::Tilde: return "~";
             case TokenKind::Bang: return "!";
@@ -96,6 +97,8 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::Percent: return "Percent";
             case TokenKind::Caret: return "Caret";
             case TokenKind::Pipe: return "Pipe";
+            case TokenKind::Question: return "Question";
+            case TokenKind::Is: return "Is";
             case TokenKind::Bang: return "Bang";
             case TokenKind::Tilde: return "Tilde";
             case TokenKind::Eq: return "Eq";

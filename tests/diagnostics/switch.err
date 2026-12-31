@@ -37,7 +37,7 @@
 │   │            ━ a 'Direction'
 │
 ├ why: a switch on an enum handles every member, so adding one shows each switch to update
-╰ try: add case East, South and West, or an else
+╰ try: add case East, South, West, or an else
 
 
 ╭─ [error] 6/17  'Direction' has no member 'Sout' [unknown-member]              switch.elz:10:14
@@ -96,7 +96,7 @@
 ╰ try: give it with = value, or end the block with return or break
 
 
-╭─ [error] 12/17  a switch picks by an integer, rune, str or enum, and this is 'f64' [cant-switch]  switch.elz:21:12
+╭─ [error] 12/17  a switch picks by an integer, rune, str, enum or union, and this is 'f64' [cant-switch]  switch.elz:21:12
 │
 │ 21 │     switch 2.5 { else { } }
 │    │            ━━━

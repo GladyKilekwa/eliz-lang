@@ -74,7 +74,8 @@ namespace eliz {
         bool parse_arguments(std::vector<ast::Ptr<ast::Expr>> &args);   // up to and including the )
 
         // ---- Types ----
-        ast::Ptr<ast::TypeExpr> parse_type(); // after @, !<, extend, or inside another type
+        ast::Ptr<ast::TypeExpr> parse_type();
+        ast::Ptr<ast::TypeExpr> parse_single_type(); // one type, without | after it // after @, !<, extend, or inside another type
         bool expect_closing_angle();          // > or half of >>
 
         std::span<const Token> tokens_; // always ends with EndOfFile

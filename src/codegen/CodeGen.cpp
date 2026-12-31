@@ -88,7 +88,7 @@ namespace eliz::codegen {
 
     CodeGen::CodeGen(llvm::LLVMContext &context, const llvm::DataLayout &layout, const sema::Checker &checker,
                      Diagnostics &diags)
-        : context_(context), layout_(layout), checker_(checker), diags_(diags), builder_(context), types_(context) {}
+        : context_(context), layout_(layout), checker_(checker), diags_(diags), builder_(context), types_(context, layout_) {}
 
     // ---- declarations -----------------------------------------------------------------------------
 
@@ -658,6 +658,20 @@ namespace eliz::codegen {
     // A variable, field or element stored somewhere else. Handed over, the old place is
     // emptied, so dropping it later frees nothing; otherwise the new place gets its own copy.
     llvm::Value *CodeGen::emit_stored(const ast::Expr &expr, const Type &type, sema::Store store) {
+        // narrowed to a smaller union, which is laid out differently: the whole variable is moved or copied
+        const Type *narrowed = nullptr;
+        if (const Local *local = narrowed_local(expr, narrowed); local && narrowed->kind == Type::Kind::Union) {
+            const auto &whole = static_cast<const sema::UnionType &>(*local->type);
+            llvm::Value *value = nullptr;
+            if (store == sema::Store::Copy) {
+                value = builder_.CreateCall(copy_function(whole), {local->address});
+            } else {
+                value = builder_.CreateLoad(types_.lower(whole), local->address);
+                builder_.CreateStore(llvm::Constant::getNullValue(value->getType()), local->address);
+            }
+            return convert_union(value, whole, static_cast<const sema::UnionType &>(*narrowed));
+        }
+
         llvm::Value *address = emit_address(expr);
         if (store == sema::Store::Copy) return builder_.CreateCall(copy_function(type), {address});
         llvm::Type *lowered = types_.lower(type);
@@ -706,6 +720,10 @@ namespace eliz::codegen {
                 return emit_lambda(*ast::as<ast::LambdaExpr>(&expr));
             case ast::Expr::Kind::Format:
                 return emit_format(*ast::as<ast::FormatExpr>(&expr));
+            case ast::Expr::Kind::Is:
+                return emit_is(*ast::as<ast::IsExpr>(&expr));
+            case ast::Expr::Kind::Else:
+                return emit_else(*ast::as<ast::ElseExpr>(&expr));
         }
         return llvm::UndefValue::get(types_.lower(type));
     }
@@ -737,6 +755,7 @@ namespace eliz::codegen {
             case ast::Expr::Kind::Bool:
                 return llvm::ConstantInt::get(lowered, ast::as<ast::BoolExpr>(&expr)->value ? 1 : 0);
             case ast::Expr::Kind::Null:
+                if (type.kind == Type::Kind::Null) return llvm::Constant::getNullValue(lowered); // the part of a ?T
                 return llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_));
             default:
                 return llvm::UndefValue::get(lowered);
@@ -746,6 +765,12 @@ namespace eliz::codegen {
     llvm::Value *CodeGen::emit_name(const ast::NameExpr &name) {
         if (const auto member = checker_.enum_value(name, instance_)) // Direction::North
             return llvm::ConstantInt::get(types_.lower(*type_of(name)), *member);
+        const Type *narrowed = nullptr;
+        if (const Local *local = narrowed_local(name, narrowed)) {
+            const auto &whole = static_cast<const sema::UnionType &>(*local->type);
+            if (narrowed->kind == Type::Kind::Union) return narrow_union(builder_.CreateLoad(types_.lower(whole), local->address), whole, *narrowed);
+            return builder_.CreateLoad(types_.lower(*narrowed), payload_address(local->address, whole));
+        }
         if (name.path.size() == 1) {
             if (const Local *local = find_local(name.path[0])) return builder_.CreateLoad(types_.lower(*local->type), local->address);
         }
@@ -769,6 +794,12 @@ namespace eliz::codegen {
         switch (expr.kind) {
             case ast::Expr::Kind::Name: {
                 const auto &name = *ast::as<ast::NameExpr>(&expr);
+                // s narrowed to Circle is the Circle in s's payload; to a smaller union, it's a new value
+                const Type *narrowed = nullptr;
+                if (const Local *local = narrowed_local(name, narrowed)) {
+                    if (narrowed->kind == Type::Kind::Union) break;
+                    return payload_address(local->address, static_cast<const sema::UnionType &>(*local->type));
+                }
                 if (name.path.size() == 1)
                     if (const Local *local = find_local(name.path[0])) return local->address;
                 if (const auto *global = ast::as<ast::VarDecl>(declaration_of(name))) return globals_.at(global);
@@ -850,6 +881,9 @@ namespace eliz::codegen {
 
         const Type &lhs_type = *type_of(*binary.lhs);
         const Type &rhs_type = *type_of(*binary.rhs);
+        if ((lhs_type.kind == Type::Kind::Null && rhs_type.kind == Type::Kind::Union) ||
+            (rhs_type.kind == Type::Kind::Null && lhs_type.kind == Type::Kind::Union))
+            return emit_null_check(binary);
 
         // a shift keeps the type of what's shifted; the amount is made the same width for LLVM
         if (op == TokenKind::LtLt || op == TokenKind::GtGt) {
@@ -1360,6 +1394,9 @@ namespace eliz::codegen {
                     drop_part(*array.element, build.CreateConstInBoundsGEP2_64(lowered, address, 0, i));
                 break;
             }
+            case Type::Kind::Union:
+                drop_union(build, function, address, static_cast<const sema::UnionType &>(type));
+                break;
             default:
                 break;
         }
@@ -1432,6 +1469,9 @@ namespace eliz::codegen {
                     copy_part(*array.element, build.CreateConstInBoundsGEP2_64(lowered, address, 0, i), static_cast<unsigned>(i));
                 break;
             }
+            case Type::Kind::Union:
+                value = copy_union(build, function, address, static_cast<const sema::UnionType &>(type));
+                break;
             default:
                 break;
         }
@@ -1460,6 +1500,11 @@ namespace eliz::codegen {
 
     llvm::Value *CodeGen::convert(llvm::Value *value, const Type &from, const Type &to) {
         if (&from == &to) return value;
+        if (to.kind == Type::Kind::Union) {
+            const auto &into = static_cast<const sema::UnionType &>(to);
+            if (from.kind == Type::Kind::Union) return convert_union(value, static_cast<const sema::UnionType &>(from), into);
+            return wrap_in_union(value, from, into);
+        }
         llvm::Type *target = types_.lower(to);
         const bool from_float = from.kind == Type::Kind::Float;
         const bool to_float = to.kind == Type::Kind::Float;

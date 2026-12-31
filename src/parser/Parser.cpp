@@ -29,7 +29,8 @@ namespace eliz {
                 case TokenKind::Lt:
                 case TokenKind::LtEq:
                 case TokenKind::Gt:
-                case TokenKind::GtEq: return comparison_precedence;
+                case TokenKind::GtEq:
+                case TokenKind::Is: return comparison_precedence;
                 case TokenKind::AmpAmp: return 1;
                 case TokenKind::PipePipe: return 0;
                 default: return -1;
@@ -932,6 +933,17 @@ namespace eliz {
             }
             advance();
 
+            // s is Circle: a type on the right
+            if (op.kind == TokenKind::Is) {
+                auto is = std::make_unique<ast::IsExpr>(op.location);
+                is->value = std::move(lhs);
+                is->type = parse_type();
+                if (!is->type) return nullptr;
+                set_span(*is, start);
+                lhs = std::move(is);
+                continue;
+            }
+
             // + 1 makes operators of the same level group to the left: a - b - c is (a - b) - c
             auto rhs = parse_expression(precedence + 1);
             if (!rhs) return nullptr;
@@ -942,6 +954,22 @@ namespace eliz {
             binary->rhs = std::move(rhs);
             set_span(*binary, start);
             lhs = std::move(binary);
+        }
+
+        // found else -1, the loosest of all. Only on the same line, and never before =, so a
+        // switch's else = ... on the next case is left alone.
+        if (min_precedence == 0 && check(TokenKind::Else) && !peek().newline_before && peek(1).kind != TokenKind::Eq) {
+            auto fallback = std::make_unique<ast::ElseExpr>(advance().location);
+            fallback->value = std::move(lhs);
+            if (check(TokenKind::LBrace)) {
+                fallback->block = parse_block();
+                if (!fallback->block) return nullptr;
+            } else {
+                fallback->fallback = parse_expression();
+                if (!fallback->fallback) return nullptr;
+            }
+            set_span(*fallback, start);
+            return fallback;
         }
         return lhs;
     }
@@ -1472,13 +1500,38 @@ namespace eliz {
 
     // ---- Types -----------------------------------------------------------------------
 
+    // A | B | C, or one type on its own
     ast::Ptr<ast::TypeExpr> Parser::parse_type() {
         const SourceLocation at = peek().location;
+        auto first = parse_single_type();
+        if (!first || !check(TokenKind::Pipe)) return first;
+        auto parts = std::make_unique<ast::UnionType>(at);
+        parts->parts.push_back(std::move(first));
+        while (match(TokenKind::Pipe)) {
+            auto part = parse_single_type();
+            if (!part) return nullptr;
+            parts->parts.push_back(std::move(part));
+        }
+        return parts;
+    }
+
+    ast::Ptr<ast::TypeExpr> Parser::parse_single_type() {
+        const SourceLocation at = peek().location;
+
+        if (match(TokenKind::Null)) return std::make_unique<ast::NullType>(at);
+
+        // ?T, which is T | null; ?A | B is A | B | null either way
+        if (match(TokenKind::Question)) {
+            auto optional = std::make_unique<ast::OptionalType>(at);
+            optional->value = parse_single_type();
+            if (!optional->value) return nullptr;
+            return optional;
+        }
 
         // *T
         if (match(TokenKind::Star)) {
             auto pointer = std::make_unique<ast::PointerType>(at);
-            pointer->pointee = parse_type();
+            pointer->pointee = parse_single_type(); // *A | B is (*A) | B
             if (!pointer->pointee) return nullptr;
             return pointer;
         }
@@ -1487,7 +1540,7 @@ namespace eliz {
         if (match(TokenKind::LBracket)) {
             if (match(TokenKind::RBracket)) {
                 auto slice = std::make_unique<ast::SliceType>(at);
-                slice->element = parse_type();
+                slice->element = parse_single_type();
                 if (!slice->element) return nullptr;
                 return slice;
             }
@@ -1504,7 +1557,7 @@ namespace eliz {
             array->length = *value;
 
             if (!expect(TokenKind::RBracket, "']' after the array length")) return nullptr;
-            array->element = parse_type();
+            array->element = parse_single_type();
             if (!array->element) return nullptr;
             return array;
         }

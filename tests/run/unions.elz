@@ -1,0 +1,94 @@
+struct Circle { radius @f64 }
+struct Rect { w @f64, h @f64 }
+struct Named { name @str }
+struct End {}
+
+alias Shape = @Circle | Rect
+alias Token = @str | i32 | End
+
+funct area(s @Shape) @f64 = switch s {
+    case Circle = s.radius * s.radius * 3
+    case Rect = s.w * s.h
+}
+
+funct describe(s @?Shape) @str = switch s {
+    case null = "nothing"
+    case Circle = "a circle"
+    else = f"a rect {s.w} wide"
+}
+
+funct find(n @i32) @?i32 {
+    if n > 3 { return n }
+    return null
+}
+
+funct word(n @i32) @Token {
+    if n == 0 { return @End {} }
+    if n < 10 { return n }
+    return f"word{n}"
+}
+
+funct show(t @Token) @str = switch t {
+    case str = f"text {t}"
+    case i32 = f"number {t}"
+    case End = "end"
+}
+
+funct name_of(n @i32) @?Named {
+    if n == 0 { return null }
+    return @Named { name: f"n{n}" }
+}
+
+funct first_name(n @i32) @str {
+    const named = name_of(n) else { return "none" }
+    return named.name.copy()
+}
+
+funct keep(t @Token) {
+    if t is End { return }
+    println(show(t))
+}
+
+funct main() {
+    var s @Shape = @Circle { radius: 2.0 }
+    println(f"{area(s)}")
+    s = @Rect { w: 3.0, h: 4.0 }
+    println(f"{area(s)}")
+    println(describe(null))
+    println(describe(s))
+
+    var maybe @?Shape = @Circle { radius: 1.0 }
+    println(describe(maybe))
+    if maybe != null {
+        println(f"{area(maybe)}")
+    }
+
+    const f = find(5)
+    if f != null && f > 2 { println(f"found {f}") }
+    println(f"{find(1) else -1}")
+    if find(9) is i32 { println("9 is there") }
+
+    var x @?i32 = null
+    if x == null { println("x is null") }
+    x = 7
+    println(f"{x + 1}")
+
+    for i in 0..3 {
+        println(show(word(i * 6)))
+    }
+    var t = word(42)
+    const copy = t.copy()
+    println(show(copy))
+    keep(t)
+    keep(@End {})
+    println(first_name(0))
+    println(first_name(4))
+
+    var text @?str = f"{3}"
+    var n = 0
+    while text != null {
+        n += 1
+        if n > 2 { text = null } else { text = f"{n}" }
+    }
+    println(f"{n}")
+}

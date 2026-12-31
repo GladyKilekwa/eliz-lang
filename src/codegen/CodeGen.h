@@ -147,6 +147,21 @@ namespace eliz::codegen {
         llvm::Value *case_matches(const ast::SwitchCase &arm, llvm::Value *subject, const sema::Type &type);
         void emit_case(const ast::SwitchCase &arm, llvm::AllocaInst *result, const sema::Type *result_type);
 
+        // ---- unions (Unions.cpp) ----
+        llvm::Value *payload_address(llvm::Value *address, const sema::UnionType &type);
+        llvm::AllocaInst *union_in_memory(const sema::UnionType &type, llvm::Value *value); // zeroed if value is null
+        llvm::Value *wrap_in_union(llvm::Value *value, const sema::Type &part, const sema::UnionType &into);
+        llvm::Value *convert_union(llvm::Value *value, const sema::UnionType &from, const sema::UnionType &to);
+        llvm::Value *narrow_union(llvm::Value *value, const sema::UnionType &from, const sema::Type &to);
+        llvm::Value *holds(llvm::Value *union_value, const sema::UnionType &type, const sema::Type &wanted);
+        static const sema::Type *null_part(const sema::UnionType &type);
+        llvm::Value *emit_is(const ast::IsExpr &is);
+        llvm::Value *emit_null_check(const ast::BinaryExpr &binary);
+        llvm::Value *emit_else(const ast::ElseExpr &else_expr);
+        const Local *narrowed_local(const ast::Expr &expr, const sema::Type *&narrowed) const;
+        void drop_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);
+        llvm::Value *copy_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);
+
         void report_unsupported(std::string_view what, SourceLocation at);
 
         // ---- memory: values that own it ----

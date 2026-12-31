@@ -167,4 +167,15 @@ namespace eliz::ast {
 
         explicit SwitchExpr(SourceLocation at) : Expr(Kind, at) {}
     };
+
+    // found else -1, or found else { return }: the value, or if it's null the fallback. The block
+    // has to leave, with return, break or continue.
+    struct ElseExpr : Expr {
+        static constexpr auto Kind = Expr::Kind::Else;
+        Ptr<Expr> value;
+        Ptr<Expr> fallback;   // else -1
+        Ptr<BlockStmt> block; // else { return }
+
+        explicit ElseExpr(SourceLocation at) : Expr(Kind, at) {}
+    };
 } // namespace eliz::ast

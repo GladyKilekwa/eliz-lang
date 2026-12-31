@@ -534,6 +534,28 @@ namespace eliz::sema {
                 const Type *result = function->result ? resolve(function->result) : types_.void_type();
                 return types_.function(std::move(params), result);
             }
+            case ast::TypeExpr::Kind::Null:
+                return types_.null_type();
+            case ast::TypeExpr::Kind::Optional: {
+                const auto &optional = *ast::as<ast::OptionalType>(&type);
+                const Type *value = resolve(optional.value);
+                if (value->kind == Type::Kind::Pointer) {
+                    SourceLocation question = optional.location;
+                    question.length = 1;
+                    diags_.report(Diagnostic::error("optional-pointer", "a pointer can already be null, so it needs no ?")
+                                      .primary(question)
+                                      .fix("remove the ?", {{question, ""}}));
+                    return value;
+                }
+                if (is_void(value)) return types_.error();
+                return types_.optional(value);
+            }
+            case ast::TypeExpr::Kind::Union: {
+                std::vector<const Type *> parts;
+                for (const auto &part : ast::as<ast::UnionType>(&type)->parts) parts.push_back(resolve(part));
+                if (std::ranges::any_of(parts, is_error)) return types_.error();
+                return types_.union_of(parts);
+            }
             case ast::TypeExpr::Kind::Typeof: {
                 const auto &of = *ast::as<ast::TypeofType>(&type);
                 if (!of.expr) return types_.error();
@@ -795,11 +817,35 @@ namespace eliz::sema {
         Scope inner(scope_);
         Scope *outer = scope_;
         scope_ = &inner;
+        const auto saved = narrowed_; // what's learned inside stays inside
 
         for (const auto &stmt : block.statements)
             if (stmt) check_statement(*stmt);
 
+        narrowed_ = saved;
         scope_ = outer;
+    }
+
+    // Inside each branch, what the condition says holds. When one branch always leaves, it also
+    // holds after the if: after if x == null { return }, x isn't null.
+    void Checker::check_if(const ast::IfStmt &if_stmt) {
+        check_condition(if_stmt.condition);
+        const Narrowing narrowing = if_stmt.condition ? narrowing_of(*if_stmt.condition) : Narrowing{};
+        const auto saved = narrowed_;
+
+        narrow(narrowing.when_true);
+        if (if_stmt.then_branch) check_block(*if_stmt.then_branch);
+        narrowed_ = saved;
+
+        narrow(narrowing.when_false);
+        if (if_stmt.else_branch) check_statement(*if_stmt.else_branch);
+        narrowed_ = saved;
+
+        const bool then_leaves = if_stmt.then_branch && always_leaves(*if_stmt.then_branch);
+        const auto *else_block = ast::as<ast::BlockStmt>(if_stmt.else_branch.get());
+        const bool else_leaves = else_block && always_leaves(*else_block);
+        if (then_leaves && !else_leaves) narrow(narrowing.when_false);
+        if (else_leaves && !then_leaves) narrow(narrowing.when_true);
     }
 
     void Checker::check_statement(const ast::Stmt &stmt) {
@@ -816,19 +862,20 @@ namespace eliz::sema {
             case ast::Stmt::Kind::Assign:
                 check_assign(*ast::as<ast::AssignStmt>(&stmt));
                 break;
-            case ast::Stmt::Kind::If: {
-                const auto *if_stmt = ast::as<ast::IfStmt>(&stmt);
-                check_condition(if_stmt->condition);
-                if (if_stmt->then_branch) check_block(*if_stmt->then_branch);
-                if (if_stmt->else_branch) check_statement(*if_stmt->else_branch);
+            case ast::Stmt::Kind::If:
+                check_if(*ast::as<ast::IfStmt>(&stmt));
                 break;
-            }
             case ast::Stmt::Kind::While: {
+                // a variable the loop sets can't be relied on, even in its condition, which runs again after
                 const auto *while_stmt = ast::as<ast::WhileStmt>(&stmt);
+                if (while_stmt->body) forget_narrowing_assigned_in(*while_stmt->body);
+                const auto saved = narrowed_;
                 check_condition(while_stmt->condition);
+                if (while_stmt->condition) narrow(narrowing_of(*while_stmt->condition).when_true);
                 ++body_.loop_depth;
                 if (while_stmt->body) check_block(*while_stmt->body);
                 --body_.loop_depth;
+                narrowed_ = saved;
                 break;
             }
             case ast::Stmt::Kind::For:
@@ -841,9 +888,12 @@ namespace eliz::sema {
                 check_return(*ast::as<ast::ReturnStmt>(&stmt));
                 break;
             case ast::Stmt::Kind::Defer: {
+                // it runs at the end of the block, when what's known here may no longer be true
                 const auto &body = ast::as<ast::DeferStmt>(&stmt)->body;
                 const bool outer_in_defer = std::exchange(body_.in_defer, true);
+                const auto saved = std::exchange(narrowed_, {});
                 if (body) check_statement(*body);
+                narrowed_ = saved;
                 body_.in_defer = outer_in_defer;
                 break;
             }
@@ -889,6 +939,7 @@ namespace eliz::sema {
 
     void Checker::check_for(const ast::ForStmt &loop) {
         if (!loop.iterable) return;
+        if (loop.body) forget_narrowing_assigned_in(*loop.body);
         const Type *type = loop.is_range() ? check_range(loop) : check_list(loop);
         const Type *position = types_.builtin("u64");
         facts_->loop_types[&loop] = LoopTypes{.value = type, .position = position};
@@ -1068,8 +1119,16 @@ namespace eliz::sema {
 
     void Checker::check_assign(const ast::AssignStmt &assign) {
         if (!assign.target || !assign.value) return;
+        // x = ... sets all of a narrowed x, so x is the whole union here; x += 1 changes the part it holds
+        const Symbol *narrowed = nullptr;
+        if (const auto *name = ast::as<ast::NameExpr>(assign.target.get()); name && name->path.size() == 1 && assign.op == TokenKind::Eq) {
+            if (const Symbol *symbol = scope_->find(name->path[0])) narrowed_.erase(symbol);
+            narrowed = narrowable(*assign.target);
+        }
         const Type *target = check_expression(*assign.target);
         const Type *value = check_expression(*assign.value, target);
+        // afterwards it's what was put in: after x = 5, x is an i32
+        if (narrowed && !is_error(value) && value != target && fits_in_union(value, target)) narrowed_[narrowed] = value;
 
         // s = ... writes s; it doesn't read what was there, so it doesn't keep s from moving earlier
         if (const auto *name = ast::as<ast::NameExpr>(assign.target.get()); name && assign.op == TokenKind::Eq) {
@@ -1159,6 +1218,9 @@ namespace eliz::sema {
     // ---- expressions --------------------------------------------------------------------------
 
     const Type *Checker::check_expression(const ast::Expr &expr, const Type *expected) {
+        // a literal going into a union becomes the part it fits: the 5 in var x @i32 | str = 5
+        if (expected && expected->kind == Type::Kind::Union)
+            expected = part_for_literal(expr, static_cast<const UnionType &>(*expected));
         const Type *type = check_by_kind(expr, expected);
         facts_->expression_types[&expr] = type;
         if (!is_error(type) && is_new_value(expr) && needs_drop(type)) facts_->temporaries.insert(&expr);
@@ -1202,6 +1264,10 @@ namespace eliz::sema {
                 return check_index(*ast::as<ast::IndexExpr>(&expr));
             case ast::Expr::Kind::Switch:
                 return check_switch(*ast::as<ast::SwitchExpr>(&expr), expected);
+            case ast::Expr::Kind::Is:
+                return check_is(*ast::as<ast::IsExpr>(&expr));
+            case ast::Expr::Kind::Else:
+                return check_else(*ast::as<ast::ElseExpr>(&expr), expected);
             case ast::Expr::Kind::If:
                 return check_if_expression(*ast::as<ast::IfExpr>(&expr), expected);
             case ast::Expr::Kind::Tuple:
@@ -1363,6 +1429,7 @@ namespace eliz::sema {
 
     const Type *Checker::check_null(const ast::NullExpr &null, const Type *expected) {
         if (expected && (expected->kind == Type::Kind::Pointer || is_error(expected))) return expected;
+        if (expected == types_.null_type()) return expected; // the empty part of a ?T
 
         if (!expected) {
             diags_.report(Diagnostic::error("untyped-null", "can't tell what type 'null' is here")
@@ -1372,8 +1439,9 @@ namespace eliz::sema {
             return types_.error();
         }
         diags_.report(Diagnostic::error("type-mismatch",
-                                        std::format("'null' is only for pointers, not '{}'", to_string(*expected)))
-                          .primary(null.span));
+                                        std::format("'null' is only for pointers and ?types, not '{}'", to_string(*expected)))
+                          .primary(null.span)
+                          .suggest(std::format("to allow it, make the type @?{}", to_string(*expected))));
         return types_.error();
     }
 
@@ -1443,6 +1511,10 @@ namespace eliz::sema {
                     body_.locals[symbol.variable].reads.push_back(
                         Body::Read{.order = order, .loop_depth = body_.loop_depth, .in_defer = body_.in_defer, .at = name.location});
                     body_.reads[&name] = {symbol.variable, order};
+                }
+                if (const auto narrowed = narrowed_.find(&symbol); narrowed != narrowed_.end()) {
+                    facts_->narrowed_reads[&name] = narrowed->second;
+                    return narrowed->second;
                 }
                 return symbol.type;
             case Symbol::Kind::Global:
@@ -1557,6 +1629,7 @@ namespace eliz::sema {
         const bool comparison = is_comparison(op);
 
         if (logical) {
+            const auto saved = narrowed_;
             for (const auto *side : {&binary.lhs, &binary.rhs}) {
                 const Type *type = check_child(*side, types_.bool_type());
                 if (*side && !is_error(type) && type != types_.bool_type())
@@ -1564,7 +1637,14 @@ namespace eliz::sema {
                                                                                spelling(op), to_string(*type)))
                                       .primary((*side)->span)
                                       .related(binary.location, "this operator"));
+                // the right side only runs when the left was true for &&, false for ||, so in
+                // x != null && x > 3 the x on the right is known not to be null
+                if (side == &binary.lhs && binary.lhs) {
+                    const Narrowing left = narrowing_of(*binary.lhs);
+                    narrow(op == TokenKind::AmpAmp ? left.when_true : left.when_false);
+                }
             }
+            narrowed_ = saved;
             return types_.bool_type();
         }
 
@@ -1588,7 +1668,20 @@ namespace eliz::sema {
 
         // == and != also work on bools, runes, pointers and strings; everything else needs numbers
         const bool equality = op == TokenKind::EqEq || op == TokenKind::BangEq;
+        if (equality && lhs == rhs && lhs->kind == Type::Kind::Union) {
+            diags_.report(Diagnostic::error("cant-compare", std::format("two '{}' can't be compared with {}", to_string(*lhs), spelling(op)))
+                              .primary(binary.location)
+                              .because("they might hold different parts")
+                              .suggest("check which part each holds first, with is or switch"));
+            return types_.bool_type();
+        }
         if (equality && lhs == rhs) return types_.bool_type();
+        // x == null, for an x that can be null
+        const auto has_null_part = [&](const Type *maybe) {
+            return maybe->kind == Type::Kind::Union && static_cast<const UnionType *>(maybe)->index_of(types_.null_type());
+        };
+        if (equality && ((lhs == types_.null_type() && has_null_part(rhs)) || (rhs == types_.null_type() && has_null_part(lhs))))
+            return types_.bool_type();
         if (equality && !is_number(lhs)) {
             diags_.report(Diagnostic::error("type-mismatch", std::format("can't compare '{}' with '{}'", to_string(*lhs),
                                                                          to_string(*rhs)))
@@ -1839,6 +1932,7 @@ namespace eliz::sema {
     }
 
     void Checker::report_unknown_member(const ast::MemberExpr &member, const Type *owner) {
+        if (owner->kind == Type::Kind::Union && report_member_of_union(member, static_cast<const UnionType &>(*owner))) return;
         auto error = Diagnostic::error("unknown-member", std::format("'{}' has no field or function '{}'", to_string(*owner),
                                                                      member.member))
                          .primary(member.member_location);
@@ -1870,10 +1964,39 @@ namespace eliz::sema {
         if (closest) {
             if (closest->location.line != 0) error.related(closest->location, std::format("'{}' is declared here", closest->name));
             error.suggest(std::format("did you mean '{}'?", closest->name), {{member.member_location, std::string(closest->name)}});
-        } else if (candidates.empty()) {
+        } else if (candidates.empty() && owner->kind != Type::Kind::Union) {
             error.because(std::format("'{}' has no fields or functions at all", to_string(*owner)));
         }
         diags_.report(std::move(error));
+    }
+
+    // s.radius on a Circle | Rect: the parts that have it, and how to get to one. False if none has it.
+    bool Checker::report_member_of_union(const ast::MemberExpr &member, const UnionType &owner) {
+        std::vector<std::string> having;
+        for (const Type *part : owner.parts) {
+            bool has = false;
+            if (part->kind == Type::Kind::Struct)
+                for (const auto &field : static_cast<const StructType *>(part)->fields) has = has || field.name == member.member;
+            if (const auto methods = methods_.find(part); methods != methods_.end())
+                for (const ast::FunctionDecl *method : methods->second) has = has || method->name == member.member;
+            if (has) having.push_back(to_string(*part));
+        }
+        if (having.empty()) return false;
+
+        const auto *name = ast::as<ast::NameExpr>(member.object.get());
+        const std::string what = name ? std::string(name->path.back()) : "it";
+        std::string list;
+        for (std::size_t i = 0; i < having.size(); ++i) {
+            if (i > 0) list += i + 1 == having.size() ? " and " : ", ";
+            list += having[i];
+        }
+        std::string why = having.size() == 1 ? std::format("only {} has it", list) : std::format("{} have it, but not the rest", list);
+        if (having.size() == owner.parts.size()) why = "every part has it, but each keeps it in its own place, so the part has to be known first";
+        diags_.report(Diagnostic::error("not-narrowed", std::format("'{}' might not have '{}'", to_string(owner), member.member))
+                          .primary(member.member_location)
+                          .because(why)
+                          .suggest(std::format("check it first with if {} is {}, or switch on it", what, having.front())));
+        return true;
     }
 
     const Type *Checker::check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
@@ -2061,9 +2184,27 @@ namespace eliz::sema {
 
     const Type *Checker::check_if_expression(const ast::IfExpr &if_expr, const Type *expected) {
         check_condition(if_expr.condition);
+        const Narrowing narrowing = if_expr.condition ? narrowing_of(*if_expr.condition) : Narrowing{};
+        const auto saved = narrowed_;
+        narrow(narrowing.when_true);
         const Type *then_type = check_child(if_expr.then_value, expected);
+        narrowed_ = saved;
+
+        narrow(narrowing.when_false);
         const Type *else_expected = expected ? expected : then_type;
         const Type *else_type = check_child(if_expr.else_value, is_error(else_expected) ? nullptr : else_expected);
+        narrowed_ = saved;
+
+        // into a union, each side only has to fit: if c { 1 } else { "one" } for an i32 | str
+        if (expected && expected->kind == Type::Kind::Union) {
+            if (if_expr.then_value) require(*if_expr.then_value, then_type, expected);
+            if (if_expr.else_value) require(*if_expr.else_value, else_type, expected);
+            if (needs_drop(expected)) {
+                if (if_expr.then_value) note_stored(*if_expr.then_value);
+                if (if_expr.else_value) note_stored(*if_expr.else_value);
+            }
+            return expected;
+        }
 
         if (is_error(then_type)) return else_type;
         if (if_expr.else_value) require(*if_expr.else_value, else_type, then_type, if_expr.then_value->span);
@@ -2389,6 +2530,11 @@ namespace eliz::sema {
     void Checker::require(const ast::Expr &expr, const Type *found, const Type *wanted,
                           std::optional<SourceLocation> wanted_from) {
         if (found == wanted || is_error(found) || is_error(wanted)) return;
+        if (fits_in_union(found, wanted)) return; // a Circle, or a Circle | Rect, where Circle | Rect | Triangle goes
+        if (found->kind == Type::Kind::Union && static_cast<const UnionType *>(found)->index_of(wanted)) {
+            report_not_narrowed(expr, found, wanted);
+            return;
+        }
 
         if (is_number(found) && is_number(wanted)) {
             warn_implicit_conversion(expr, found, wanted);
@@ -2410,6 +2556,28 @@ namespace eliz::sema {
                             .primary(expr.span, std::format("this is '{}'", to_string(*found)));
         if (wanted_from) mismatch.related(*wanted_from, std::format("'{}' because of this", to_string(*wanted)));
         diags_.report(std::move(mismatch));
+    }
+
+    bool Checker::fits_in_union(const Type *found, const Type *wanted) const {
+        if (wanted->kind != Type::Kind::Union) return false;
+        const auto &union_type = static_cast<const UnionType &>(*wanted);
+        return std::ranges::all_of(parts_of(found), [&](const Type *part) { return union_type.index_of(part).has_value(); });
+    }
+
+    // a ?i32 where an i32 is wanted: it has to be checked first
+    void Checker::report_not_narrowed(const ast::Expr &expr, const Type *found, const Type *wanted) {
+        const bool optional = static_cast<const UnionType *>(found)->index_of(types_.null_type()).has_value();
+        const auto *name = ast::as<ast::NameExpr>(&expr);
+        const std::string what = name ? std::string(name->path.back()) : "it";
+        auto error = Diagnostic::error("not-narrowed", optional ? std::format("this might be null, but it needs to be '{}'", to_string(*wanted))
+                                                                : std::format("this might not be '{}'", to_string(*wanted)))
+                         .primary(expr.span, std::format("this is '{}'", to_string(*found)));
+        if (optional) {
+            error.suggest(std::format("check it first with if {} != null, or give a fallback with {} else ...", what, what));
+        } else {
+            error.suggest(std::format("check it first with if {} is {}, or switch on it", what, to_string(*wanted)));
+        }
+        diags_.report(std::move(error));
     }
 
     // A C string becomes a str by counting its bytes up to the \0, so it's allowed, with a warning.
@@ -2538,6 +2706,9 @@ namespace eliz::sema {
             case Type::Kind::Tuple:
                 result = std::ranges::any_of(static_cast<const TupleType *>(type)->elements, [&](const Type *e) { return needs_drop(e); });
                 break;
+            case Type::Kind::Union:
+                result = std::ranges::any_of(static_cast<const UnionType *>(type)->parts, [&](const Type *p) { return needs_drop(p); });
+                break;
             case Type::Kind::Struct: {
                 const auto *structure = static_cast<const StructType *>(type);
                 result = drop_method(type) ||
@@ -2560,6 +2731,8 @@ namespace eliz::sema {
             case Type::Kind::Array: return has_own_drop(static_cast<const ArrayType *>(type)->element);
             case Type::Kind::Tuple:
                 return std::ranges::any_of(static_cast<const TupleType *>(type)->elements, [&](const Type *e) { return has_own_drop(e); });
+            case Type::Kind::Union:
+                return std::ranges::any_of(static_cast<const UnionType *>(type)->parts, [&](const Type *p) { return has_own_drop(p); });
             case Type::Kind::Struct:
                 return drop_method(type) || std::ranges::any_of(static_cast<const StructType *>(type)->fields,
                                                                 [&](const auto &field) { return has_own_drop(field.type); });
@@ -2585,6 +2758,7 @@ namespace eliz::sema {
             case ast::Expr::Kind::Tuple:
             case ast::Expr::Kind::If:
             case ast::Expr::Kind::Switch:
+            case ast::Expr::Kind::Else:
                 return true;
             case ast::Expr::Kind::InitList: {
                 const auto found = facts_->expression_types.find(&expr);
@@ -2741,6 +2915,8 @@ namespace eliz::sema {
                 case Type::Kind::Slice: return contains_type_parameter(static_cast<const SliceType *>(type)->element);
                 case Type::Kind::Tuple:
                     return std::ranges::any_of(static_cast<const TupleType *>(type)->elements, contains_type_parameter);
+                case Type::Kind::Union:
+                    return std::ranges::any_of(static_cast<const UnionType *>(type)->parts, contains_type_parameter);
                 case Type::Kind::Struct:
                     return std::ranges::any_of(static_cast<const StructType *>(type)->type_args, contains_type_parameter);
                 case Type::Kind::Function: {
@@ -2834,6 +3010,11 @@ namespace eliz::sema {
                 std::vector<const Type *> elements;
                 for (const Type *element : static_cast<const TupleType *>(type)->elements) elements.push_back(put_in(element));
                 return types_.tuple_of(std::move(elements));
+            }
+            case Type::Kind::Union: {
+                std::vector<const Type *> parts;
+                for (const Type *part : static_cast<const UnionType *>(type)->parts) parts.push_back(put_in(part));
+                return types_.union_of(parts);
             }
             case Type::Kind::Struct: {
                 const auto *structure = static_cast<const StructType *>(type);

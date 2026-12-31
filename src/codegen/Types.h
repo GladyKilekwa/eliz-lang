@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sema/Type.h"
+#include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Type.h>
@@ -12,9 +13,11 @@ namespace eliz::codegen {
     //   str and []T -> { ptr, i64 }: where the bytes or elements start, and how many there are
     //   *T -> ptr, [4]T -> [4 x T], (A, B) -> { A, B }, structs -> named structs
     //   a function value -> ptr, since it's the function's address
+    //   A | B -> { i32, [k x iN] }: which part it holds, then room for the largest part, in units
+    //   of the strictest alignment among them; null -> {}
     class TypeLowering {
     public:
-        explicit TypeLowering(llvm::LLVMContext &context) : context_(context) {}
+        TypeLowering(llvm::LLVMContext &context, const llvm::DataLayout &layout) : context_(context), layout_(layout) {}
 
         llvm::Type *lower(const sema::Type &type);
         // the type of a function itself, for declaring and calling it
@@ -22,8 +25,10 @@ namespace eliz::codegen {
 
     private:
         llvm::Type *lower_struct(const sema::StructType &type);
+        llvm::Type *lower_union(const sema::UnionType &type);
 
         llvm::LLVMContext &context_;
+        const llvm::DataLayout &layout_;
         std::unordered_map<const sema::Type *, llvm::Type *> lowered_;
     };
 } // namespace eliz::codegen

@@ -49,6 +49,8 @@ namespace eliz::sema {
         std::unordered_map<const ast::Expr *, std::uint64_t> enum_values; // Direction::North, or North in a case
         // switch name() { ... }: a new value that owns memory, kept until the switch is done
         std::unordered_set<const ast::SwitchExpr *> owned_subjects;
+        // a name read where it's narrowed: s in if s is Circle { s.radius } is the Circle inside s
+        std::unordered_map<const ast::NameExpr *, const Type *> narrowed_reads;
     };
 
     // A generic function made for one set of types: max<i32>
@@ -77,6 +79,7 @@ namespace eliz::sema {
         LoopTypes loop_types(const ast::ForStmt &loop, const Instance *in = nullptr) const;
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
+        const Type *narrowed_type(const ast::NameExpr &name, const Instance *in = nullptr) const; // null if it isn't
         const StructType *struct_type(const ast::StructDecl &decl) const;
         // the top-level declaration or method a name stands for, with aliases followed; null for
         // locals and parameters
@@ -180,6 +183,7 @@ namespace eliz::sema {
         void check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result);
         void check_statement(const ast::Stmt &stmt);
         void check_block(const ast::BlockStmt &block);
+        void check_if(const ast::IfStmt &if_stmt);
         void check_variable(const ast::Variable &variable);
         void check_assign(const ast::AssignStmt &assign);
         void check_condition(const ast::Ptr<ast::Expr> &condition);
@@ -201,6 +205,26 @@ namespace eliz::sema {
         bool is_new_value(const ast::Expr &expr) const; // made here, such as a call's result or an f-string
         bool always_returns(const ast::Stmt &stmt) const;
 
+        // ---- unions and narrowing (Unions.cpp) ----
+        // What a condition says about a variable: after if s is Circle, s is a Circle inside, and
+        // whatever else it could be in the else
+        using Narrowed = std::vector<std::pair<const Symbol *, const Type *>>;
+        struct Narrowing {
+            Narrowed when_true;
+            Narrowed when_false;
+        };
+        Narrowing narrowing_of(const ast::Expr &condition);
+        const Symbol *narrowable(const ast::Expr &expr) const; // a local or parameter, named on its own
+        const Type *current_type(const Symbol &symbol) const;  // narrowed or not
+        void narrow(const Narrowed &narrowed);
+        void forget_narrowing_assigned_in(const ast::Stmt &body); // a loop that changes a variable can't rely on it
+        const Type *without(const Type *type, const Type *removed); // the parts of type that aren't in removed
+        const Type *common_parts(const Type *type, const Type *kept); // the parts of type that are in kept
+        const Type *part_for_literal(const ast::Expr &expr, const UnionType &type);
+        const Type *check_is(const ast::IsExpr &is);
+        const Type *check_else(const ast::ElseExpr &else_expr, const Type *expected);
+        static bool always_leaves(const ast::BlockStmt &block); // ends with return, break or continue
+
         // ---- enums and switch (Switch.cpp) ----
         // What one case covers: a number, a range of them, or a string
         struct Covered {
@@ -212,10 +236,12 @@ namespace eliz::sema {
         const Type *check_switch(const ast::SwitchExpr &switch_expr, const Type *expected);
         void check_case_pattern(const ast::CasePattern &pattern, const Type *subject, std::vector<Covered> &covered);
         std::optional<Covered> check_enum_case(const ast::CasePattern &pattern, const EnumType &type);
+        std::optional<Covered> check_part_case(const ast::CasePattern &pattern, const UnionType &type);
         std::optional<Covered> check_number_case(const ast::CasePattern &pattern, const Type *subject);
         void check_case_result(const ast::SwitchCase &arm, bool gives_value, const Type *&result,
                                std::optional<SourceLocation> &result_from);
         void report_missing_cases(const ast::SwitchExpr &switch_expr, const EnumType &type, const std::vector<Covered> &covered);
+        void report_missing_parts(const ast::SwitchExpr &switch_expr, const UnionType &type, const std::vector<Covered> &covered);
         void report_unknown_enum_member(const EnumType &type, std::string_view name, SourceLocation at);
 
         // ---- expressions: each returns the expression's type; expected, if given, is the type
@@ -283,6 +309,9 @@ namespace eliz::sema {
         void warn_c_string_conversion(const ast::Expr &expr);
         void report_str_to_c_string(const ast::Expr &expr, std::optional<SourceLocation> wanted_from);
         bool is_assignable(const ast::Expr &target, const Symbol **constant) const;
+        bool fits_in_union(const Type *found, const Type *wanted) const; // every part of found is a part of wanted
+        void report_not_narrowed(const ast::Expr &expr, const Type *found, const Type *wanted);
+        bool report_member_of_union(const ast::MemberExpr &member, const UnionType &owner);
 
         Diagnostics &diags_;
         TypeContext types_;
@@ -320,6 +349,7 @@ namespace eliz::sema {
         std::set<std::pair<const Type *, const ast::InterfaceDecl *>> implementations_;
         std::unordered_map<const ast::GenericParam *, std::vector<const ast::InterfaceDecl *>> bounds_; // T: Shape
         mutable std::unordered_map<const Type *, bool> needs_drop_; // worked out once for each type
+        std::unordered_map<const Symbol *, const Type *> narrowed_; // variables narrowed at the point being checked
 
         // the function or lambda whose body is being checked
         struct Body {

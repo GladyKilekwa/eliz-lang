@@ -1,9 +1,11 @@
 #include "sema/Type.h"
 
+#include <algorithm>
 #include <charconv>
 #include <format>
 #include <limits>
 #include <system_error>
+#include <tuple>
 
 namespace eliz::sema {
     TypeContext::TypeContext() {
@@ -12,6 +14,7 @@ namespace eliz::sema {
         bool_ = keep(std::make_unique<BasicType>(Type::Kind::Bool));
         rune_ = keep(std::make_unique<BasicType>(Type::Kind::Rune));
         str_ = keep(std::make_unique<BasicType>(Type::Kind::Str));
+        null_ = keep(std::make_unique<BasicType>(Type::Kind::Null));
 
         builtins_["bool"] = bool_;
         builtins_["rune"] = rune_;
@@ -96,6 +99,40 @@ namespace eliz::sema {
         return made;
     }
 
+    namespace {
+        // The order a union's parts are kept in: by name, then by where they're declared, so it's
+        // the same on every run, and two structs named Circle in different modules stay apart
+        bool comes_before(const Type *a, const Type *b) {
+            const std::string a_name = to_string(*a);
+            const std::string b_name = to_string(*b);
+            if (a_name != b_name) return a_name < b_name;
+            const auto declared = [](const Type *type) -> SourceLocation {
+                if (type->kind == Type::Kind::Struct) return static_cast<const StructType *>(type)->decl.location;
+                if (type->kind == Type::Kind::Enum) return static_cast<const EnumType *>(type)->decl.location;
+                return {};
+            };
+            const SourceLocation a_at = declared(a);
+            const SourceLocation b_at = declared(b);
+            return std::tie(a_at.file, a_at.line, a_at.column) < std::tie(b_at.file, b_at.line, b_at.column);
+        }
+    } // namespace
+
+    const Type *TypeContext::union_of(const std::vector<const Type *> &parts) {
+        std::vector<const Type *> flat;
+        for (const Type *part : parts) {
+            for (const Type *inner : parts_of(part))
+                if (std::ranges::find(flat, inner) == flat.end()) flat.push_back(inner);
+        }
+        if (flat.size() == 1) return flat.front();
+        std::ranges::sort(flat, comes_before);
+
+        const auto found = unions_.find(flat);
+        if (found != unions_.end()) return found->second;
+        const UnionType *made = keep(std::make_unique<UnionType>(flat));
+        unions_[flat] = made;
+        return made;
+    }
+
     const FunctionType *TypeContext::function(std::vector<const Type *> params, const Type *result, bool is_variadic,
                                               bool is_c_variadic) {
         const auto key = std::tuple(params, result, is_variadic, is_c_variadic);
@@ -167,6 +204,20 @@ namespace eliz::sema {
                 return "[]" + to_string(*static_cast<const SliceType &>(type).element);
             case Type::Kind::Tuple:
                 return "(" + joined(static_cast<const TupleType &>(type).elements) + ")";
+            case Type::Kind::Null:
+                return "null";
+            case Type::Kind::Union: {
+                // i32 | null reads better as ?i32
+                const auto &parts = static_cast<const UnionType &>(type).parts;
+                const auto null_part = std::ranges::find_if(parts, [](const Type *p) { return p->kind == Type::Kind::Null; });
+                std::string text;
+                for (const Type *part : parts) {
+                    if (part->kind == Type::Kind::Null) continue;
+                    text += (text.empty() ? "" : " | ") + to_string(*part);
+                }
+                if (null_part == parts.end()) return text;
+                return parts.size() == 2 ? "?" + text : "?(" + text + ")";
+            }
             case Type::Kind::Enum:
                 return std::string(static_cast<const EnumType &>(type).decl.name);
             case Type::Kind::Struct: {

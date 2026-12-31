@@ -9,7 +9,7 @@
 namespace eliz::ast {
     // A type as written in the source (@i32, @*Point, @[4]i32, @[]i32, @Pair<A, B>, @(i32, i32), @typeof(x)).
     struct TypeExpr {
-        enum class Kind { Named, Pointer, Array, Slice, Tuple, Function, Typeof };
+        enum class Kind { Named, Pointer, Array, Slice, Tuple, Function, Typeof, Union, Optional, Null };
 
         const Kind kind;
         SourceLocation location;
@@ -55,6 +55,26 @@ namespace eliz::ast {
         std::vector<Ptr<TypeExpr>> elements;
 
         explicit TupleType(SourceLocation at) : TypeExpr(Kind, at) {}
+    };
+
+    struct UnionType : TypeExpr { // Circle | Rect
+        static constexpr auto Kind = TypeExpr::Kind::Union;
+        std::vector<Ptr<TypeExpr>> parts;
+
+        explicit UnionType(SourceLocation at) : TypeExpr(Kind, at) {}
+    };
+
+    struct OptionalType : TypeExpr { // ?i32, the same as i32 | null
+        static constexpr auto Kind = TypeExpr::Kind::Optional;
+        Ptr<TypeExpr> value;
+
+        explicit OptionalType(SourceLocation at) : TypeExpr(Kind, at) {}
+    };
+
+    struct NullType : TypeExpr { // the null in i32 | null
+        static constexpr auto Kind = TypeExpr::Kind::Null;
+
+        explicit NullType(SourceLocation at) : TypeExpr(Kind, at) {}
     };
 
     struct FunctionType : TypeExpr { // funct(i32, i32) bool

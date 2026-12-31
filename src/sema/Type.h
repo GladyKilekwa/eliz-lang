@@ -30,6 +30,8 @@ namespace eliz::sema {
             Tuple,
             Struct,
             Enum,
+            Union,
+            Null, // only as a part of a union: the nothing in @?i32, which is @i32 | null
             Function,
             TypeParameter, // the T of funct<T>, in its signature; checking a body uses the real type
         };
@@ -143,6 +145,22 @@ namespace eliz::sema {
         explicit EnumType(const ast::EnumDecl &decl) : Type(Kind), decl(decl) {}
     };
 
+    // Circle | Rect: a value that's one of its parts, with a tag saying which. The parts are kept
+    // in one order, so Circle | Rect and Rect | Circle are the same type.
+    struct UnionType : Type {
+        static constexpr auto Kind = Type::Kind::Union;
+        std::vector<const Type *> parts; // never a union itself, never repeated, at least two
+
+        // where a part is in parts, which is the number its tag holds; nullopt if it isn't one
+        std::optional<std::size_t> index_of(const Type *part) const {
+            for (std::size_t i = 0; i < parts.size(); ++i)
+                if (parts[i] == part) return i;
+            return std::nullopt;
+        }
+
+        explicit UnionType(std::vector<const Type *> parts) : Type(Kind), parts(std::move(parts)) {}
+    };
+
     struct TypeParameterType : Type {
         static constexpr auto Kind = Type::Kind::TypeParameter;
         const ast::GenericParam &param;
@@ -164,6 +182,7 @@ namespace eliz::sema {
         const Type *bool_type() const { return bool_; }
         const Type *rune() const { return rune_; }
         const Type *str() const { return str_; }
+        const Type *null_type() const { return null_; }
 
         // LLVM can't divide integers wider than this on most targets
         static constexpr unsigned max_integer_bits = 128;
@@ -178,6 +197,9 @@ namespace eliz::sema {
         const ArrayType *array_of(const Type *element, std::uint64_t length);
         const SliceType *slice_of(const Type *element);
         const TupleType *tuple_of(std::vector<const Type *> elements);
+        // Parts that are unions are opened up and repeats dropped; one part left is that part itself
+        const Type *union_of(const std::vector<const Type *> &parts);
+        const Type *optional(const Type *value) { return union_of({value, null_}); } // @?T
         const FunctionType *function(std::vector<const Type *> params, const Type *result, bool is_variadic = false,
                                      bool is_c_variadic = false);
         StructType *new_struct(const ast::StructDecl &decl);
@@ -203,6 +225,7 @@ namespace eliz::sema {
         const Type *bool_;
         const Type *rune_;
         const Type *str_;
+        const Type *null_;
         std::map<std::string, const Type *, std::less<>> builtins_; // the named ones that aren't integers
 
         // what was already made, by what it was made from
@@ -211,6 +234,7 @@ namespace eliz::sema {
         std::map<std::pair<const Type *, std::uint64_t>, const ArrayType *> arrays_;
         std::map<const Type *, const SliceType *> slices_;
         std::map<std::vector<const Type *>, const TupleType *> tuples_;
+        std::map<std::vector<const Type *>, const UnionType *> unions_;
         std::map<std::tuple<std::vector<const Type *>, const Type *, bool, bool>, const FunctionType *> functions_;
         std::map<std::pair<const ast::StructDecl *, std::vector<const Type *>>, StructType *> struct_instances_;
         std::map<const ast::GenericParam *, const TypeParameterType *> type_parameters_;
@@ -220,6 +244,12 @@ namespace eliz::sema {
     inline bool is_void(const Type *type) { return type->kind == Type::Kind::Void; }
     inline bool is_integer(const Type *type) { return type->kind == Type::Kind::Integer || type->kind == Type::Kind::Rune; }
     inline bool is_number(const Type *type) { return is_integer(type) || type->kind == Type::Kind::Float; }
+
+    // The parts a value of this type can be: a union's parts, or just the type itself
+    inline std::vector<const Type *> parts_of(const Type *type) {
+        if (type->kind == Type::Kind::Union) return static_cast<const UnionType *>(type)->parts;
+        return {type};
+    }
 
     // The width written in an integer type's name: 24 for "i24" or "u24", 0 for "i0", and the
     // largest number there is for one too big to read. Nullopt when the name isn't i or u followed

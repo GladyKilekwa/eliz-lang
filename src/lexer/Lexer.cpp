@@ -14,6 +14,7 @@ namespace eliz {
             {"if", TokenKind::If},             {"else", TokenKind::Else},     {"while", TokenKind::While},
             {"for", TokenKind::For},           {"in", TokenKind::In},
             {"switch", TokenKind::Switch},     {"case", TokenKind::Case},     {"enum", TokenKind::Enum},
+            {"is", TokenKind::Is},
             {"break", TokenKind::Break},       {"continue", TokenKind::Continue}, {"defer", TokenKind::Defer},
             {"sizeof", TokenKind::Sizeof},     {"true", TokenKind::True},     {"false", TokenKind::False},
             {"null", TokenKind::Null},
@@ -308,6 +309,7 @@ namespace eliz {
                 case '!': add(match('=') ? TokenKind::BangEq : TokenKind::Bang, start, where); break;
                 case '&': add(match('&') ? TokenKind::AmpAmp : TokenKind::Amp, start, where); break;
                 case '|': add(match('|') ? TokenKind::PipePipe : TokenKind::Pipe, start, where); break;
+                case '?': add(TokenKind::Question, start, where); break;
 
                 case '<':
                     if (match('='))

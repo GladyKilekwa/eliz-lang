@@ -35,6 +35,7 @@ namespace eliz {
         In,
         Switch,
         Case,
+        Is,
         Break,
         Continue,
         Defer,
@@ -57,6 +58,7 @@ namespace eliz {
         Semicolon,
         Dot,
         Ellipsis,
+        Question, // the ? of @?i32
         DotDot,   // 0..10
         DotDotEq, // 0..=10
         At,

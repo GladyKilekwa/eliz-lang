@@ -1,4 +1,5 @@
 #include "codegen/Types.h"
+#include <algorithm>
 
 namespace eliz::codegen {
     llvm::Type *TypeLowering::lower(const sema::Type &type) {
@@ -52,6 +53,12 @@ namespace eliz::codegen {
             }
             case sema::Type::Kind::Struct:
                 return lower_struct(static_cast<const sema::StructType &>(type));
+            case sema::Type::Kind::Union:
+                result = lower_union(static_cast<const sema::UnionType &>(type));
+                break;
+            case sema::Type::Kind::Null:
+                result = llvm::StructType::get(context_);
+                break;
         }
         lowered_[&type] = result;
         return result;
@@ -66,6 +73,19 @@ namespace eliz::codegen {
         for (const auto &field : type.fields) fields.push_back(lower(*field.type));
         structure->setBody(fields);
         return structure;
+    }
+
+    llvm::Type *TypeLowering::lower_union(const sema::UnionType &type) {
+        std::uint64_t largest = 0;
+        llvm::Align strictest(1);
+        for (const sema::Type *part : type.parts) {
+            llvm::Type *lowered = lower(*part);
+            largest = std::max<std::uint64_t>(largest, layout_.getTypeAllocSize(lowered));
+            strictest = std::max(strictest, layout_.getABITypeAlign(lowered));
+        }
+        const std::uint64_t unit = strictest.value();
+        llvm::Type *room = llvm::ArrayType::get(llvm::Type::getIntNTy(context_, static_cast<unsigned>(unit * 8)), (largest + unit - 1) / unit);
+        return llvm::StructType::get(context_, {llvm::Type::getInt32Ty(context_), room});
     }
 
     llvm::FunctionType *TypeLowering::lower_function(const sema::FunctionType &type) {

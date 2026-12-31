@@ -30,11 +30,14 @@ namespace eliz::sema {
             return value >= lowest && value <= highest;
         }
 
-        // whether a block always ends with return, break or continue, so it never reaches its end
-        bool leaves(const ast::BlockStmt &block) {
-            if (block.statements.empty() || !block.statements.back()) return false;
-            const auto kind = block.statements.back()->kind;
-            return kind == ast::Stmt::Kind::Return || kind == ast::Stmt::Kind::Break || kind == ast::Stmt::Kind::Continue;
+        // North, South and West; North, South or West; North, South, West
+        std::string join_names(const std::vector<std::string> &names, std::string_view last = " and ") {
+            std::string joined;
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                if (i > 0) joined += i + 1 == names.size() ? last : ", ";
+                joined += names[i];
+            }
+            return joined;
         }
     } // namespace
 
@@ -119,9 +122,9 @@ namespace eliz::sema {
         if (!switch_expr.subject) return types_.error();
         const Type *subject = check_expression(*switch_expr.subject);
         const bool switchable = subject->kind == Type::Kind::Integer || subject->kind == Type::Kind::Rune ||
-                                subject->kind == Type::Kind::Enum || subject == types_.str();
+                                subject->kind == Type::Kind::Enum || subject->kind == Type::Kind::Union || subject == types_.str();
         if (!is_error(subject) && !switchable) {
-            diags_.report(Diagnostic::error("cant-switch", std::format("a switch picks by an integer, rune, str or enum, and this is '{}'",
+            diags_.report(Diagnostic::error("cant-switch", std::format("a switch picks by an integer, rune, str, enum or union, and this is '{}'",
                                                                        to_string(*subject)))
                               .primary(switch_expr.subject->span)
                               .suggest("compare it with if and else if instead"));
@@ -140,6 +143,10 @@ namespace eliz::sema {
         std::vector<Covered> covered;
         const ast::SwitchCase *else_case = nullptr;
 
+        // switch shape { case Circle { shape.radius } }: inside a case, the subject is the part it names
+        const auto *union_subject = subject->kind == Type::Kind::Union ? static_cast<const UnionType *>(subject) : nullptr;
+        const Symbol *narrowed = union_subject ? narrowable(*switch_expr.subject) : nullptr;
+
         for (const auto &arm : switch_expr.cases) {
             if (else_case) {
                 diags_.report(Diagnostic::error("after-else", "nothing can come after else")
@@ -149,12 +156,32 @@ namespace eliz::sema {
             } else if (arm.is_else()) {
                 else_case = &arm;
             }
+            const std::size_t covered_before = covered.size();
             for (const auto &pattern : arm.patterns) check_case_pattern(pattern, subject, covered);
+
+            const auto saved = narrowed_;
+            if (narrowed) {
+                std::vector<const Type *> parts;
+                if (arm.is_else()) {
+                    for (std::size_t i = 0; i < union_subject->parts.size(); ++i) {
+                        const auto index = static_cast<__int128>(i);
+                        if (std::ranges::none_of(covered, [&](const Covered &c) { return c.from == index; }))
+                            parts.push_back(union_subject->parts[i]);
+                    }
+                } else {
+                    for (std::size_t i = covered_before; i < covered.size(); ++i)
+                        parts.push_back(union_subject->parts[static_cast<std::size_t>(covered[i].from)]);
+                }
+                if (!parts.empty()) narrowed_[narrowed] = types_.union_of(parts);
+            }
             check_case_result(arm, gives_value, result, result_from);
+            narrowed_ = saved;
         }
 
         if (subject->kind == Type::Kind::Enum && !else_case) {
             report_missing_cases(switch_expr, static_cast<const EnumType &>(*subject), covered);
+        } else if (union_subject && !else_case) {
+            report_missing_parts(switch_expr, *union_subject, covered);
         } else if (gives_value && !else_case && !is_error(subject)) {
             diags_.report(Diagnostic::error("missing-else", "a switch that gives a value needs an else")
                               .primary(switch_expr.closing_brace)
@@ -170,7 +197,9 @@ namespace eliz::sema {
         if (!pattern.value || is_error(subject)) return;
 
         std::optional<Covered> found;
-        if (subject->kind == Type::Kind::Enum) {
+        if (subject->kind == Type::Kind::Union) {
+            found = check_part_case(pattern, static_cast<const UnionType &>(*subject));
+        } else if (subject->kind == Type::Kind::Enum) {
             found = check_enum_case(pattern, static_cast<const EnumType &>(*subject));
         } else if (subject == types_.str()) {
             const Type *type = check_expression(*pattern.value, subject);
@@ -245,6 +274,39 @@ namespace eliz::sema {
         return Covered{.from = number, .to = number, .location = value.span};
     }
 
+    // case Circle, case null: one of the union's parts, by its type
+    std::optional<Checker::Covered> Checker::check_part_case(const ast::CasePattern &pattern, const UnionType &type) {
+        const ast::Expr &value = *pattern.value;
+        const Type *part = nullptr;
+        if (value.kind == ast::Expr::Kind::Null) {
+            part = types_.null_type();
+        } else if (const auto *name = ast::as<ast::NameExpr>(&value); name && name->generic_args.empty()) {
+            ast::NamedType named(name->location);
+            named.path = name->path;
+            part = resolve_named_type(named);
+            if (is_error(part)) return std::nullopt;
+        }
+
+        if (!part || pattern.range_end) {
+            diags_.report(Diagnostic::error("case-not-a-type", std::format("a case on '{}' names one of its types", to_string(type)))
+                              .primary(pattern.range_end ? pattern.range_end->span : value.span)
+                              .suggest(std::format("write the type, like case {}", to_string(*type.parts.front()))));
+            return std::nullopt;
+        }
+        const auto index = type.index_of(part);
+        if (!index) {
+            std::vector<std::string> names;
+            for (const Type *candidate : type.parts) names.push_back(to_string(*candidate));
+            diags_.report(Diagnostic::error("not-a-part", std::format("'{}' isn't one of the types in '{}'", to_string(*part), to_string(type)))
+                              .primary(value.span)
+                              .because(std::format("it can only be {}", join_names(names, " or "))));
+            return std::nullopt;
+        }
+        facts_->expression_types[&value] = part;
+        const auto number = static_cast<__int128>(*index);
+        return Covered{.from = number, .to = number, .location = value.span};
+    }
+
     // case 3, case -1, case 'a', case 1..=5
     std::optional<Checker::Covered> Checker::check_number_case(const ast::CasePattern &pattern, const Type *subject) {
         const auto number_of = [&](const ast::Expr &expr) -> std::optional<__int128> {
@@ -287,7 +349,7 @@ namespace eliz::sema {
                                     std::optional<SourceLocation> &result_from) {
         if (arm.body) {
             check_block(*arm.body);
-            if (gives_value && !leaves(*arm.body)) {
+            if (gives_value && !always_leaves(*arm.body)) {
                 diags_.report(Diagnostic::error("case-needs-value", "this case gives no value")
                                   .primary(arm.location)
                                   .because("the switch is used as a value, so every case has to give one")
@@ -317,22 +379,33 @@ namespace eliz::sema {
     }
 
     void Checker::report_missing_cases(const ast::SwitchExpr &switch_expr, const EnumType &type, const std::vector<Covered> &covered) {
-        std::vector<std::string_view> missing;
+        std::vector<std::string> missing;
         for (const auto &member : type.members) {
             const auto number = static_cast<__int128>(member.value);
             const bool handled = std::ranges::any_of(covered, [&](const Covered &c) { return c.from <= number && number <= c.to; });
-            if (!handled) missing.push_back(member.name);
+            if (!handled) missing.emplace_back(member.name);
         }
         if (missing.empty()) return;
 
-        std::string names;
-        for (std::size_t i = 0; i < missing.size(); ++i) {
-            if (i > 0) names += i + 1 == missing.size() ? " and " : ", ";
-            names += missing[i];
-        }
+        const std::string names = join_names(missing);
         diags_.report(Diagnostic::error("missing-case", std::format("this switch doesn't handle {}", names))
                           .primary(switch_expr.subject->span, std::format("a '{}'", type.decl.name))
                           .because("a switch on an enum handles every member, so adding one shows each switch to update")
-                          .suggest(std::format("add case {}, or an else", names)));
+                          .suggest(std::format("add case {}, or an else", join_names(missing, ", "))));
+    }
+
+    void Checker::report_missing_parts(const ast::SwitchExpr &switch_expr, const UnionType &type, const std::vector<Covered> &covered) {
+        std::vector<std::string> missing;
+        for (std::size_t i = 0; i < type.parts.size(); ++i) {
+            const auto index = static_cast<__int128>(i);
+            if (std::ranges::none_of(covered, [&](const Covered &c) { return c.from == index; })) missing.push_back(to_string(*type.parts[i]));
+        }
+        if (missing.empty()) return;
+
+        const std::string names = join_names(missing);
+        diags_.report(Diagnostic::error("missing-case", std::format("this switch doesn't handle {}", names))
+                          .primary(switch_expr.subject->span, std::format("this is '{}'", to_string(type)))
+                          .because("a switch on a union handles every type it can be")
+                          .suggest(std::format("add case {}, or an else", join_names(missing, ", "))));
     }
 } // namespace eliz::sema

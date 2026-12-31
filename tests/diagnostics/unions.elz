@@ -1,0 +1,45 @@
+struct Circle { radius @f64 }
+struct Rect { w @f64, h @f64 }
+struct Triangle { base @f64 }
+alias Shape = @Circle | Rect
+
+funct find(n @i32) @?i32 = null
+
+funct main() {
+    var s @Shape = @Circle { radius: 1.0 }
+    const r = s.radius
+    const f = find(1)
+    const g @i32 = f
+    const same = s == s
+    var p @?*i32 = null
+    var n @i32 = null
+    const h = 3 else 4
+    const k = find(2) else { println("no") }
+    if 5 is i32 { }
+    switch s {
+        case Triangle { }
+        case 3 { }
+    }
+}
+
+funct early(x @?i32) @i32 {
+    if x == null { return 0 }
+    return x
+}
+
+funct later(x @?i32) @i32 {
+    if x == null { println("none") }
+    return x
+}
+
+funct in_loop(x @?i32) {
+    var y = x
+    while y != null {
+        const z @i32 = y
+        y = find(z)
+    }
+    for i in 0..3 {
+        if y != null { y = null }
+        const w @i32 = y
+    }
+}
