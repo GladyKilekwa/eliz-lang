@@ -30,6 +30,10 @@ namespace eliz {
                     options.dump_tokens = true;
                 } else if (arg == "dump-ast") {
                     options.dump_ast = true;
+                } else if (arg == "no-prelude") {
+                    options.prelude = false;
+                } else if (arg == "lib") {
+                    options.library = true;
                 } else if (arg == "ascii") {
                     console::force_ascii(); // right away: warnings about later flags are drawn too
                 } else if (arg == "") {
@@ -52,6 +56,10 @@ namespace eliz {
                         continue;
                     } else if (arg == "run") {
                         options.command = Command::Run;
+                    } else if (arg == "new") {
+                        options.command = Command::New;
+                    } else if (arg == "init") {
+                        options.command = Command::Init;
                     } else if (arg == "help") {
                         options.command = Command::Help;
                     } else {
@@ -84,6 +92,8 @@ namespace eliz {
         std::map<std::string_view, std::string_view> commands{
             {"build", "Build the file into an execiutable"},
             {"run", "Build and run the file"},
+            {"new", "Create a package in a new folder: eliz new <name> [--lib]"},
+            {"init", "Make the current folder a package [--lib]"},
             {"help", "Show help for a command"}
         };
 

@@ -97,7 +97,9 @@ namespace eliz {
         void set_highlighter(Highlighter highlighter) { highlighter_ = std::move(highlighter); }
         void clear(); // forgets everything reported so far, without printing it
 
-        void add_source(std::string_view file, std::string_view text); // keeps a copy, for showing lines
+        // Keeps a copy, for showing lines. Returns its copy of the name, which lives as long as this
+        // object, so a SourceLocation can point at it.
+        std::string_view add_source(std::string_view file, std::string_view text);
         std::string_view source(std::string_view file) const;           // empty if it was never added
 
         // "✖ build failed: 2 errors, 1 warning" or "▲ built with 1 warning"; nothing if there were none

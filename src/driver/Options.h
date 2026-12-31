@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace eliz {
-    enum class Command { None, Build, Run, Help, Version };
+    enum class Command { None, Build, Run, New, Init, Help, Version };
 
     struct Options {
         Command command = Command::None;
@@ -16,6 +16,8 @@ namespace eliz {
         std::vector<std::string> inputs; // the .elz files
         std::string output;              // -o
         std::vector<std::string> program_args; // eliz run main.elz -- these
+        bool library = false;            // eliz new --lib
+        bool prelude = true;             // off with --no-prelude, or prelude = false in eliz.toml
         bool dump_tokens = false;
         bool dump_ast = false;
     };

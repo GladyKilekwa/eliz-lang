@@ -13,8 +13,9 @@ namespace eliz {
         return nullptr;
     }
 
-    void Diagnostics::add_source(std::string_view file, std::string_view text) {
-        sources_.insert_or_assign(std::string(file), std::string(text));
+    std::string_view Diagnostics::add_source(std::string_view file, std::string_view text) {
+        const auto [stored, added] = sources_.insert_or_assign(std::string(file), std::string(text));
+        return stored->first;
     }
 
     std::string_view Diagnostics::source(std::string_view file) const {
@@ -58,7 +59,10 @@ namespace eliz {
     void Diagnostics::print(const Diagnostic &diagnostic, std::string_view counter) const {
         const auto *at = diagnostic.primary_location();
         const auto text = at ? source(at->file) : std::string_view();
-        console::print(Stream::Err, render(diagnostic, text, highlighter_, counter));
+        // the highlighter knows Eliz, so other files, such as eliz.toml, are shown plain
+        const bool is_eliz = at && at->file.ends_with(".elz");
+        const Highlighter plain;
+        console::print(Stream::Err, render(diagnostic, text, is_eliz ? highlighter_ : plain, counter));
     }
 
     void Diagnostics::print_summary() const {
