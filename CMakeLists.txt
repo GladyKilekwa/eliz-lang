@@ -156,6 +156,7 @@ endif()
 # tests/diagnostics/*.elz must give exactly the messages in <name>.err.
 # tests/stops/*.elz must build, then stop with exit code 1 and the error output in <name>.err.
 # examples/*.elz with a main must run and exit with 0.
+# docs/*.md: each ```eliz example must build cleanly.
 # Files in their subfolders are helpers to import, not tests.
 # ELIZ_UPDATE=1 ctest --preset debug rewrites the expected files.
 enable_testing()
@@ -167,6 +168,17 @@ foreach(_kind run diagnostics stops)
             COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DKIND=${_kind} -DTEST=${_test}
                 -P ${CMAKE_SOURCE_DIR}/tests/check.cmake)
     endforeach()
+endforeach()
+
+# docs/*.md: every ```eliz example must build without errors or warnings
+file(GLOB _docs CONFIGURE_DEPENDS docs/*.md)
+foreach(_doc ${_docs})
+    get_filename_component(_name ${_doc} NAME_WE)
+    set(_out ${CMAKE_BINARY_DIR}/docs/${_name})
+    file(MAKE_DIRECTORY ${_out})
+    add_test(NAME docs/${_name}
+        COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DDOC=${_doc} -DOUT=${_out}
+            -P ${CMAKE_SOURCE_DIR}/tests/check_docs.cmake)
 endforeach()
 
 file(GLOB _examples CONFIGURE_DEPENDS examples/*.elz)

@@ -2,6 +2,8 @@
 
 Eliz is a programming language. The compiler is written in C++23 with LLVM 23.
 
+[docs/tour.md](docs/tour.md) shows the whole language through short examples.
+
 ## Building
 
 | Platform | Once | Then |
@@ -26,5 +28,6 @@ The **clangd** extension gives C++ completion and errors, from `build/debug/comp
 
 ## Other folders
 
+- `docs/`: the language tour; `ctest` builds every example in it.
 - `editors/vscode/`: the VS Code extension.
 - `legacy/`: the original compiler, kept for reference; its history is in git.
