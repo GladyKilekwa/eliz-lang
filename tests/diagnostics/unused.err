@@ -3,11 +3,10 @@
 │ 4 │     const result = save()
 │   │           ━━━━━━
 │
-╰ try: call it _ if it's there on purpose, or remove it
-  4 │ -     const result = save()
-    │             ^^^^^^
-  4 │ +     const _ = save()
-    │             ^
+├ try: call it _result if it's unused on purpose
+│ 4 │ +     const _result = save()
+│   │             ^
+╰ try: remove it if it isn't needed
 
 
 ╭─ [warning] 2/2  'first' is never used [never-used]                            unused.elz:8:10
@@ -15,10 +14,9 @@
 │ 8 │     var (first, second) = (1, 2)
 │   │          ━━━━━
 │
-╰ try: call it _ if it's there on purpose, or remove it
-  8 │ -     var (first, second) = (1, 2)
-    │            ^^^^^
-  8 │ +     var (_, second) = (1, 2)
-    │            ^
+├ try: call it _first if it's unused on purpose
+│ 8 │ +     var (_first, second) = (1, 2)
+│   │            ^
+╰ try: remove it if it isn't needed
 
 ▲ built with 2 warnings

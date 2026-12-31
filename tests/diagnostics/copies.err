@@ -78,11 +78,10 @@
 │ 40 │     const c = @Count { word, times }
 │    │           ━
 │
-╰ try: call it _ if it's there on purpose, or remove it
-  40 │ -     const c = @Count { word, times }
-     │             ^
-  40 │ +     const _ = @Count { word, times }
-     │             ^
+├ try: call it _c if it's unused on purpose
+│ 40 │ +     const _c = @Count { word, times }
+│    │             ^
+╰ try: remove it if it isn't needed
 
 
 ╭─ [warning] 9/9  'word' is copied here [implicit-copy]                         copies.elz:40:24

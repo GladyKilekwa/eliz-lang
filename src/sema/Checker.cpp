@@ -3536,11 +3536,14 @@ namespace eliz::sema {
         });
         for (const ast::Variable *variable : unused) {
             if (!warned_unchanged_.insert(variable).second) continue;
-            SourceLocation name = variable->name_location;
-            name.length = static_cast<std::uint32_t>(variable->name.size());
+            // _name, not _: const _ = f() drops the value at once, and _name keeps it to the end
+            SourceLocation start_of_name = variable->name_location;
+            start_of_name.length = 0;
             diags_.report(Diagnostic::warning("never-used", std::format("'{}' is never used", variable->name))
                               .primary(variable->name_location)
-                              .suggest("call it _ if it's there on purpose, or remove it", {Edit{name, "_"}}));
+                              .suggest(std::format("call it _{} if it's unused on purpose", variable->name),
+                                       {Edit{start_of_name, "_"}})
+                              .suggest("remove it if it isn't needed"));
         }
 
         for (const auto &[variable, keyword] : body_.vars) {
