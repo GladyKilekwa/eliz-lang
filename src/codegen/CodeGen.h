@@ -155,6 +155,14 @@ namespace eliz::codegen {
         // A function from the C library, such as strlen, declared the first time it's needed
         llvm::FunctionCallee c_function(std::string_view name, llvm::Type *result, std::vector<llvm::Type *> params);
         llvm::Function *str_equal(); // made the first time a == compares two str
+        const sema::InterfaceType *interface_place(const sema::Type &from, const sema::Type &to) const;
+        llvm::Value *keep_as_interface(llvm::Value *value, const sema::Type &from, const sema::Type &to, bool lent);
+        llvm::Value *emit_argument(const ast::Expr &arg, const sema::Type &param);
+        llvm::FunctionType *interface_method_type(const sema::FunctionType &type);
+        llvm::Constant *interface_table(const sema::Type &from, const sema::InterfaceType &interface);
+        llvm::Value *emit_interface_call(const ast::CallExpr &call, std::size_t index);
+        void drop_interface(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::InterfaceType &type);
+        llvm::Value *copy_interface(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *value);
         llvm::Value *emit_equality(const ast::BinaryExpr &binary, const sema::Type &lhs_type, const sema::Type &rhs_type);
         llvm::Function *equal_function(const sema::Type &type);
         llvm::Function *enum_names(const sema::Type &type); // a member's name, for f"{direction}"
@@ -230,6 +238,7 @@ namespace eliz::codegen {
         std::unordered_map<const sema::Type *, llvm::Function *> drop_functions_;
         std::unordered_map<const sema::Type *, llvm::Function *> copy_functions_;
         std::unordered_map<const sema::Type *, llvm::Function *> equal_functions_;
+        std::map<std::pair<const sema::Type *, const sema::InterfaceType *>, llvm::Constant *> interface_tables_;
         std::unordered_map<const sema::Type *, llvm::Function *> format_functions_;
         std::unordered_map<const ast::Decl *, std::string> name_prefixes_; // app. or io., for instances' names
         const sema::Instance *instance_ = nullptr; // the generic instance being generated

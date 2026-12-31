@@ -456,6 +456,42 @@ funct main() {
 }
 ```
 
+An interface is also a type of its own. A `Shape` holds any type that is one, and calls that
+type's functions, so one List can hold squares and circles, and other modules can add more kinds:
+
+```eliz
+interface Shape {
+    funct area(self) @f64
+    funct to_text(self) @str      // with this, a Shape can go in an f-string
+}
+
+struct Square { side @f64 }
+struct Circle { radius @f64 }
+
+extend Square: Shape {
+    funct area(self) @f64 = self.side * self.side
+    funct to_text(self) @str = f"square {self.side}"
+}
+
+extend Circle: Shape {
+    funct area(self) @f64 = 3.14159 * self.radius * self.radius
+    funct to_text(self) @str = f"circle {self.radius}"
+}
+
+funct main() {
+    var shapes @List<Shape> = List::new()
+    shapes.push(@Square { side: 2.0 })
+    shapes.push(@Circle { radius: 1.0 })
+    for s in shapes {
+        println(f"{s}: {s.area():.2}")
+    }
+}
+```
+
+A union says exactly which types a value can be, and a switch on one must handle each. An
+interface leaves that open. Two Shapes can't be compared with `==`, as they may hold different
+types.
+
 The types are worked out from the arguments, or from where the result is kept. When nothing says,
 they can be written: `largest!<i64>(1, 2)`, or `@List<str>::new()`.
 

@@ -1,0 +1,64 @@
+╭─ [error] 1/7  's' can't change, but 'grow' changes it [assign-to-const]       interface_values.elz:32:5
+│
+│  5 │     funct grow(&self, by @f64)
+│    │                ─ &self: it changes the value it's called on
+│  ⋮ │ 
+│ 31 │     const s @Shape = @Square { side: 1.0 }
+│    │           ─ declared with const here
+│ 32 │     s.grow(1.0)
+│    │     ━
+╰─
+
+
+╭─ [error] 2/7  expected 'Shape' but found 'Plain' [type-mismatch]              interface_values.elz:33:22
+│
+│ 33 │     const t @Shape = @Plain { x: 1 }
+│    │                      ━━━━━━━━━━━━━━━ this is 'Plain'
+│    │              ───── 'Shape' because of this
+│
+├ why: 'Plain' isn't a 'Shape'
+╰ try: implement it: extend Plain: Shape { ... }
+
+
+╭─ [error] 3/7  two 'Shape' can't be compared with == [cant-compare]            interface_values.elz:34:20
+│
+│ 34 │     const same = s == s
+│    │                    ━━
+│
+╰ why: a 'Shape' can hold any type that is one, and two of them may not hold the same type
+
+
+╭─ [error] 4/7  'Shape' can't go in an f-string [cant-format]                   interface_values.elz:35:16
+│
+│ 35 │     println(f"{s}")
+│    │                ━ this is 'Shape'
+│
+├ why: what a 'Shape' holds could be any type that is one
+╰ try: add funct to_text(self) @str to Shape, so each type says how it looks
+
+
+╭─ [error] 5/7  'Key' is only for bounds, not a type [interface-as-type]        interface_values.elz:36:14
+│
+│ 36 │     const k @map::Key = 1
+│    │              ━━━━━━━━
+│
+├ why: a key is a number, bool, rune, str or enum
+╰ try: take any type that is one: funct<T: Key>(value @T)
+
+
+╭─ [error] 6/7  'Shape' has no function 'unit' [unknown-member]                 interface_values.elz:37:17
+│
+│ 37 │     const u = s.unit()
+│    │                 ━━━━
+│
+╰ why: it doesn't take self, so it belongs to each type, not to a value
+
+
+╭─ [error] 7/7  a 'Handle' can't be kept as a 'Shape' [cant-copy]               interface_values.elz:38:22
+│
+│ 38 │     const h @Shape = @Handle { fd: 1 }
+│    │                      ━━━━━━━━━━━━━━━━━
+│
+╰ why: a 'Shape' can be copied, and 'Handle' has its own drop, with no funct copy(self)
+
+✖ build failed: 7 errors

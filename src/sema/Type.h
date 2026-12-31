@@ -34,6 +34,7 @@ namespace eliz::sema {
             Null, // only as a part of a union: the nothing in @?i32, which is @i32 | null
             Function,
             TypeParameter, // the T of funct<T>, in its signature; checking a body uses the real type
+            Interface,     // any struct that implements it, kept with a table of its functions
         };
 
         const Kind kind;
@@ -165,6 +166,14 @@ namespace eliz::sema {
             : Type(Kind), parts(std::move(parts)), errors(std::move(errors)) {}
     };
 
+    // @Shape: a value of any type that implements Shape. Its methods are found at run time.
+    struct InterfaceType : Type {
+        static constexpr auto Kind = Type::Kind::Interface;
+        const ast::InterfaceDecl &decl;
+
+        explicit InterfaceType(const ast::InterfaceDecl &decl) : Type(Kind), decl(decl) {}
+    };
+
     struct TypeParameterType : Type {
         static constexpr auto Kind = Type::Kind::TypeParameter;
         const ast::GenericParam &param;
@@ -211,6 +220,7 @@ namespace eliz::sema {
                                      bool is_c_variadic = false);
         StructType *new_struct(const ast::StructDecl &decl);
         EnumType *new_enum(const ast::EnumDecl &decl);
+        const InterfaceType *interface(const ast::InterfaceDecl &decl);
         // Pair<i32, f64>: made once for each set of types. made is false when it already existed,
         // so its fields are filled in only the first time.
         StructType *struct_instance(const ast::StructDecl &decl, const std::vector<const Type *> &args, bool &made);
@@ -238,6 +248,7 @@ namespace eliz::sema {
         // what was already made, by what it was made from
         std::map<std::pair<unsigned, bool>, const IntegerType *> integers_;
         std::map<const Type *, const PointerType *> pointers_;
+        std::map<const ast::InterfaceDecl *, const InterfaceType *> interfaces_;
         std::map<std::pair<const Type *, std::uint64_t>, const ArrayType *> arrays_;
         std::map<const Type *, const SliceType *> slices_;
         std::map<std::vector<const Type *>, const TupleType *> tuples_;

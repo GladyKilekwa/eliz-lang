@@ -1323,6 +1323,7 @@ namespace eliz::codegen {
         }
 
         if (const auto *parts = checker_.union_call(call, instance_)) return emit_union_call(call, *parts);
+        if (const auto index = checker_.interface_call(call, instance_)) return emit_interface_call(call, *index);
 
         // p.move(1, 2): the value before the dot is self
         if (const ast::FunctionDecl *method = method_called(call)) {
@@ -1388,7 +1389,7 @@ namespace eliz::codegen {
         for (std::size_t i = 0; i < call.args.size() && i < fixed; ++i) {
             const Type &param = *function.params[first_param + i];
             if (for_c && param.kind == Type::Kind::Function) values.push_back(c_callback(*call.args[i]));
-            else values.push_back(emit_value_as(*call.args[i], param));
+            else values.push_back(emit_argument(*call.args[i], param));
         }
 
         // sum(1, 2, 3) with nums ...@i32: the extras go in an array, and nums is a slice of it
@@ -1396,7 +1397,7 @@ namespace eliz::codegen {
             const auto &slice = static_cast<const sema::SliceType &>(*function.params.back());
             std::vector<llvm::Value *> extras;
             for (std::size_t i = fixed; i < call.args.size(); ++i) {
-                extras.push_back(emit_value_as(*call.args[i], *slice.element));
+                extras.push_back(emit_argument(*call.args[i], *slice.element));
             }
             values.push_back(make_slice(*slice.element, extras));
         }
@@ -1801,6 +1802,7 @@ namespace eliz::codegen {
             case Type::Kind::Array:
             case Type::Kind::Tuple:
             case Type::Kind::Struct:
+            case Type::Kind::Interface:
                 builder_.CreateCall(format_function(type), {text_builder, value});
                 return;
             case Type::Kind::Enum: // its member's name
@@ -1868,6 +1870,24 @@ namespace eliz::codegen {
             llvm::Value *stored = builder_.CreateGlobalString(text, "text", 0, module_.get());
             builder_.CreateCall(builder_method("add"), {text_builder, make_str(stored, builder_.getInt64(text.size()))});
         };
+
+        // a Shape with funct to_text(self) @str: whatever it holds says how it looks
+        if (type.kind == Type::Kind::Interface) {
+            const auto &interface = static_cast<const sema::InterfaceType &>(type);
+            const auto methods = sema::Checker::interface_methods(interface.decl);
+            const auto to_text = std::ranges::find_if(methods, [](const ast::FunctionDecl *m) { return m->name == "to_text"; });
+            const auto &shape = static_cast<const sema::FunctionType &>(*type_of(**to_text));
+            llvm::Value *table = builder_.CreateExtractValue(value, 1);
+            const auto index = static_cast<std::uint64_t>(2 + (to_text - methods.begin())); // after drop and copy
+            llvm::Value *call = builder_.CreateLoad(pointer, builder_.CreateConstInBoundsGEP1_64(pointer, table, index));
+            llvm::Value *shown = builder_.CreateCall(interface_method_type(shape), call, {builder_.CreateExtractValue(value, 0)});
+            builder_.CreateCall(builder_method("add"), {text_builder, shown});
+            llvm::AllocaInst *held = builder_.CreateAlloca(shown->getType());
+            builder_.CreateStore(shown, held);
+            drop(held, *shape.result);
+            builder_.CreateRetVoid();
+            return function;
+        }
 
         if (const auto text = type.kind == Type::Kind::Struct ? checker_.text_method(&type) : std::nullopt) {
             llvm::Function *to_text = text->instance ? instance_functions_.at(text->instance) : functions_.at(text->method);
@@ -2084,6 +2104,9 @@ namespace eliz::codegen {
             case Type::Kind::Union:
                 drop_union(build, function, address, static_cast<const sema::UnionType &>(type));
                 break;
+            case Type::Kind::Interface:
+                drop_interface(build, function, address, static_cast<const sema::InterfaceType &>(type));
+                break;
             case Type::Kind::Function: {
                 // one user fewer of what a lambda took; the last one frees it
                 auto *free_it = llvm::BasicBlock::Create(context_, "last", function);
@@ -2182,6 +2205,9 @@ namespace eliz::codegen {
             }
             case Type::Kind::Union:
                 value = copy_union(build, function, address, static_cast<const sema::UnionType &>(type));
+                break;
+            case Type::Kind::Interface:
+                value = copy_interface(build, function, value);
                 break;
             case Type::Kind::Function: {
                 // a copy is one more user of the same things
@@ -2312,6 +2338,7 @@ namespace eliz::codegen {
 
     llvm::Value *CodeGen::convert(llvm::Value *value, const Type &from, const Type &to) {
         if (&from == &to) return value;
+        if (interface_place(from, to)) return keep_as_interface(value, from, to, false);
         if (to.kind == Type::Kind::Union) {
             const auto &into = static_cast<const sema::UnionType &>(to);
             if (from.kind == Type::Kind::Union) return convert_union(value, static_cast<const sema::UnionType &>(from), into);

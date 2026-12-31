@@ -1,0 +1,65 @@
+// An interface as a type: a Shape holds any type that is one, and calls its functions
+
+interface Shape {
+    funct area(self) @f64
+    funct name(self) @str
+    funct grow(&self, by @f64)
+    funct to_text(self) @str
+}
+
+struct Square { side @f64 }
+struct Circle { radius @f64, label @str }
+
+extend Square: Shape {
+    funct area(self) @f64 = self.side * self.side
+    funct name(self) @str = "square"
+    funct grow(&self, by @f64) { self.side += by }
+    funct to_text(self) @str = f"[{self.side}]"
+}
+
+extend Circle: Shape {
+    funct area(self) @f64 = 3.0 * self.radius * self.radius
+    funct name(self) @str = f"circle {self.label}"
+    funct grow(&self, by @f64) { self.radius += by }
+    funct to_text(self) @str = f"({self.radius})"
+}
+
+funct describe(s @Shape) @str = f"{s.name()}: {s.area()}"
+
+funct biggest(shapes @[]Shape) @?Shape {
+    var best @?Shape = null
+    var best_area = 0.0
+    for s in shapes {
+        if s.area() > best_area {
+            best = s.copy()
+            best_area = s.area()
+        }
+    }
+    return best
+}
+
+funct make(round @bool) @Shape {
+    if round { return @Circle { radius: 1.0, label: "made".to_upper() } }
+    return @Square { side: 2.0 }
+}
+
+funct main() {
+    println(describe(@Square { side: 3.0 }))
+    const c = @Circle { radius: 2.0, label: "big".to_upper() }
+    println(describe(c))
+    var shapes @List<Shape> = List::new()
+    shapes.push(@Square { side: 1.0 })
+    shapes.push(c)
+    shapes.push(make(true))
+    var one @Shape = make(false)
+    one.grow(1.0)
+    println(describe(one))
+    shapes.push(one)
+    for s in shapes { println(describe(s)) }
+    const best = biggest(shapes.all()) else { return }
+    println(f"biggest: {describe(best)}")
+    var copied = shapes.copy()
+    copied[0].grow(10.0)
+    println(f"{describe(copied[0])} {describe(shapes[0])}")
+    println(f"{shapes} {copied[1]}")
+}

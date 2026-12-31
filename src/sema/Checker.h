@@ -76,6 +76,7 @@ namespace eliz::sema {
         std::unordered_map<const ast::SliceExpr *, LoopSource> slice_sources; // names[1..3], the same
         // s.area() on a Circle | Rect: each part's own area, in the union's order
         std::unordered_map<const ast::CallExpr *, std::vector<PartMethod>> union_calls;
+        std::unordered_map<const ast::CallExpr *, std::size_t> interface_calls; // s.area() on a Shape: area's place in Shape
         std::unordered_map<const ast::Expr *, Store> stores; // a variable, field or element stored elsewhere
         // new values that own memory and aren't stored anywhere: dropped after their statement
         std::unordered_set<const ast::Expr *> temporaries;
@@ -125,6 +126,13 @@ namespace eliz::sema {
         static std::string_view element_field(const ast::InitListExpr &list, std::size_t i, const StructType &type);
         std::optional<StructMethod> text_method(const Type *type) const;
         std::optional<StructMethod> copy_method(const Type *type) const;
+        // a Square kept as a Shape: Square's function for each of Shape's that takes self, in order
+        const std::vector<StructMethod> &interface_table(const Type *type, const InterfaceType &interface) const;
+        bool has_interface_table(const Type *type, const InterfaceType &interface) const {
+            return interface_tables_.contains({type, &interface.decl});
+        }
+        std::optional<std::size_t> interface_call(const ast::CallExpr &call, const Instance *in = nullptr) const;
+        static std::vector<const ast::FunctionDecl *> interface_methods(const ast::InterfaceDecl &interface);
         const std::vector<PartMethod> *union_call(const ast::CallExpr &call, const Instance *in = nullptr) const;
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
@@ -270,6 +278,9 @@ namespace eliz::sema {
                                   std::optional<SourceLocation> used_again);
         bool has_own_drop(const Type *type) const; // it or something in it has funct drop
         const Type *uncopyable_part(const Type *type, SourceLocation at);
+        const InterfaceType *interface_it_fits(const Type *found, const Type *wanted) const; // Square where a Shape or ?Shape goes
+        void keep_as_interface(const ast::Expr &expr, const Type *found, const InterfaceType &interface);
+        const Type *check_interface_call(const ast::CallExpr &call, const ast::MemberExpr &member, const InterfaceType &owner);
         const Type *incomparable_part(const Type *type) const;
         void check_comparable(const ast::BinaryExpr &binary, const Type *type);
         void check_drop_method(const ast::FunctionDecl &method, const Type *owner);
@@ -458,6 +469,7 @@ namespace eliz::sema {
         const ast::FunctionDecl *generic_callee_ = nullptr; // set when that callee is a generic function
         // which interfaces a type implements, from extend Circle: Shape
         std::set<std::pair<const Type *, const ast::InterfaceDecl *>> implementations_;
+        std::map<std::pair<const Type *, const ast::InterfaceDecl *>, std::vector<StructMethod>> interface_tables_;
         std::unordered_map<const ast::GenericParam *, std::vector<const ast::InterfaceDecl *>> bounds_; // T: Shape
         mutable std::unordered_map<const Type *, bool> needs_drop_; // worked out once for each type
         std::unordered_map<const Symbol *, const Type *> narrowed_; // variables narrowed at the point being checked

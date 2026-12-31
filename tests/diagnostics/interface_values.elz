@@ -1,0 +1,39 @@
+import "esl/map"
+
+interface Shape {
+    funct area(self) @f64
+    funct grow(&self, by @f64)
+    funct unit() @f64
+}
+
+struct Square { side @f64 }
+struct Plain { x @i32 }
+struct Handle { fd @i32 }
+
+extend Square: Shape {
+    funct area(self) @f64 = self.side * self.side
+    funct grow(&self, by @f64) { self.side += by }
+    funct unit() @f64 = 1.0
+}
+
+extend Handle: Shape {
+    funct area(self) @f64 = 0.0
+    funct grow(&self, by @f64) { }
+    funct unit() @f64 = 1.0
+}
+
+extend Handle {
+    funct drop(&self) { }
+}
+
+
+funct main() {
+    const s @Shape = @Square { side: 1.0 }
+    s.grow(1.0)
+    const t @Shape = @Plain { x: 1 }
+    const same = s == s
+    println(f"{s}")
+    const k @map::Key = 1
+    const u = s.unit()
+    const h @Shape = @Handle { fd: 1 }
+}

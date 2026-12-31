@@ -164,6 +164,12 @@ namespace eliz::sema {
         return keep(std::make_unique<StructType>(decl, std::vector<const Type *>{}));
     }
 
+    const InterfaceType *TypeContext::interface(const ast::InterfaceDecl &decl) {
+        auto &known = interfaces_[&decl];
+        if (!known) known = keep(std::make_unique<InterfaceType>(decl));
+        return known;
+    }
+
     EnumType *TypeContext::new_enum(const ast::EnumDecl &decl) {
         return keep(std::make_unique<EnumType>(decl));
     }
@@ -247,6 +253,8 @@ namespace eliz::sema {
             }
             case Type::Kind::Enum:
                 return std::string(static_cast<const EnumType &>(type).decl.name);
+            case Type::Kind::Interface:
+                return std::string(static_cast<const InterfaceType &>(type).decl.name);
             case Type::Kind::Struct: {
                 const auto &structure = static_cast<const StructType &>(type);
                 if (structure.type_args.empty()) return std::string(structure.decl.name);

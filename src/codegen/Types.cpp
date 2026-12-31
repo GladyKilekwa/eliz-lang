@@ -38,6 +38,7 @@ namespace eliz::codegen {
             case sema::Type::Kind::Pointer:
                 result = llvm::PointerType::getUnqual(context_);
                 break;
+            case sema::Type::Kind::Interface: // where its value is, and the table of its functions
             case sema::Type::Kind::Function: // the code, and what it took from around it (null if nothing)
                 result = llvm::StructType::get(context_, {llvm::PointerType::getUnqual(context_), llvm::PointerType::getUnqual(context_)});
                 break;

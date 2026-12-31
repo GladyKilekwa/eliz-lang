@@ -653,12 +653,17 @@ namespace eliz::sema {
                 return symbol.type;
             case Symbol::Kind::Enum:
                 return enum_types_.at(ast::as<ast::EnumDecl>(symbol.decl));
-            case Symbol::Kind::Interface:
-                diags_.report(Diagnostic::error("interface-as-type", std::format("'{}' is an interface, not a type", symbol.name))
+            case Symbol::Kind::Interface: {
+                // @Shape holds any type that is one, but Key is only decided by the compiler, for bounds
+                const auto &interface = *ast::as<ast::InterfaceDecl>(symbol.decl);
+                const bool is_builtin = std::ranges::any_of(interface.attributes, [](const auto &a) { return a.name == "builtin"; });
+                if (!is_builtin) return types_.interface(interface);
+                diags_.report(Diagnostic::error("interface-as-type", std::format("'{}' is only for bounds, not a type", symbol.name))
                                   .primary(named.location)
-                                  .because("a value needs one exact type; interfaces as types come later")
+                                  .because(builtin_interface_rule(interface))
                                   .suggest(std::format("take any type that is one: funct<T: {}>(value @T)", symbol.name)));
                 return types_.error();
+            }
             case Symbol::Kind::Variable:
             case Symbol::Kind::Parameter:
             case Symbol::Kind::Global:
@@ -1463,8 +1468,8 @@ namespace eliz::sema {
         return types_.error();
     }
 
-    // Numbers, bool, rune and str can go in an f-string. Anything else needs saying how it
-    // looks as text, which is for later: interfaces will let a type say that.
+    // Numbers, bool, rune, str and enums can go in an f-string, and anything made of them. A struct
+    // or interface can say how it looks with funct to_text(self) @str.
     const Type *Checker::check_format(const ast::FormatExpr &format) {
         bool has_value = false;
         for (const auto &part : format.parts) {
@@ -1484,6 +1489,9 @@ namespace eliz::sema {
                 else if (blocker && blocker->kind == Type::Kind::Struct)
                     error.because("some of its fields aren't pub, so it can't be shown from here")
                         .suggest("give it a funct to_text(self) @str, which says how it looks");
+                else if (blocker && blocker->kind == Type::Kind::Interface)
+                    error.because(std::format("what a '{}' holds could be any type that is one", to_string(*blocker)))
+                        .suggest(std::format("add funct to_text(self) @str to {}, so each type says how it looks", to_string(*blocker)));
                 else
                     error.because("numbers, bool, rune, str, enums, and lists, tuples, structs and unions of those can be "
                                   "turned into text");
@@ -1526,6 +1534,15 @@ namespace eliz::sema {
                 return true;
             case Type::Kind::Union: return all(static_cast<const UnionType *>(type)->parts);
             case Type::Kind::Tuple: return all(static_cast<const TupleType *>(type)->elements);
+            case Type::Kind::Interface: {
+                // only when the interface asks each type for its funct to_text(self) @str
+                for (const ast::FunctionDecl *method : interface_methods(static_cast<const InterfaceType *>(type)->decl))
+                    if (method->name == "to_text" && method->params.size() == 1 &&
+                        static_cast<const FunctionType *>(decl_types_.at(method))->result == types_.str())
+                        return true;
+                blocker = type;
+                return false;
+            }
             case Type::Kind::Slice: return can_format(static_cast<const SliceType *>(type)->element, blocker);
             case Type::Kind::Array: return can_format(static_cast<const ArrayType *>(type)->element, blocker);
             case Type::Kind::Struct: {
@@ -1971,7 +1988,8 @@ namespace eliz::sema {
     // something that manages memory of its own, where comparing its fields would say nothing
     const Type *Checker::incomparable_part(const Type *type) const {
         switch (type->kind) {
-            case Type::Kind::Function: return type;
+            case Type::Kind::Function:
+            case Type::Kind::Interface: return type; // two Shapes may hold different types
             case Type::Kind::Struct: {
                 if (drop_method(type)) return type;
                 for (const auto &field : static_cast<const StructType *>(type)->fields)
@@ -1997,7 +2015,9 @@ namespace eliz::sema {
         if (!part) return;
         auto error = Diagnostic::error("cant-compare", std::format("two '{}' can't be compared with {}", to_string(*type), spelling(binary.op)))
                          .primary(binary.location);
-        if (part->kind == Type::Kind::Function) {
+        if (part->kind == Type::Kind::Interface) {
+            error.because(std::format("a '{}' can hold any type that is one, and two of them may not hold the same type", to_string(*part)));
+        } else if (part->kind == Type::Kind::Function) {
             error.because(part == type ? "functions can't be compared" : std::format("it holds '{}', and functions can't be compared", to_string(*part)));
         } else if (part != type) {
             error.because(std::format("it holds '{}', which looks after memory of its own, so == can't tell what that holds", to_string(*part)));
@@ -2046,6 +2066,7 @@ namespace eliz::sema {
             if (owner->kind == Type::Kind::Union)
                 if (const Type *result = check_union_method_call(call, *member, object, static_cast<const UnionType &>(*owner)))
                     return result;
+            if (owner->kind == Type::Kind::Interface) return check_interface_call(call, *member, static_cast<const InterfaceType &>(*owner));
             callee = member_type(*member, object); // a field that holds a function
             facts_->expression_types[member] = callee;
         } else {
@@ -3207,6 +3228,10 @@ namespace eliz::sema {
                           std::optional<SourceLocation> wanted_from) {
         if (found == wanted || is_error(found) || is_error(wanted)) return;
         if (fits_in_union(found, wanted)) return; // a Circle, or a Circle | Rect, where Circle | Rect | Triangle goes
+        if (const InterfaceType *interface = interface_it_fits(found, wanted)) {
+            keep_as_interface(expr, found, *interface);
+            return;
+        }
         if (found->kind == Type::Kind::Union && static_cast<const UnionType *>(found)->index_of(wanted)) {
             report_not_narrowed(expr, found, wanted);
             return;
@@ -3231,7 +3256,88 @@ namespace eliz::sema {
                                                                        to_string(*found)))
                             .primary(expr.span, std::format("this is '{}'", to_string(*found)));
         if (wanted_from) mismatch.related(*wanted_from, std::format("'{}' because of this", to_string(*wanted)));
+        if (wanted->kind == Type::Kind::Interface && found->kind == Type::Kind::Struct) {
+            const auto &interface = static_cast<const InterfaceType &>(*wanted).decl;
+            mismatch.because(std::format("'{}' isn't a '{}'", to_string(*found), interface.name))
+                .suggest(std::format("implement it: extend {}: {} {{ ... }}", to_string(*found), interface.name));
+        }
         diags_.report(std::move(mismatch));
+    }
+
+    // The interface a Square goes into, where a Shape, or a union with a Shape in it, is wanted
+    const InterfaceType *Checker::interface_it_fits(const Type *found, const Type *wanted) const {
+        const auto fits = [&](const Type *place) -> const InterfaceType * {
+            if (place->kind != Type::Kind::Interface) return nullptr;
+            const auto *interface = static_cast<const InterfaceType *>(place);
+            return implementations_.contains({found, &interface->decl}) ? interface : nullptr;
+        };
+        if (const InterfaceType *interface = fits(wanted)) return interface;
+        if (wanted->kind != Type::Kind::Union) return nullptr;
+        for (const Type *part : static_cast<const UnionType *>(wanted)->parts)
+            if (const InterfaceType *interface = fits(part)) return interface;
+        return nullptr;
+    }
+
+    // A Square going into a Shape takes its functions along, found here once for each type: the
+    // instances of a generic struct's, and its copy, as a Shape can be copied
+    void Checker::keep_as_interface(const ast::Expr &expr, const Type *found, const InterfaceType &interface) {
+        const SourceLocation at = expr.span.length ? expr.span : expr.location;
+        if (const Type *part = uncopyable_part(found, at)) {
+            diags_.report(Diagnostic::error("cant-copy", std::format("a '{}' can't be kept as a '{}'", to_string(*found), interface.decl.name))
+                              .primary(at)
+                              .because(std::format("a '{}' can be copied, and '{}' has its own drop, with no funct copy(self)", interface.decl.name,
+                                                   to_string(*part))));
+            return;
+        }
+        const auto key = std::pair{found, &interface.decl};
+        if (interface_tables_.contains(key)) return;
+        std::vector<StructMethod> table;
+        for (const ast::FunctionDecl *required : interface_methods(interface.decl)) {
+            const ast::FunctionDecl *method = find_method(found, required->name);
+            const Instance *instance = method && generic_extends_.contains(method) ? instantiate_method(*method, found, at) : nullptr;
+            table.push_back(StructMethod{.method = method, .instance = instance});
+        }
+        interface_tables_[key] = std::move(table);
+    }
+
+    // The ones a value of the interface can be asked for: those that take self
+    std::vector<const ast::FunctionDecl *> Checker::interface_methods(const ast::InterfaceDecl &interface) {
+        std::vector<const ast::FunctionDecl *> methods;
+        for (const auto &function : interface.functions)
+            if (function && !function->params.empty() && function->params.front().is_self) methods.push_back(function.get());
+        return methods;
+    }
+
+    const std::vector<StructMethod> &Checker::interface_table(const Type *type, const InterfaceType &interface) const {
+        return interface_tables_.at({type, &interface.decl});
+    }
+
+    std::optional<std::size_t> Checker::interface_call(const ast::CallExpr &call, const Instance *in) const {
+        const auto &calls = facts_for(in).interface_calls;
+        const auto found = calls.find(&call);
+        if (found == calls.end()) return std::nullopt;
+        return found->second;
+    }
+
+    // s.area() on a Shape: whatever s holds has its own area, found when it runs
+    const Type *Checker::check_interface_call(const ast::CallExpr &call, const ast::MemberExpr &member, const InterfaceType &owner) {
+        const std::vector<const ast::FunctionDecl *> methods = interface_methods(owner.decl);
+        for (std::size_t i = 0; i < methods.size(); ++i) {
+            if (methods[i]->name != member.member) continue;
+            const auto &type = static_cast<const FunctionType &>(*decl_types_.at(methods[i]));
+            if (methods[i]->params.front().by_reference) check_self_can_change(member, *methods[i]);
+            facts_->interface_calls[&call] = i;
+            facts_->expression_types[&member] = &type;
+            check_arguments(call, type, 1, methods[i]->name_location);
+            return type.result;
+        }
+        auto error = Diagnostic::error("unknown-member", std::format("'{}' has no function '{}'", owner.decl.name, member.member))
+                         .primary(member.member_location);
+        if (std::ranges::any_of(owner.decl.functions, [&](const auto &f) { return f && f->name == member.member; }))
+            error.because("it doesn't take self, so it belongs to each type, not to a value");
+        diags_.report(std::move(error));
+        for (const auto &arg : call.args) check_child(arg);
+        return types_.error();
     }
 
     bool Checker::fits_in_union(const Type *found, const Type *wanted) const {
@@ -3437,7 +3543,8 @@ namespace eliz::sema {
         bool result = false;
         switch (type->kind) {
             case Type::Kind::Str:
-            case Type::Kind::Function: // what a lambda took from around it goes with the last copy
+            case Type::Kind::Function:  // what a lambda took from around it goes with the last copy
+            case Type::Kind::Interface: // the value it holds, wherever it is
                 result = true;
                 break;
             case Type::Kind::Array:
@@ -4149,6 +4256,8 @@ namespace eliz::sema {
             if (bounds == bounds_.end()) continue;
             for (const ast::InterfaceDecl *interface : bounds->second) {
                 if (implementations_.contains({args[i], interface})) continue;
+                // total!<Shape>(...): a Shape is one, whatever it holds
+                if (args[i]->kind == Type::Kind::Interface && &static_cast<const InterfaceType *>(args[i])->decl == interface) continue;
                 // Map<K, V> inside extend Map<K: Key, V>: K is a Key there too
                 if (args[i]->kind == Type::Kind::TypeParameter) {
                     const auto own = bounds_.find(&static_cast<const TypeParameterType *>(args[i])->param);
