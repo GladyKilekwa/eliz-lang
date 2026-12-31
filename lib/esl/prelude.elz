@@ -6,6 +6,7 @@ module prelude
 import "esl/io"
 import "esl/list"
 import "esl/map"
+import "esl/set"
 
 pub alias print = io::print
 pub alias println = io::println
@@ -14,3 +15,4 @@ pub alias eprintln = io::eprintln
 
 pub alias List = @list::List
 pub alias Map = @map::Map
+pub alias Set = @set::Set

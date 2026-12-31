@@ -1,0 +1,14 @@
+// Set: each value once, in the order added
+
+funct main() {
+    var seen = Set::of({"a", "b", "a", "c"})
+    println(f"{seen} {seen.len()} {seen.has("b")} {seen.has("z")}")
+    println(f"{seen.add("d")} {seen.add("a")} {seen.remove("a")} {seen.remove("q")} {seen}")
+    const others = Set::of({"c", "d", "e"})
+    println(f"{seen.union(others)} {seen.intersection(others)} {seen.difference(others)}")
+    for x in seen { print(f"{x} ") }
+    println("")
+    var numbers @Set<i32> = Set::new()
+    for i in 0..10 { numbers.add(i % 3) }
+    println(f"{numbers}")
+}

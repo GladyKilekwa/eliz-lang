@@ -1,0 +1,101 @@
+// A set: each value at most once, kept in the order they were added until one is removed.
+// Values are numbers, bool, rune, str or enums, as for a Map's keys.
+#(no_prelude)
+module set
+
+import "esl/list"
+import "esl/map"
+
+alias List = @list::List
+alias Map = @map::Map
+
+pub struct Set<T: map::Key> {
+    items @List<T>,
+    places @Map<T, u64> // where each value is in items
+}
+
+extend Set<T> {
+    pub funct new() @Set<T> = @Set<T> { items: List::new(), places: Map::new() }
+
+    pub funct of(values @[]T) @Set<T> {
+        var set @Set<T> = Set::new()
+        for value in values {
+            set.add(value)
+        }
+        return set
+    }
+
+    pub funct len(self) @u64 = self.items.len()
+
+    pub funct is_empty(self) @bool = self.items.len() == 0
+
+    pub funct has(self, value @T) @bool = self.places.has(value)
+
+    // Puts value in; false if it was there already
+    pub funct add(&self, value @T) @bool {
+        if self.places.has(value) {
+            return false
+        }
+        self.places.set(value, self.items.len())
+        self.items.push(value)
+        return true
+    }
+
+    // Takes value out; false if it wasn't there. The last value moves into its place.
+    pub funct remove(&self, value @T) @bool {
+        const at = self.places.remove(value) else {
+            return false
+        }
+        const last = self.items.len() - 1
+        if at != last {
+            self.places.set(self.items[last], at)
+            self.items[at] = self.items[last].copy()
+        }
+        const _ = self.items.pop()
+        return true
+    }
+
+    pub funct clear(&self) {
+        self.items.clear()
+        self.places.clear()
+    }
+
+    // Every value, in order, for for x in set
+    pub funct all(self) @[]T = self.items.all()
+
+    pub funct copy(self) @Set<T> = @Set<T> { items: self.items.copy(), places: self.places.copy() }
+
+    // What's in either
+    pub funct union(self, other @Set<T>) @Set<T> {
+        var both = self.copy()
+        for value in other.all() {
+            both.add(value)
+        }
+        return both
+    }
+
+    // What's in both
+    pub funct intersection(self, other @Set<T>) @Set<T> {
+        var shared @Set<T> = Set::new()
+        for value in self.all() {
+            if other.has(value) {
+                shared.add(value)
+            }
+        }
+        return shared
+    }
+
+    // What's in this one but not the other
+    pub funct difference(self, other @Set<T>) @Set<T> {
+        var left @Set<T> = Set::new()
+        for value in self.all() {
+            if !other.has(value) {
+                left.add(value)
+            }
+        }
+        return left
+    }
+
+    // How it looks in an f-string: {1, 2, 3}
+    pub funct to_text(self) @str = f"{self.items}"
+}

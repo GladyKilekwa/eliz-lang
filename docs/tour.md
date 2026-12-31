@@ -299,6 +299,15 @@ for (name, age) in ages.entries() {
 }
 ```
 
+A `Set<T>` holds each value once, in the order they were added, with `add`, `has`, `remove`,
+`union`, `intersection` and `difference`:
+
+```eliz
+var seen = Set::of({"a", "b", "a"})
+seen.add("c")
+println(f"{seen} {seen.has("b")}")
+```
+
 Reading past the end of an array, slice, str or List stops the program and says where:
 `error: index 5 is out of range, as the length is 3, at main.elz:4:13`. So does dividing a whole
 number by zero.
@@ -484,7 +493,7 @@ The standard library:
 | --- | --- |
 | `esl/io` | `print`, `println`, `read_line`, `read_all` |
 | `esl/string` | `Builder`, `join`, `compare`, and the methods on `str` and `rune` |
-| `esl/list`, `esl/map` | `List` and `Map`, which are always there |
+| `esl/list`, `esl/map`, `esl/set` | `List`, `Map` and `Set`, which are always there |
 | `esl/fs` | `read`, `write`, `append`, `exists` and `delete`, failing with `FileError` |
 | `esl/os` | `exit`, `env` |
 | `esl/math` | `sqrt`, `pow`, `floor`, `ceil`, `round`, `sin`, `cos`, `tan`, `atan2`, `exp`, `ln`, `PI`, `E`, and `min`, `max`, `abs`, `clamp` for any number |

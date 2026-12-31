@@ -1,0 +1,5 @@
+{"a", "b", "c"} 3 true false
+true false true false {"d", "b", "c"}
+{"d", "b", "c", "e"} {"d", "c"} {"b"}
+d b c 
+{0, 1, 2}
