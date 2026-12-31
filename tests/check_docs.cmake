@@ -4,6 +4,8 @@
 # An example without top-level declarations is the inside of main; one with declarations but no
 # main gets an empty one. Each must build without errors or warnings.
 
+cmake_minimum_required(VERSION 3.21) # for today's rules, such as while(TRUE)
+
 file(READ ${DOC} text)
 string(REPLACE ";" "<semicolon>" text "${text}")
 string(REPLACE "\n" ";" lines "${text}")

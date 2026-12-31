@@ -2,6 +2,8 @@
 #include <format>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Support/Program.h>
+#include <llvm/TargetParser/Host.h>
+#include <llvm/TargetParser/Triple.h>
 
 namespace eliz {
     // Linking is left to a C compiler: it knows where the system's C library and start-up
@@ -29,6 +31,8 @@ namespace eliz {
         args.push_back("-o");
         args.push_back(job.output.string());
         for (const auto &library : job.libraries) args.push_back(library);
+        // the maths functions are in their own library on Linux; elsewhere they're in the C library
+        if (llvm::Triple(llvm::sys::getProcessTriple()).isOSLinux()) args.push_back("-lm");
 
         const std::vector<llvm::StringRef> arg_refs(args.begin(), args.end());
         std::string error;

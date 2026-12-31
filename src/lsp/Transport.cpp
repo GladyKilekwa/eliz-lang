@@ -1,5 +1,6 @@
 #include "lsp/Transport.h"
 #include "support/Platform.h"
+#include <format>
 #include <iostream>
 #include <string>
 
@@ -27,10 +28,17 @@ namespace eliz::lsp {
             constexpr std::string_view name = "Content-Length:";
             if (header.starts_with(name)) length = std::stoul(header.substr(name.size()));
         }
-        if (!std::cin || length == 0) return std::nullopt;
+        if (!std::cin) return std::nullopt; // the editor closed the connection
+        if (length == 0) {
+            std::cerr << "eliz lsp: a message came without a Content-Length header\n";
+            return std::nullopt;
+        }
 
         std::string body(length, '\0');
-        if (!std::cin.read(body.data(), static_cast<std::streamsize>(length))) return std::nullopt;
+        if (!std::cin.read(body.data(), static_cast<std::streamsize>(length))) {
+            std::cerr << std::format("eliz lsp: a message ended after {} of its {} bytes\n", std::cin.gcount(), length);
+            return std::nullopt;
+        }
         return Json::parse(body, nullptr, false); // a discarded value if it isn't JSON
     }
 

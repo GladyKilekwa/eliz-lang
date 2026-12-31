@@ -3,6 +3,8 @@
 #   cmake -DELIZ=<compiler> -DTEST=<file.elz> -P check_lsp.cmake
 # With ELIZ_UPDATE=1 in the environment, <name>.out is rewritten instead.
 
+cmake_minimum_required(VERSION 3.21) # for today's rules, such as while(TRUE)
+
 get_filename_component(folder ${TEST} DIRECTORY)
 get_filename_component(name ${TEST} NAME_WE)
 

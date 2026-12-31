@@ -7,6 +7,8 @@
 #
 # With ELIZ_UPDATE=1 in the environment, the expected files are rewritten instead.
 
+cmake_minimum_required(VERSION 3.21) # for today's rules, such as while(TRUE)
+
 get_filename_component(folder ${TEST} DIRECTORY)
 get_filename_component(name ${TEST} NAME_WE)
 get_filename_component(file ${TEST} NAME)

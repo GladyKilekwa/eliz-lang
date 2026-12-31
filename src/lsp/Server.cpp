@@ -8,6 +8,7 @@
 #include "support/File.h"
 #include "lsp/Transport.h"
 #include <filesystem>
+#include <iostream>
 #include <map>
 #include <string>
 #include <vector>
@@ -116,7 +117,8 @@ namespace eliz::lsp {
                     // a burst of typing sends a change for each key: only the last one is checked
                     if (stale_ && !transport_.has_more()) check_open_files();
                 }
-                return 1; // the editor went without saying exit
+                std::cerr << "eliz lsp: the input ended without an exit message\n";
+                return 1;
             }
 
         private:
