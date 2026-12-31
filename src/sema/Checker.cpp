@@ -1215,7 +1215,16 @@ namespace eliz::sema {
         const Symbol *narrowed = nullptr;
         if (const auto *name = ast::as<ast::NameExpr>(assign.target.get()); name && name->path.size() == 1 && assign.op == TokenKind::Eq) {
             if (const Symbol *symbol = scope_->find(name->path[0])) narrowed_.erase(symbol);
+            forget_fields(*assign.target);
             narrowed = narrowable(*assign.target);
+        }
+        // p.name = ... the same: what was known of p.name, and of its own fields, is gone
+        const bool sets_field = assign.target->kind == ast::Expr::Kind::Member;
+        if (sets_field) {
+            const auto &member = *ast::as<ast::MemberExpr>(assign.target.get());
+            if (member.object) check_expression(*member.object);
+            forget_fields(*assign.target);
+            if (assign.op == TokenKind::Eq) narrowed = narrowable(*assign.target);
         }
         const Type *target = check_expression(*assign.target);
         const Type *value = check_expression(*assign.value, target);
@@ -1755,6 +1764,7 @@ namespace eliz::sema {
                 return static_cast<const PointerType *>(operand)->pointee;
             case TokenKind::Amp:
                 mark_changed(*unary.operand); // it may be changed through the pointer
+                forget_fields(*unary.operand);
                 if (!is_assignable(*unary.operand, nullptr) && !ast::as<ast::NameExpr>(unary.operand.get()))
                     return bad("'&' needs something stored in memory, such as a variable or a field");
                 return types_.pointer_to(operand);
@@ -2020,7 +2030,15 @@ namespace eliz::sema {
     }
 
     const Type *Checker::check_member(const ast::MemberExpr &member) {
-        return member_type(member, check_child(member.object));
+        const Type *type = member_type(member, check_child(member.object));
+        // p.name where p.name was checked: it's what the check said
+        if (const Symbol *field = is_error(type) ? nullptr : field_place(member)) {
+            if (const auto narrowed = narrowed_.find(field); narrowed != narrowed_.end()) {
+                facts_->narrowed_fields[&member] = narrowed->second;
+                return narrowed->second;
+            }
+        }
+        return type;
     }
 
     // ---- members ----------------------------------------------------------------------------
@@ -2279,10 +2297,26 @@ namespace eliz::sema {
     }
 
     // s.radius on a Circle | Rect: the parts that have it, and how to get to one. False if none has it.
+    // p.name or self.first.name, when it's that simple to say; empty otherwise
+    std::string Checker::place_text(const ast::Expr &expr) {
+        std::string path;
+        for (const ast::Expr *part = &expr; part;) {
+            if (const auto *member = ast::as<ast::MemberExpr>(part)) {
+                path = "." + std::string(member->member) + path;
+                part = member->object.get();
+            } else if (const auto *name = ast::as<ast::NameExpr>(part); name && name->path.size() == 1) {
+                return std::string(name->path[0]) + path;
+            } else {
+                break;
+            }
+        }
+        return "";
+    }
+
     bool Checker::report_member_of_union(const ast::MemberExpr &member, const UnionType &owner) {
         std::vector<std::string> having;
         for (const Type *part : owner.parts) {
-            bool has = false;
+            bool has = member.member == "len" && has_len(part);
             if (part->kind == Type::Kind::Struct)
                 for (const auto &field : static_cast<const StructType *>(part)->fields) has = has || field.name == member.member;
             if (const auto methods = methods_.find(part); methods != methods_.end())
@@ -2291,8 +2325,8 @@ namespace eliz::sema {
         }
         if (having.empty()) return false;
 
-        const auto *name = ast::as<ast::NameExpr>(member.object.get());
-        const std::string what = name ? std::string(name->path.back()) : "it";
+        const std::string place = place_text(*member.object);
+        const std::string what = place.empty() ? "it" : place;
         std::string list;
         for (std::size_t i = 0; i < having.size(); ++i) {
             if (i > 0) list += i + 1 == having.size() ? " and " : ", ";
@@ -2300,10 +2334,13 @@ namespace eliz::sema {
         }
         std::string why = having.size() == 1 ? std::format("only {} has it", list) : std::format("{} have it, but not the rest", list);
         if (having.size() == owner.parts.size()) why = "every part has it, but each keeps it in its own place, so the part has to be known first";
+        const bool optional = owner.parts.size() == 2 && std::ranges::contains(owner.parts, types_.null_type());
+        if (optional) why = "it might be null";
+        const std::string check = optional ? std::format("if {} != null", what) : std::format("if {} is {}, or switch on it", what, having.front());
         diags_.report(Diagnostic::error("not-narrowed", std::format("'{}' might not have '{}'", to_string(owner), member.member))
                           .primary(member.member_location)
                           .because(why)
-                          .suggest(std::format("check it first with if {} is {}, or switch on it", what, having.front())));
+                          .suggest(std::format("check it first with {}", check)));
         return true;
     }
 
@@ -2432,6 +2469,7 @@ namespace eliz::sema {
     void Checker::check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method) {
         const Symbol *constant = nullptr;
         mark_changed(*member.object);
+        if (member.object) forget_fields(*member.object);
         if (is_assignable(*member.object, &constant)) return;
 
         const SourceLocation self = method.params.front().location;
@@ -3334,20 +3372,7 @@ namespace eliz::sema {
                 if (const auto *index = ast::as<ast::IndexExpr>(&expr)) whole = index->object.get();
                 if (whole && is_new_value(*whole)) return; // part of a value that's gone after this line anyway
 
-                // p.name or self.first.name, when it's that simple to say
-                std::string path;
-                for (const ast::Expr *part = &expr; part;) {
-                    if (const auto *member = ast::as<ast::MemberExpr>(part)) {
-                        path = "." + std::string(member->member) + path;
-                        part = member->object.get();
-                    } else if (const auto *name = ast::as<ast::NameExpr>(part); name && name->path.size() == 1) {
-                        path = std::string(name->path[0]) + path;
-                        break;
-                    } else {
-                        path.clear();
-                        break;
-                    }
-                }
+                const std::string path = place_text(expr);
                 report_implicit_copy(expr, path.empty() ? "this" : std::format("'{}'", path),
                                      "it's part of something that keeps its own", std::nullopt);
                 return;

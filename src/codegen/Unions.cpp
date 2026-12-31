@@ -187,15 +187,28 @@ namespace eliz::codegen {
         return llvm::Constant::getNullValue(types_.lower(type));
     }
 
-    // A local read where the checker narrowed it, and what to; null if it isn't narrowed
-    const CodeGen::Local *CodeGen::narrowed_local(const ast::Expr &expr, const Type *&narrowed) const {
+    std::optional<CodeGen::NarrowedPlace> CodeGen::narrowed_place(const ast::Expr &expr) {
+        if (const auto *member = ast::as<ast::MemberExpr>(&expr)) {
+            const Type *narrowed = checker_.narrowed_field(*member, instance_);
+            if (!narrowed) return std::nullopt;
+            // the field as declared, before narrowing
+            const Type &owner = *type_of(*member->object);
+            const Type *declared = nullptr;
+            if (owner.kind == Type::Kind::Struct) {
+                for (const auto &field : static_cast<const sema::StructType &>(owner).fields)
+                    if (field.name == member->member) declared = field.type;
+            } else if (owner.kind == Type::Kind::Tuple)
+                declared = static_cast<const sema::TupleType &>(owner).elements[*ast::tuple_position(*member)];
+            if (!declared || declared->kind != Type::Kind::Union) return std::nullopt;
+            return NarrowedPlace{field_address(*member), static_cast<const sema::UnionType *>(declared), narrowed};
+        }
         const auto *name = ast::as<ast::NameExpr>(&expr);
-        if (!name || name->path.size() != 1) return nullptr;
-        narrowed = checker_.narrowed_type(*name, instance_);
-        if (!narrowed) return nullptr;
+        if (!name || name->path.size() != 1) return std::nullopt;
+        const Type *narrowed = checker_.narrowed_type(*name, instance_);
+        if (!narrowed) return std::nullopt;
         const Local *local = find_local(name->path[0]);
-        if (!local || local->type->kind != Type::Kind::Union) return nullptr;
-        return local;
+        if (!local || local->type->kind != Type::Kind::Union) return std::nullopt;
+        return NarrowedPlace{local->address, static_cast<const sema::UnionType *>(local->type), narrowed};
     }
 
     // eliz.drop and eliz.copy for a union: whatever the part it holds needs

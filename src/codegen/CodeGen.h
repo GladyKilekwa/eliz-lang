@@ -177,7 +177,15 @@ namespace eliz::codegen {
         void emit_fail(const ast::FailStmt &stmt);
         llvm::Value *succeeded(const sema::UnionType &type);
         bool gives_nothing() const; // the function being generated has no value to return, though it may fail
-        const Local *narrowed_local(const ast::Expr &expr, const sema::Type *&narrowed) const;
+        // a variable or a field of one that the checker narrowed: where it is, its declared union, and what it was narrowed to
+        struct NarrowedPlace {
+            llvm::Value *address;
+            const sema::UnionType *whole;
+            const sema::Type *narrowed;
+        };
+        std::optional<NarrowedPlace> narrowed_place(const ast::Expr &expr);
+        llvm::Value *field_address(const ast::MemberExpr &member);
+        llvm::Value *load_narrowed(const NarrowedPlace &place);
         void drop_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);
         llvm::Value *copy_union(llvm::IRBuilder<> &build, llvm::Function *function, llvm::Value *address, const sema::UnionType &type);
 

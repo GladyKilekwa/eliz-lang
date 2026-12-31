@@ -1,0 +1,39 @@
+import "esl/io"
+
+struct Person {
+    name @?str
+    age @i32 | str
+    inner @Inner
+}
+
+struct Inner {
+    note @?str
+}
+
+funct describe(p @Person) {
+    if p.name != null {
+        io::println(f"name {p.name} has {p.name.len} letters")
+    } else {
+        io::println("no name")
+    }
+    if p.age is i32 {
+        io::println(f"age {p.age + 1}")
+    }
+    if p.inner.note == null { return }
+    io::println(f"note {p.inner.note}")
+}
+
+funct main() {
+    const p = @Person { name: "kim", age: 30, inner: @Inner { note: "hi" } }
+    describe(p)
+    var q = @Person { name: null, age: "old", inner: @Inner { note: null } }
+    describe(q)
+    if p.name != null {
+        const taken = p.name.copy()
+        io::println(taken)
+    }
+    if q.age is str {
+        q.age = 5
+        io::println(f"{q.age}")
+    }
+}

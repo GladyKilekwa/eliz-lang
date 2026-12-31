@@ -89,6 +89,7 @@ namespace eliz::sema {
         std::unordered_map<const ast::ElseExpr *, const Type *> caught;
         // a name read where it's narrowed: s in if s is Circle { s.radius } is the Circle inside s
         std::unordered_map<const ast::NameExpr *, const Type *> narrowed_reads;
+        std::unordered_map<const ast::MemberExpr *, const Type *> narrowed_fields; // p.name in if p.name != null { ... }
     };
 
     // A generic function made for one set of types: max<i32>
@@ -125,6 +126,7 @@ namespace eliz::sema {
         std::vector<Capture> captures(const ast::LambdaExpr &lambda, const Instance *in = nullptr) const;
         const Type *caught_by(const ast::ElseExpr &else_expr, const Instance *in = nullptr) const; // the null and errors it takes
         const Type *narrowed_type(const ast::NameExpr &name, const Instance *in = nullptr) const; // null if it isn't
+        const Type *narrowed_field(const ast::MemberExpr &member, const Instance *in = nullptr) const;
         const StructType *struct_type(const ast::StructDecl &decl) const;
         // the top-level declaration or method a name stands for, with aliases followed; null for
         // locals and parameters
@@ -266,7 +268,9 @@ namespace eliz::sema {
             Narrowed when_false;
         };
         Narrowing narrowing_of(const ast::Expr &condition);
-        const Symbol *narrowable(const ast::Expr &expr) const; // a local or parameter, named on its own
+        const Symbol *narrowable(const ast::Expr &expr) const; // a local or parameter, or a field of one
+        const Symbol *field_place(const ast::MemberExpr &member) const;
+        void forget_fields(const ast::Expr &place); // after place changes, what was known of its fields is gone
         const Type *current_type(const Symbol &symbol) const;  // narrowed or not
         void narrow(const Narrowed &narrowed);
         void forget_narrowing_assigned_in(const ast::Stmt &body); // a loop that changes a variable can't rely on it
@@ -392,6 +396,7 @@ namespace eliz::sema {
         bool is_assignable(const ast::Expr &target, const Symbol **constant) const;
         bool fits_in_union(const Type *found, const Type *wanted) const; // every part of found is a part of wanted
         void report_not_narrowed(const ast::Expr &expr, const Type *found, const Type *wanted);
+        static std::string place_text(const ast::Expr &expr);
         bool report_member_of_union(const ast::MemberExpr &member, const UnionType &owner);
 
         Diagnostics &diags_;
@@ -438,6 +443,15 @@ namespace eliz::sema {
         std::unordered_map<const ast::GenericParam *, std::vector<const ast::InterfaceDecl *>> bounds_; // T: Shape
         mutable std::unordered_map<const Type *, bool> needs_drop_; // worked out once for each type
         std::unordered_map<const Symbol *, const Type *> narrowed_; // variables narrowed at the point being checked
+        // p.name, narrowed as a variable is: a symbol of its own stands for it
+        struct FieldPlace {
+            Symbol symbol;
+            const Symbol *root;
+            std::string path; // name, or inner.name
+        };
+        mutable std::deque<FieldPlace> field_places_;
+        mutable std::map<std::pair<const Symbol *, std::string>, const FieldPlace *> field_place_keys_;
+        mutable std::unordered_map<const Symbol *, const FieldPlace *> field_place_of_;
 
         // the function or lambda whose body is being checked
         struct Body {

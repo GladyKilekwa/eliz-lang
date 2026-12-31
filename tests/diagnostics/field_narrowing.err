@@ -1,0 +1,45 @@
+╭─ [error] 1/5  '?str' might not have 'len' [not-narrowed]                      field_narrowing.elz:19:26
+│
+│ 19 │         const a = p.name.len
+│    │                          ━━━
+│
+├ why: it might be null
+╰ try: check it first with if p.name != null
+
+
+╭─ [error] 2/5  '?str' might not have 'len' [not-narrowed]                      field_narrowing.elz:23:26
+│
+│ 23 │         const b = p.name.len
+│    │                          ━━━
+│
+├ why: it might be null
+╰ try: check it first with if p.name != null
+
+
+╭─ [error] 3/5  '?str' might not have 'len' [not-narrowed]                      field_narrowing.elz:27:26
+│
+│ 27 │         const c = p.name.len
+│    │                          ━━━
+│
+├ why: it might be null
+╰ try: check it first with if p.name != null
+
+
+╭─ [error] 4/5  '?str' might not have 'len' [not-narrowed]                      field_narrowing.elz:31:30
+│
+│ 31 │             const d = p.name.len
+│    │                              ━━━
+│
+├ why: it might be null
+╰ try: check it first with if p.name != null
+
+
+╭─ [error] 5/5  '?str' might not have 'len' [not-narrowed]                      field_narrowing.elz:37:26
+│
+│ 37 │         const e = q.name.len
+│    │                          ━━━
+│
+├ why: it might be null
+╰ try: check it first with if q.name != null
+
+✖ build failed: 5 errors

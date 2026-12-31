@@ -858,17 +858,16 @@ namespace eliz::codegen {
     // emptied, so dropping it later frees nothing; otherwise the new place gets its own copy.
     llvm::Value *CodeGen::emit_stored(const ast::Expr &expr, const Type &type, sema::Store store) {
         // narrowed to a smaller union, which is laid out differently: the whole variable is moved or copied
-        const Type *narrowed = nullptr;
-        if (const Local *local = narrowed_local(expr, narrowed); local && narrowed->kind == Type::Kind::Union) {
-            const auto &whole = static_cast<const sema::UnionType &>(*local->type);
+        if (const auto place = narrowed_place(expr); place && place->narrowed->kind == Type::Kind::Union) {
+            const sema::UnionType &whole = *place->whole;
             llvm::Value *value = nullptr;
             if (store == sema::Store::Copy) {
-                value = builder_.CreateCall(copy_function(whole), {local->address});
+                value = builder_.CreateCall(copy_function(whole), {place->address});
             } else {
-                value = builder_.CreateLoad(types_.lower(whole), local->address);
-                builder_.CreateStore(llvm::Constant::getNullValue(value->getType()), local->address);
+                value = builder_.CreateLoad(types_.lower(whole), place->address);
+                builder_.CreateStore(llvm::Constant::getNullValue(value->getType()), place->address);
             }
-            return convert_union(value, whole, static_cast<const sema::UnionType &>(*narrowed));
+            return convert_union(value, whole, static_cast<const sema::UnionType &>(*place->narrowed));
         }
 
         llvm::Value *address = emit_address(expr);
@@ -966,12 +965,7 @@ namespace eliz::codegen {
     llvm::Value *CodeGen::emit_name(const ast::NameExpr &name) {
         if (const auto member = checker_.enum_value(name, instance_)) // Direction::North
             return llvm::ConstantInt::get(types_.lower(*type_of(name)), *member);
-        const Type *narrowed = nullptr;
-        if (const Local *local = narrowed_local(name, narrowed)) {
-            const auto &whole = static_cast<const sema::UnionType &>(*local->type);
-            if (narrowed->kind == Type::Kind::Union) return narrow_union(builder_.CreateLoad(types_.lower(whole), local->address), whole, *narrowed);
-            return builder_.CreateLoad(types_.lower(*narrowed), payload_address(local->address, whole));
-        }
+        if (const auto place = narrowed_place(name)) return load_narrowed(*place);
         if (name.path.size() == 1) {
             if (const Local *local = find_local(name.path[0])) return builder_.CreateLoad(types_.lower(*local->type), local->address);
         }
@@ -998,10 +992,9 @@ namespace eliz::codegen {
             case ast::Expr::Kind::Name: {
                 const auto &name = *ast::as<ast::NameExpr>(&expr);
                 // s narrowed to Circle is the Circle in s's payload; to a smaller union, it's a new value
-                const Type *narrowed = nullptr;
-                if (const Local *local = narrowed_local(name, narrowed)) {
-                    if (narrowed->kind == Type::Kind::Union) break;
-                    return payload_address(local->address, static_cast<const sema::UnionType &>(*local->type));
+                if (const auto place = narrowed_place(name)) {
+                    if (place->narrowed->kind == Type::Kind::Union) break;
+                    return payload_address(place->address, *place->whole);
                 }
                 if (name.path.size() == 1)
                     if (const Local *local = find_local(name.path[0])) return local->address;
@@ -1010,21 +1003,12 @@ namespace eliz::codegen {
             }
             case ast::Expr::Kind::Member: {
                 const auto &member = *ast::as<ast::MemberExpr>(&expr);
-                const Type &object = *type_of(*member.object);
-                // p.x through a pointer is the field of what p points to
-                const bool through_pointer = object.kind == Type::Kind::Pointer;
-                const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
-                if (owner.kind == Type::Kind::Tuple) {
-                    llvm::Value *base = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
-                    const auto position = static_cast<unsigned>(*ast::tuple_position(member));
-                    return builder_.CreateStructGEP(types_.lower(owner), base, position);
+                if (const auto place = narrowed_place(member)) {
+                    if (place->narrowed->kind == Type::Kind::Union) break;
+                    return payload_address(place->address, *place->whole);
                 }
-                if (owner.kind != Type::Kind::Struct) break; // .len and .ptr are values, not places
-
-                llvm::Value *base = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
-                const auto &structure = static_cast<const sema::StructType &>(owner);
-                const auto index = static_cast<unsigned>(field_index(structure, member.member));
-                return builder_.CreateStructGEP(types_.lower(owner), base, index, member.member);
+                if (llvm::Value *address = field_address(member)) return address;
+                break; // .len and .ptr are values, not places
             }
             case ast::Expr::Kind::Index: {
                 const auto &index = *ast::as<ast::IndexExpr>(&expr);
@@ -1380,7 +1364,33 @@ namespace eliz::codegen {
         return values;
     }
 
+    // p.x as declared, narrowed or not; null for .len and .ptr, which are values
+    llvm::Value *CodeGen::field_address(const ast::MemberExpr &member) {
+        const Type &object = *type_of(*member.object);
+        // p.x through a pointer is the field of what p points to
+        const bool through_pointer = object.kind == Type::Kind::Pointer;
+        const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
+        if (owner.kind == Type::Kind::Tuple) {
+            llvm::Value *base = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
+            const auto position = static_cast<unsigned>(*ast::tuple_position(member));
+            return builder_.CreateStructGEP(types_.lower(owner), base, position);
+        }
+        if (owner.kind != Type::Kind::Struct) return nullptr;
+
+        llvm::Value *base = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
+        const auto &structure = static_cast<const sema::StructType &>(owner);
+        const auto index = static_cast<unsigned>(field_index(structure, member.member));
+        return builder_.CreateStructGEP(types_.lower(owner), base, index, member.member);
+    }
+
+    llvm::Value *CodeGen::load_narrowed(const NarrowedPlace &place) {
+        const sema::UnionType &whole = *place.whole;
+        if (place.narrowed->kind == Type::Kind::Union) return narrow_union(builder_.CreateLoad(types_.lower(whole), place.address), whole, *place.narrowed);
+        return builder_.CreateLoad(types_.lower(*place.narrowed), payload_address(place.address, whole));
+    }
+
     llvm::Value *CodeGen::emit_member(const ast::MemberExpr &member) {
+        if (const auto place = narrowed_place(member)) return load_narrowed(*place);
         const Type &object = *type_of(*member.object);
         const bool through_pointer = object.kind == Type::Kind::Pointer;
         const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;

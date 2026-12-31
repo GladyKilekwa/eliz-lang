@@ -18,8 +18,12 @@ namespace eliz::sema {
             switch (stmt.kind) {
                 case ast::Stmt::Kind::Assign: {
                     const auto &assign = *ast::as<ast::AssignStmt>(&stmt);
-                    const auto *name = ast::as<ast::NameExpr>(assign.target.get());
-                    if (assign.op == TokenKind::Eq && name && name->path.size() == 1) names.insert(name->path[0]);
+                    // p.name = ... counts for p, whose fields' narrowing goes with it
+                    const ast::Expr *target = assign.target.get();
+                    while (const auto *member = ast::as<ast::MemberExpr>(target)) target = member->object.get();
+                    const auto *name = ast::as<ast::NameExpr>(target);
+                    const bool sets = assign.op == TokenKind::Eq || target != assign.target.get();
+                    if (sets && name && name->path.size() == 1) names.insert(name->path[0]);
                     break;
                 }
                 case ast::Stmt::Kind::Block: in_block(ast::as<ast::BlockStmt>(&stmt)); break;
@@ -66,7 +70,80 @@ namespace eliz::sema {
 
     // ---- what conditions say ----------------------------------------------------------------
 
+    const Type *Checker::narrowed_field(const ast::MemberExpr &member, const Instance *in) const {
+        const auto &fields = facts_for(in).narrowed_fields;
+        const auto found = fields.find(&member);
+        return found != fields.end() ? found->second : nullptr;
+    }
+
+    // p.name or p.inner.name, where p is a local or parameter holding the struct itself (not a
+    // pointer to it, which other code could change): a place that can be narrowed. Null otherwise.
+    const Symbol *Checker::field_place(const ast::MemberExpr &member) const {
+        std::vector<std::string_view> path;
+        const ast::Expr *at = &member;
+        const Type *field_type = nullptr;
+        while (const auto *part = ast::as<ast::MemberExpr>(at)) {
+            if (!part->object) return nullptr;
+            const Type *owner = checked_type(*part->object);
+            const Type *type = nullptr;
+            if (owner->kind == Type::Kind::Struct) {
+                for (const auto &field : static_cast<const StructType *>(owner)->fields)
+                    if (field.name == part->member) type = field.type;
+            } else if (owner->kind == Type::Kind::Tuple) {
+                const auto position = ast::tuple_position(*part);
+                const auto &elements = static_cast<const TupleType *>(owner)->elements;
+                if (position && *position < elements.size()) type = elements[*position];
+            }
+            if (!type) return nullptr; // a pointer, .len, or a method
+            if (!field_type) field_type = type;
+            path.push_back(part->member);
+            at = part->object.get();
+        }
+        const auto *name = ast::as<ast::NameExpr>(at);
+        if (!name || name->path.size() != 1) return nullptr;
+        bool outside_lambda = false;
+        const Symbol *root = scope_->find(name->path[0], &outside_lambda);
+        if (!root || outside_lambda || (root->kind != Symbol::Kind::Variable && root->kind != Symbol::Kind::Parameter)) return nullptr;
+
+        std::string key;
+        for (auto part = path.rbegin(); part != path.rend(); ++part) key += (key.empty() ? "" : ".") + std::string(*part);
+        if (const auto known = field_place_keys_.find({root, key}); known != field_place_keys_.end()) return &known->second->symbol;
+        // named as its variable is, so a loop that assigns the variable forgets it too
+        FieldPlace &place = field_places_.emplace_back(FieldPlace{
+            .symbol = Symbol{.kind = Symbol::Kind::Variable, .name = root->name, .location = root->location, .type = field_type},
+            .root = root,
+            .path = key});
+        field_place_keys_[{root, key}] = &place;
+        field_place_of_[&place.symbol] = &place;
+        return &place.symbol;
+    }
+
+    void Checker::forget_fields(const ast::Expr &place) {
+        const Symbol *root = nullptr;
+        std::string prefix;
+        if (const auto *name = ast::as<ast::NameExpr>(&place); name && name->path.size() == 1) {
+            root = scope_->find(name->path[0]);
+        } else if (const auto *member = ast::as<ast::MemberExpr>(&place)) {
+            const Symbol *symbol = field_place(*member);
+            if (!symbol) return;
+            const FieldPlace &field = *field_place_of_.at(symbol);
+            root = field.root;
+            prefix = field.path;
+        }
+        if (!root) return;
+        std::erase_if(narrowed_, [&](const auto &entry) {
+            const auto field = field_place_of_.find(entry.first);
+            if (field == field_place_of_.end() || field->second->root != root) return false;
+            const std::string &path = field->second->path;
+            return prefix.empty() || path == prefix || path.starts_with(prefix + ".");
+        });
+    }
+
     const Symbol *Checker::narrowable(const ast::Expr &expr) const {
+        if (const auto *member = ast::as<ast::MemberExpr>(&expr)) {
+            const Symbol *field = field_place(*member);
+            return field && current_type(*field)->kind == Type::Kind::Union ? field : nullptr;
+        }
         const auto *name = ast::as<ast::NameExpr>(&expr);
         if (!name || name->path.size() != 1) return nullptr;
         bool outside_lambda = false;

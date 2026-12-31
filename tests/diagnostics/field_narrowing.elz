@@ -1,0 +1,43 @@
+struct Person {
+    name @?str
+}
+
+extend Person {
+    funct rename(&self) {
+        self.name = null
+    }
+}
+
+funct other() @Person {
+    return @Person { name: null }
+}
+
+funct main() {
+    var p = @Person { name: "kim" }
+    if p.name != null {
+        p = other()
+        const a = p.name.len
+    }
+    if p.name != null {
+        p.rename()
+        const b = p.name.len
+    }
+    if p.name != null {
+        const at = &p
+        const c = p.name.len
+    }
+    if p.name != null {
+        for i in 0..3 {
+            const d = p.name.len
+            p.name = null
+        }
+    }
+    const q = &p
+    if q.name != null {
+        const e = q.name.len
+    }
+    if p.name != null {
+        p.name = "x"
+        const f = p.name.len
+    }
+}
