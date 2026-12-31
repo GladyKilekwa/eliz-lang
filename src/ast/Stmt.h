@@ -152,6 +152,9 @@ namespace eliz::ast {
         std::vector<CasePattern> patterns; // empty for else
         Ptr<Expr> value;                   // case X = value
         Ptr<BlockStmt> body;               // case X { }
+        std::string_view name;             // case Circle as c: what was matched, by a name of its own
+        SourceLocation name_location;
+        SourceLocation as_location;
 
         bool is_else() const { return patterns.empty(); }
     };

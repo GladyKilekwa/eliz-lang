@@ -30,6 +30,15 @@ namespace eliz::sema {
             return value >= lowest && value <= highest;
         }
 
+        // " as c", for taking it out
+        SourceLocation name_and_as(const ast::SwitchCase &arm) {
+            SourceLocation span = arm.as_location;
+            if (arm.name_location.line != span.line) return arm.name_location;
+            span.column -= 1; // the space before as
+            span.length = arm.name_location.column + arm.name_location.length - span.column;
+            return span;
+        }
+
         // North, South and West; North, South or West; North, South, West
         std::string join_names(const std::vector<std::string> &names, std::string_view last = " and ") {
             std::string joined;
@@ -159,6 +168,33 @@ namespace eliz::sema {
             const std::size_t covered_before = covered.size();
             for (const auto &pattern : arm.patterns) check_case_pattern(pattern, subject, covered);
 
+            // case Circle as c: c is what matched, whether or not the subject has a name to narrow
+            Scope case_scope(scope_);
+            Scope *outer = scope_;
+            scope_ = &case_scope;
+            if (!arm.name.empty()) {
+                const Type *named = types_.error();
+                if (!union_subject) {
+                    if (!is_error(subject))
+                        diags_.report(Diagnostic::error("case-name", "only a case on a union's parts can name what it matched")
+                                          .primary(arm.name_location)
+                                          .because(std::format("here it's always '{}', which the subject already is", to_string(*subject)))
+                                          .fix("leave the name out", {Edit{name_and_as(arm), ""}}));
+                } else {
+                    std::vector<const Type *> parts;
+                    for (std::size_t i = covered_before; i < covered.size(); ++i)
+                        parts.push_back(union_subject->parts[static_cast<std::size_t>(covered[i].from)]);
+                    if (!parts.empty()) named = types_.union_of(parts);
+                }
+                facts_->case_names[&arm] = named;
+                declare_local(Symbol{.kind = Symbol::Kind::Variable,
+                                     .name = arm.name,
+                                     .location = arm.name_location,
+                                     .type = named,
+                                     .is_const = true,
+                                     .is_case_name = true});
+            }
+
             const auto saved = narrowed_;
             if (narrowed) {
                 std::vector<const Type *> parts;
@@ -176,6 +212,7 @@ namespace eliz::sema {
             }
             check_case_result(arm, gives_value, result, result_from);
             narrowed_ = saved;
+            scope_ = outer;
         }
 
         if (subject->kind == Type::Kind::Enum && !else_case) {

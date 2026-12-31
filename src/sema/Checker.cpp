@@ -1103,6 +1103,12 @@ namespace eliz::sema {
     }
 
     void Checker::explain_constant(Diagnostic &error, const Symbol &constant) const {
+        if (constant.is_case_name) {
+            error.related(constant.location, "named by the case here")
+                .because("it's the switch's subject itself")
+                .suggest(std::format("copy it into a var to change it: var changed = {}", constant.name));
+            return;
+        }
         if (!constant.is_loop_name) {
             error.related(constant.location, "declared with const here");
             return;
@@ -1299,20 +1305,26 @@ namespace eliz::sema {
             const Type *type = check_expression(*part.value, nullptr);
             if (type->kind == Type::Kind::Error) continue;
 
-            const bool can_be_text = type->kind == Type::Kind::Integer || type->kind == Type::Kind::Float ||
-                                     type->kind == Type::Kind::Bool || type->kind == Type::Kind::Rune ||
-                                     type->kind == Type::Kind::Enum || type == types_.str();
+            // a union is text if each of its parts is; null is written as null
+            const auto is_text = [&](const Type *part) {
+                return part->kind == Type::Kind::Integer || part->kind == Type::Kind::Float || part->kind == Type::Kind::Bool ||
+                       part->kind == Type::Kind::Rune || part->kind == Type::Kind::Enum || part->kind == Type::Kind::Null ||
+                       part == types_.str();
+            };
+            const auto parts = parts_of(type);
+            const bool can_be_text = type != types_.null_type() && std::ranges::all_of(parts, is_text);
             if (!can_be_text) {
-                auto error = Diagnostic::error("cant-format", std::format("A '{}' can't go in an f-string", to_string(*type)))
+                auto error = Diagnostic::error("cant-format", std::format("'{}' can't go in an f-string", to_string(*type)))
                                  .primary(part.value->span.length ? part.value->span : part.value->location,
-                                          std::format("this is a '{}'", to_string(*type)))
-                                 .because("only numbers, bool, rune and str can be turned into text, for now");
+                                          std::format("this is '{}'", to_string(*type)))
+                                 .because("only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now");
                 if (type->kind == Type::Kind::Struct) error.suggest("put its fields in one by one, such as {p.x}");
                 if (type == types_.pointer_to(types_.builtin("u8"))) error.suggest("if it's a C string, make it a str with @str(...)");
                 diags_.report(std::move(error));
                 continue;
             }
-            if (part.decimals && type->kind != Type::Kind::Float) {
+            const bool has_float = std::ranges::any_of(parts, [](const Type *p) { return p->kind == Type::Kind::Float; });
+            if (part.decimals && !has_float) {
                 diags_.report(Diagnostic::error("bad-format", std::format("Decimals are only for floats, not '{}'", to_string(*type)))
                            .primary(part.format_location)
                            .fix("leave it out", {Edit{part.format_location, ""}}));
@@ -2811,6 +2823,8 @@ namespace eliz::sema {
                 if (symbol && symbol->kind == Symbol::Kind::Parameter) {
                     report_implicit_copy(expr, quoted, std::format("{} is lent by the caller, so it can't be handed on", quoted),
                                          std::nullopt);
+                } else if (symbol && symbol->is_case_name) {
+                    report_implicit_copy(expr, quoted, std::format("{} is still part of the switch's subject", quoted), std::nullopt);
                 } else if (symbol && symbol->is_element) {
                     report_implicit_copy(expr, quoted, std::format("{} is still part of the list being looped over", quoted),
                                          std::nullopt);
@@ -3366,6 +3380,12 @@ namespace eliz::sema {
 
     bool Checker::owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in) const {
         return facts_for(in).owned_subjects.contains(&switch_expr);
+    }
+
+    const Type *Checker::case_name_type(const ast::SwitchCase &arm, const Instance *in) const {
+        const auto &names = facts_for(in).case_names;
+        const auto found = names.find(&arm);
+        return found != names.end() ? found->second : nullptr;
     }
 
     LoopTypes Checker::loop_types(const ast::ForStmt &loop, const Instance *in) const {

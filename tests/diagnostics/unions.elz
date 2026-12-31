@@ -43,3 +43,22 @@ funct in_loop(x @?i32) {
         const w @i32 = y
     }
 }
+
+enum Light { Red, Green }
+struct Label { text @str }
+
+funct names(l @Light, s @Shape | Label) {
+    switch l {
+        case Red as r { }
+        else { }
+    }
+    switch s {
+        case Label as label {
+            label = @Label { text: "new" }
+            const kept @Label = label
+        }
+        else { }
+    }
+    var shape @?Shape = null
+    const said = f"{s} {shape}"
+}

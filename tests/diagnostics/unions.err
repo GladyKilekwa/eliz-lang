@@ -1,4 +1,4 @@
-╭─ [error] 1/13  'Circle | Rect' might not have 'radius' [not-narrowed]         unions.elz:10:17
+╭─ [error] 1/18  'Circle | Rect' might not have 'radius' [not-narrowed]         unions.elz:10:17
 │
 │ 10 │     const r = s.radius
 │    │                 ━━━━━━
@@ -7,7 +7,7 @@
 ╰ try: check it first with if s is Circle, or switch on it
 
 
-╭─ [error] 2/13  this might be null, but it needs to be 'i32' [not-narrowed]    unions.elz:12:20
+╭─ [error] 2/18  this might be null, but it needs to be 'i32' [not-narrowed]    unions.elz:12:20
 │
 │ 12 │     const g @i32 = f
 │    │                    ━ this is '?i32'
@@ -15,7 +15,7 @@
 ╰ try: check it first with if f != null, or give a fallback with f else ...
 
 
-╭─ [error] 3/13  two 'Circle | Rect' can't be compared with == [cant-compare]   unions.elz:13:20
+╭─ [error] 3/18  two 'Circle | Rect' can't be compared with == [cant-compare]   unions.elz:13:20
 │
 │ 13 │     const same = s == s
 │    │                    ━━
@@ -24,7 +24,7 @@
 ╰ try: check which part each holds first, with is or switch
 
 
-╭─ [error] 4/13  a pointer can already be null, so it needs no ? [optional-pointer]  unions.elz:14:12
+╭─ [error] 4/18  a pointer can already be null, so it needs no ? [optional-pointer]  unions.elz:14:12
 │
 │ 14 │     var p @?*i32 = null
 │    │            ━
@@ -35,7 +35,7 @@
   14 │ +     var p @*i32 = null
 
 
-╭─ [error] 5/13  'null' is only for pointers and ?types, not 'i32' [type-mismatch]  unions.elz:15:18
+╭─ [error] 5/18  'null' is only for pointers and ?types, not 'i32' [type-mismatch]  unions.elz:15:18
 │
 │ 15 │     var n @i32 = null
 │    │                  ━━━━
@@ -43,7 +43,7 @@
 ╰ try: to allow it, make the type @?i32
 
 
-╭─ [error] 6/13  this is 'i32', which is never null, so else has nothing to catch [never-null]  unions.elz:16:15
+╭─ [error] 6/18  this is 'i32', which is never null, so else has nothing to catch [never-null]  unions.elz:16:15
 │
 │ 16 │     const h = 3 else 4
 │    │               ━
@@ -51,7 +51,7 @@
 ╰─
 
 
-╭─ [error] 7/13  this block has to leave, with return, break or continue [else-must-leave]  unions.elz:17:23
+╭─ [error] 7/18  this block has to leave, with return, break or continue [else-must-leave]  unions.elz:17:23
 │
 │ 17 │     const k = find(2) else { println("no") }
 │    │                       ━━━━
@@ -60,7 +60,7 @@
 ╰ try: to carry on instead, give a value to use: else 0
 
 
-╭─ [error] 8/13  this is always 'i32', so there's nothing to check [not-a-union]  unions.elz:18:8
+╭─ [error] 8/18  this is always 'i32', so there's nothing to check [not-a-union]  unions.elz:18:8
 │
 │ 18 │     if 5 is i32 { }
 │    │        ━
@@ -68,7 +68,7 @@
 ╰ why: is asks which part of a union a value holds
 
 
-╭─ [error] 9/13  this switch doesn't handle Circle and Rect [missing-case]      unions.elz:19:12
+╭─ [error] 9/18  this switch doesn't handle Circle and Rect [missing-case]      unions.elz:19:12
 │
 │ 19 │     switch s {
 │    │            ━ this is 'Circle | Rect'
@@ -77,7 +77,7 @@
 ╰ try: add case Circle, Rect, or an else
 
 
-╭─ [error] 10/13  'Triangle' isn't one of the types in 'Circle | Rect' [not-a-part]  unions.elz:20:14
+╭─ [error] 10/18  'Triangle' isn't one of the types in 'Circle | Rect' [not-a-part]  unions.elz:20:14
 │
 │ 20 │         case Triangle { }
 │    │              ━━━━━━━━
@@ -85,7 +85,7 @@
 ╰ why: it can only be Circle or Rect
 
 
-╭─ [error] 11/13  a case on 'Circle | Rect' names one of its types [case-not-a-type]  unions.elz:21:14
+╭─ [error] 11/18  a case on 'Circle | Rect' names one of its types [case-not-a-type]  unions.elz:21:14
 │
 │ 21 │         case 3 { }
 │    │              ━
@@ -93,7 +93,7 @@
 ╰ try: write the type, like case Circle
 
 
-╭─ [error] 12/13  this might be null, but it needs to be 'i32' [not-narrowed]   unions.elz:32:12
+╭─ [error] 12/18  this might be null, but it needs to be 'i32' [not-narrowed]   unions.elz:32:12
 │
 │ 32 │     return x
 │    │            ━ this is '?i32'
@@ -101,11 +101,61 @@
 ╰ try: check it first with if x != null, or give a fallback with x else ...
 
 
-╭─ [error] 13/13  this might be null, but it needs to be 'i32' [not-narrowed]   unions.elz:43:24
+╭─ [error] 13/18  this might be null, but it needs to be 'i32' [not-narrowed]   unions.elz:43:24
 │
 │ 43 │         const w @i32 = y
 │    │                        ━ this is '?i32'
 │
 ╰ try: check it first with if y != null, or give a fallback with y else ...
 
-✖ build failed: 13 errors
+
+╭─ [error] 14/18  only a case on a union's parts can name what it matched [case-name]  unions.elz:52:21
+│
+│ 52 │         case Red as r { }
+│    │                     ━
+│
+├ why: here it's always 'Light', which the subject already is
+╰ fix: leave the name out
+  52 │ -         case Red as r { }
+     │                   ^^^^^
+  52 │ +         case Red { }
+
+
+╭─ [error] 15/18  'label' can't change [assign-to-const]                        unions.elz:57:13
+│
+│ 56 │         case Label as label {
+│    │                       ───── named by the case here
+│ 57 │             label = @Label { text: "new" }
+│    │             ━━━━━
+│
+├ why: it's the switch's subject itself
+╰ try: copy it into a var to change it: var changed = label
+
+
+╭─ [warning] 16/18  'label' is copied here [implicit-copy]                      unions.elz:58:33
+│
+│ 58 │             const kept @Label = label
+│    │                                 ━━━━━ a copy is made
+│
+├ why: 'label' is still part of the switch's subject
+╰ fix: make the copy on purpose
+  58 │ +             const kept @Label = label.copy()
+     │                                        ^^^^^^^
+
+
+╭─ [error] 17/18  'Circle | Label | Rect' can't go in an f-string [cant-format]  unions.elz:63:21
+│
+│ 63 │     const said = f"{s} {shape}"
+│    │                     ━ this is 'Circle | Label | Rect'
+│
+╰ why: only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now
+
+
+╭─ [error] 18/18  '?(Circle | Rect)' can't go in an f-string [cant-format]      unions.elz:63:25
+│
+│ 63 │     const said = f"{s} {shape}"
+│    │                         ━━━━━ this is '?(Circle | Rect)'
+│
+╰ why: only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now
+
+✖ build failed: 17 errors, 1 warning

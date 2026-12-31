@@ -1,6 +1,7 @@
 // switch, and the names of enum members
 #include "codegen/CodeGen.h"
 #include "lexer/Token.h"
+#include <algorithm>
 #include <format>
 
 namespace eliz::codegen {
@@ -16,11 +17,14 @@ namespace eliz::codegen {
         // return or break inside it
         current_->scopes.emplace_back();
         llvm::Value *subject = emit_value(*switch_expr.subject);
-        if (checker_.owns_subject(switch_expr, instance_)) {
-            llvm::AllocaInst *kept = create_local(subject->getType(), "subject");
+        llvm::AllocaInst *kept = nullptr; // where case Circle as c finds its c
+        const bool names_parts = std::ranges::any_of(switch_expr.cases, [](const ast::SwitchCase &arm) { return !arm.name.empty(); });
+        if (checker_.owns_subject(switch_expr, instance_) || names_parts) {
+            kept = create_local(subject->getType(), "subject");
             builder_.CreateStore(subject, kept);
-            current_->scopes.back().cleanups.push_back(Cleanup{.address = kept, .type = &subject_type});
         }
+        if (checker_.owns_subject(switch_expr, instance_))
+            current_->scopes.back().cleanups.push_back(Cleanup{.address = kept, .type = &subject_type});
 
         llvm::AllocaInst *result = gives_value ? create_local(types_.lower(*result_type), "switch_value") : nullptr;
         auto *after = llvm::BasicBlock::Create(context_, "after_switch", current_->function);
@@ -36,7 +40,21 @@ namespace eliz::codegen {
             builder_.CreateCondBr(case_matches(arm, subject, subject_type), body, next);
 
             builder_.SetInsertPoint(body);
+            current_->scopes.emplace_back();
+            if (const Type *named = checker_.case_name_type(arm, instance_)) {
+                // c is the subject itself, seen as what matched; the subject still owns it
+                const auto &whole = static_cast<const sema::UnionType &>(subject_type);
+                llvm::Value *address = nullptr;
+                if (named->kind == Type::Kind::Union) {
+                    address = create_local(types_.lower(*named), arm.name);
+                    builder_.CreateStore(convert_union(subject, whole, static_cast<const sema::UnionType &>(*named)), address);
+                } else {
+                    address = payload_address(kept, whole);
+                }
+                declare_local(arm.name, address, named);
+            }
             emit_case(arm, result, result_type);
+            current_->scopes.pop_back();
             if (block_is_open()) builder_.CreateBr(after);
             builder_.SetInsertPoint(next);
         }

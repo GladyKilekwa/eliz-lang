@@ -128,6 +128,7 @@ namespace eliz::codegen {
         llvm::Value *emit_lambda(const ast::LambdaExpr &lambda);
         llvm::Value *emit_format(const ast::FormatExpr &format);
         void emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part);
+        void emit_format_text(llvm::Value *text_builder, llvm::Value *value, const sema::Type &type, std::optional<std::uint32_t> decimals);
         llvm::Function *builder_method(std::string_view name); // string::Builder's, for f-strings
         llvm::Value *make_slice(const sema::Type &element, std::span<llvm::Value *const> values);
         llvm::Value *make_str(llvm::Value *bytes, llvm::Value *count);

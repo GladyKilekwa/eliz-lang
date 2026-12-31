@@ -1423,6 +1423,13 @@ namespace eliz {
                     }
                     arm.patterns.push_back(std::move(pattern));
                 } while (match(TokenKind::Comma));
+                if (match(TokenKind::As)) {
+                    arm.as_location = previous().location;
+                    const Token &name = peek();
+                    if (!expect(TokenKind::Identifier, "a name after 'as'")) return nullptr;
+                    arm.name = name.text;
+                    arm.name_location = name.location;
+                }
             } else if (!match(TokenKind::Else)) {
                 diags_.error("unexpected-token", std::format("Expected 'case' or 'else' but found '{}' instead", peek().text), peek().location);
                 return nullptr;

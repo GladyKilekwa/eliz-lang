@@ -350,7 +350,8 @@ namespace eliz::ast {
                                 }
                                 if (arm.value) parts.push_back([&](bool l2) { expr(arm.value.get(), l2, "= "); });
                                 if (arm.body) parts.push_back([&](bool l2) { stmt(arm.body.get(), l2); });
-                                node(l, arm.is_else() ? "Else" : "Case", parts);
+                                const std::string label = arm.is_else() ? "Else" : arm.name.empty() ? "Case" : std::format("Case as {}", arm.name);
+                                node(l, label, parts);
                             });
                         }
                         return line(s.is_statement ? "Switch" : "Switch (value)", children);

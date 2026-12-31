@@ -1234,8 +1234,10 @@ namespace eliz::codegen {
     }
 
     void CodeGen::emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part) {
-        const Type &type = *type_of(*part.value);
-        llvm::Value *value = emit_value(*part.value);
+        emit_format_text(text_builder, emit_value(*part.value), *type_of(*part.value), part.decimals);
+    }
+
+    void CodeGen::emit_format_text(llvm::Value *text_builder, llvm::Value *value, const Type &type, std::optional<std::uint32_t> decimals) {
         auto *i64 = llvm::Type::getInt64Ty(context_);
         auto *f64 = llvm::Type::getDoubleTy(context_);
 
@@ -1260,12 +1262,32 @@ namespace eliz::codegen {
             }
             case Type::Kind::Float: {
                 llvm::Value *wide = builder_.CreateFPExt(value, f64);
-                if (part.decimals) {
-                    llvm::Value *decimals = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), *part.decimals);
-                    builder_.CreateCall(builder_method("add_float"), {text_builder, wide, decimals});
+                if (decimals) {
+                    llvm::Value *count = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), *decimals);
+                    builder_.CreateCall(builder_method("add_float"), {text_builder, wide, count});
                 } else {
                     builder_.CreateCall(builder_method("add_float_trimmed"), {text_builder, wide});
                 }
+                return;
+            }
+            case Type::Kind::Null: {
+                llvm::Value *text = make_str(builder_.CreateGlobalString("null", "text", 0, module_.get()), builder_.getInt64(4));
+                builder_.CreateCall(builder_method("add"), {text_builder, text});
+                return;
+            }
+            case Type::Kind::Union: {
+                // whichever part it holds
+                const auto &whole = static_cast<const sema::UnionType &>(type);
+                auto *after = llvm::BasicBlock::Create(context_, "after_part", current_->function);
+                llvm::SwitchInst *pick = builder_.CreateSwitch(builder_.CreateExtractValue(value, 0), after);
+                for (std::size_t i = 0; i < whole.parts.size(); ++i) {
+                    auto *block = llvm::BasicBlock::Create(context_, "format_part", current_->function);
+                    pick->addCase(builder_.getInt32(static_cast<std::uint32_t>(i)), block);
+                    builder_.SetInsertPoint(block);
+                    emit_format_text(text_builder, narrow_union(value, whole, *whole.parts[i]), *whole.parts[i], decimals);
+                    builder_.CreateBr(after);
+                }
+                builder_.SetInsertPoint(after);
                 return;
             }
             default:

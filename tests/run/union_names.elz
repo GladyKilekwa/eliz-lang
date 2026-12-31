@@ -1,0 +1,35 @@
+struct Circle { radius @f64 }
+struct Rect { w @f64, h @f64 }
+struct Label { text @str }
+alias Shape = @Circle | Rect | Label
+
+funct make(n @i32) @Shape {
+    if n == 0 { return @Circle { radius: 1.5 } }
+    if n == 1 { return @Rect { w: 2.0, h: 3.0 } }
+    return @Label { text: f"label {n}" }
+}
+
+funct find(n @i32) @?i32 {
+    if n > 3 { return n }
+    return null
+}
+
+funct main() {
+    for i in 0..3 {
+        const said = switch make(i) {
+            case Circle as c = f"circle {c.radius}"
+            case Rect, Label as other = f"{other is Rect}"
+        }
+        println(said)
+        switch make(i) {
+            case Label as l { println(l.text) }
+            else { }
+        }
+    }
+    println(f"{find(1)} {find(5)}")
+    var mixed @i32 | str | f64 = 2.5
+    println(f"{mixed:.2}")
+    mixed = "hi"
+    const shown = f"{mixed}"
+    println(shown)
+}

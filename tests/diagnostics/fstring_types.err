@@ -9,21 +9,21 @@
   7 │ +     println(f"{x} {p} {c} {2.5:.1}")
 
 
-╭─ [error] 2/5  A 'Point' can't go in an f-string [cant-format]                 fstring_types.elz:7:23
+╭─ [error] 2/5  'Point' can't go in an f-string [cant-format]                   fstring_types.elz:7:23
 │
 │ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
-│   │                       ━ this is a 'Point'
+│   │                       ━ this is 'Point'
 │
-├ why: only numbers, bool, rune and str can be turned into text, for now
+├ why: only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now
 ╰ try: put its fields in one by one, such as {p.x}
 
 
-╭─ [error] 3/5  A '*u8' can't go in an f-string [cant-format]                   fstring_types.elz:7:27
+╭─ [error] 3/5  '*u8' can't go in an f-string [cant-format]                     fstring_types.elz:7:27
 │
 │ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
-│   │                           ━ this is a '*u8'
+│   │                           ━ this is '*u8'
 │
-├ why: only numbers, bool, rune and str can be turned into text, for now
+├ why: only numbers, bool, rune, str, enums, and unions of those can be turned into text, for now
 ╰ try: if it's a C string, make it a str with @str(...)
 
 

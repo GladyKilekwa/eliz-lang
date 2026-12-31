@@ -49,6 +49,8 @@ namespace eliz::sema {
         std::unordered_map<const ast::Expr *, std::uint64_t> enum_values; // Direction::North, or North in a case
         // switch name() { ... }: a new value that owns memory, kept until the switch is done
         std::unordered_set<const ast::SwitchExpr *> owned_subjects;
+        // case Circle as c: what c is
+        std::unordered_map<const ast::SwitchCase *, const Type *> case_names;
         // a name read where it's narrowed: s in if s is Circle { s.radius } is the Circle inside s
         std::unordered_map<const ast::NameExpr *, const Type *> narrowed_reads;
     };
@@ -79,6 +81,7 @@ namespace eliz::sema {
         LoopTypes loop_types(const ast::ForStmt &loop, const Instance *in = nullptr) const;
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
+        const Type *case_name_type(const ast::SwitchCase &arm, const Instance *in = nullptr) const; // null without one
         const Type *narrowed_type(const ast::NameExpr &name, const Instance *in = nullptr) const; // null if it isn't
         const StructType *struct_type(const ast::StructDecl &decl) const;
         // the top-level declaration or method a name stands for, with aliases followed; null for
