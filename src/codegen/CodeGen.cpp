@@ -567,6 +567,7 @@ namespace eliz::codegen {
 
         if (assign.op != TokenKind::Eq) {
             llvm::Value *old = builder_.CreateLoad(types_.lower(type), address);
+            check_divisor(operator_of_compound(assign.op), value, type, assign.value->location);
             value = emit_arithmetic(operator_of_compound(assign.op), old, value, type);
         } else if (checker_.needs_drop(&type)) {
             drop(address, type); // after the new value, which may have been made from the old one: s = f"{s}!"
@@ -1105,7 +1106,28 @@ namespace eliz::codegen {
         const bool is_comparison = op == TokenKind::EqEq || op == TokenKind::BangEq || op == TokenKind::Lt ||
                                    op == TokenKind::LtEq || op == TokenKind::Gt || op == TokenKind::GtEq;
         if (is_comparison) return emit_comparison(op, lhs, rhs, common);
+        check_divisor(op, rhs, common, binary.rhs->location);
         return emit_arithmetic(op, lhs, rhs, common);
+    }
+
+    // x / 0 stops the program, as it has no answer. Only whole numbers: a float divided by 0 is
+    // infinity.
+    void CodeGen::check_divisor(TokenKind op, llvm::Value *divisor, const Type &type, SourceLocation where) {
+        if ((op != TokenKind::Slash && op != TokenKind::Percent) || type.kind != Type::Kind::Integer) return;
+        if (const auto *known = llvm::dyn_cast<llvm::ConstantInt>(divisor); known && !known->isZero()) return;
+        llvm::Function *divided_by_zero = runtime_function("divided_by_zero");
+        if (!divided_by_zero) return;
+
+        llvm::Value *zero = llvm::ConstantInt::get(divisor->getType(), 0);
+        auto *bad = llvm::BasicBlock::Create(context_, "divided_by_zero", current_->function);
+        auto *good = llvm::BasicBlock::Create(context_, "divisor_ok", current_->function);
+        builder_.CreateCondBr(builder_.CreateICmpEQ(divisor, zero), bad, good, llvm::MDBuilder(context_).createUnlikelyBranchWeights());
+        builder_.SetInsertPoint(bad);
+        const std::string place = std::format("{}:{}:{}", where.file, where.line, where.column);
+        llvm::Constant *bytes = builder_.CreateGlobalString(place, "place", 0, module_.get());
+        builder_.CreateCall(divided_by_zero, {make_str(bytes, builder_.getInt64(place.size()))});
+        builder_.CreateUnreachable();
+        builder_.SetInsertPoint(good);
     }
 
     // a && b only looks at b when a is true, and a || b only when a is false
@@ -1150,8 +1172,19 @@ namespace eliz::codegen {
             case TokenKind::Plus: return builder_.CreateAdd(lhs, rhs);
             case TokenKind::Minus: return builder_.CreateSub(lhs, rhs);
             case TokenKind::Star: return builder_.CreateMul(lhs, rhs);
-            case TokenKind::Slash: return signed_numbers ? builder_.CreateSDiv(lhs, rhs) : builder_.CreateUDiv(lhs, rhs);
-            case TokenKind::Percent: return signed_numbers ? builder_.CreateSRem(lhs, rhs) : builder_.CreateURem(lhs, rhs);
+            case TokenKind::Slash:
+            case TokenKind::Percent: {
+                const bool divides = op == TokenKind::Slash;
+                if (!signed_numbers) return divides ? builder_.CreateUDiv(lhs, rhs) : builder_.CreateURem(lhs, rhs);
+                // the smallest i32 / -1 doesn't fit in an i32; it wraps round to itself, as + and * do
+                const auto *known = llvm::dyn_cast<llvm::ConstantInt>(rhs);
+                if (known && !known->isMinusOne()) return divides ? builder_.CreateSDiv(lhs, rhs) : builder_.CreateSRem(lhs, rhs);
+                llvm::Value *minus_one = builder_.CreateICmpEQ(rhs, llvm::ConstantInt::getSigned(rhs->getType(), -1));
+                llvm::Value *safe = builder_.CreateSelect(minus_one, llvm::ConstantInt::get(rhs->getType(), 1), rhs);
+                llvm::Value *result = divides ? builder_.CreateSDiv(lhs, safe) : builder_.CreateSRem(lhs, safe);
+                llvm::Value *by_minus_one = divides ? builder_.CreateNeg(lhs) : llvm::ConstantInt::get(lhs->getType(), 0);
+                return builder_.CreateSelect(minus_one, by_minus_one, result);
+            }
             case TokenKind::Amp: return builder_.CreateAnd(lhs, rhs);
             case TokenKind::Pipe: return builder_.CreateOr(lhs, rhs);
             case TokenKind::Caret: return builder_.CreateXor(lhs, rhs);

@@ -490,3 +490,14 @@ funct out_of_range(at @u64, len @u64, place @str) {
     write(2, message.ptr, message.len)
     exit(1)
 }
+
+// The program stops here when a whole number is divided by 0
+funct divided_by_zero(place @str) {
+    var text = Builder::new()
+    text.add("error: division by zero, at ")
+    text.add(place)
+    text.add_byte('\n')
+    const message = text.finish()
+    write(2, message.ptr, message.len)
+    exit(1)
+}

@@ -109,6 +109,7 @@ namespace eliz::codegen {
         void keep_temporaries();
         llvm::Value *program_arguments(llvm::Value *count, llvm::Value *values);
         void check_in_range(llvm::Value *at, llvm::Value *length, SourceLocation where);
+        void check_divisor(TokenKind op, llvm::Value *divisor, const sema::Type &type, SourceLocation where);
 
         // ---- expressions ----
         llvm::Value *emit_value(const ast::Expr &expr);

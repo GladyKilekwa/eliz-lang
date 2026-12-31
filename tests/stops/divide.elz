@@ -1,0 +1,12 @@
+// A whole number divided by 0 stops the program; the smallest i32 divided by -1 wraps round
+
+funct divide(a @i32, b @i32) @i32 = a / b
+
+funct main() {
+    const smallest @i32 = -2147483647 - 1
+    println(f"{divide(7, 2)} {7 % -1} {divide(smallest, -1)} {smallest % -1} {1.0 / 0.0}")
+    var total = 10
+    total /= 3
+    println(f"{total}")
+    println(f"{divide(1, 0)}")
+}
