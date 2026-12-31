@@ -786,8 +786,10 @@ namespace eliz::sema {
     void Checker::check_body(const ast::Stmt &body, const Type *result, const ast::TypeExpr *written_result) {
         const Body outer = body_;
         body_ = Body{.result = result, .written_result = written_result, .loop_depth = 0};
+        const std::size_t errors_before = diags_.error_count();
         check_statement(body);
         decide_moves();
+        if (diags_.error_count() == errors_before) warn_unchanged_vars(); // a lint: only for code that's otherwise fine
         body_ = outer;
     }
 
@@ -865,9 +867,12 @@ namespace eliz::sema {
             case ast::Stmt::Kind::Fail:
                 check_fail(*ast::as<ast::FailStmt>(&stmt));
                 break;
-            case ast::Stmt::Kind::Var:
-                check_variable(ast::as<ast::VarStmt>(&stmt)->variable);
+            case ast::Stmt::Kind::Var: {
+                const auto &variable = ast::as<ast::VarStmt>(&stmt)->variable;
+                check_variable(variable);
+                if (!variable.is_const && variable.value && !body_.in_typeof) body_.vars.emplace_back(&variable, stmt.location);
                 break;
+            }
             case ast::Stmt::Kind::Assign:
                 check_assign(*ast::as<ast::AssignStmt>(&stmt));
                 break;
@@ -1040,6 +1045,7 @@ namespace eliz::sema {
             case Type::Kind::Array:
                 if (loop.by_reference) {
                     const Symbol *constant = nullptr;
+                    mark_changed(list);
                     if (!is_assignable(list, &constant)) {
                         auto error = Diagnostic::error("cant-change", "the elements can't be changed here, so &x doesn't work")
                                          .primary(list.span);
@@ -1156,6 +1162,7 @@ namespace eliz::sema {
         }
 
         const Symbol *constant = nullptr;
+        mark_changed(*assign.target);
         if (!is_assignable(*assign.target, &constant)) {
             auto error = Diagnostic::error("not-assignable", "can't assign to this").primary(assign.target->span);
             if (constant) {
@@ -1630,6 +1637,7 @@ namespace eliz::sema {
                     return bad(std::format("only a pointer can be followed with '*', but this is '{}'", to_string(*operand)));
                 return static_cast<const PointerType *>(operand)->pointee;
             case TokenKind::Amp:
+                mark_changed(*unary.operand); // it may be changed through the pointer
                 if (!is_assignable(*unary.operand, nullptr) && !ast::as<ast::NameExpr>(unary.operand.get()))
                     return bad("'&' needs something stored in memory, such as a variable or a field");
                 return types_.pointer_to(operand);
@@ -2071,6 +2079,7 @@ namespace eliz::sema {
     // a.move(1, 2), with move(&self, ...), changes a: so a must be a place that can change
     void Checker::check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method) {
         const Symbol *constant = nullptr;
+        mark_changed(*member.object);
         if (is_assignable(*member.object, &constant)) return;
 
         const SourceLocation self = method.params.front().location;
@@ -2546,8 +2555,10 @@ namespace eliz::sema {
 
         const Body outer_body = body_;
         body_ = Body{.result = result, .written_result = lambda.return_type.get(), .loop_depth = 0};
+        const std::size_t errors_before = diags_.error_count();
         if (lambda.body) check_statement(*lambda.body);
         decide_moves();
+        if (diags_.error_count() == errors_before) warn_unchanged_vars();
         if (!body_.result) body_.result = types_.void_type();
         result = body_.result;
         body_ = outer_body;
@@ -2731,6 +2742,44 @@ namespace eliz::sema {
                 return ast::as<ast::UnaryExpr>(&target)->op == TokenKind::Star; // *p = 1
             default:
                 return false;
+        }
+    }
+
+    void Checker::mark_changed(const ast::Expr &target) {
+        switch (target.kind) {
+            case ast::Expr::Kind::Name: {
+                const auto *name = ast::as<ast::NameExpr>(&target);
+                if (name->path.size() != 1) return;
+                const Symbol *symbol = scope_->find(name->path[0]);
+                if (symbol && symbol->variable) body_.changed.insert(symbol->variable);
+                return;
+            }
+            case ast::Expr::Kind::Member: {
+                const auto &object = *ast::as<ast::MemberExpr>(&target)->object;
+                if (type_of(object)->kind != Type::Kind::Pointer) mark_changed(object);
+                return;
+            }
+            case ast::Expr::Kind::Index: {
+                const auto &object = *ast::as<ast::IndexExpr>(&target)->object;
+                const Type *type = type_of(object);
+                if (type->kind != Type::Kind::Pointer && type->kind != Type::Kind::Slice) mark_changed(object);
+                return;
+            }
+            default:
+                return;
+        }
+    }
+
+    // var total = 0 that never changes: const says so, and keeps it from changing by mistake
+    void Checker::warn_unchanged_vars() {
+        for (const auto &[variable, keyword] : body_.vars) {
+            // a generic body is checked once for each set of types, but warned about once
+            if (body_.changed.contains(variable) || !warned_unchanged_.insert(variable).second) continue;
+            SourceLocation var = keyword;
+            var.length = 3;
+            diags_.report(Diagnostic::warning("never-changed", std::format("'{}' never changes, so it can be a const", variable->name))
+                              .primary(variable->name_location)
+                              .fix("make it a const", {Edit{var, "const"}}));
         }
     }
 

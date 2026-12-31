@@ -236,6 +236,8 @@ namespace eliz::sema {
         const Type *resolve_fails(const ast::FailsType &type);
         void report_ignored_error(const ast::Expr &expr, const Type *type);
         const Type *literal_element_type(const ast::InitListExpr &list);
+        void mark_changed(const ast::Expr &target); // the local that target is, or is part of, if any
+        void warn_unchanged_vars();
         static bool gives_nothing(const Type *type); // void, or void fails E
         const Type *check_else(const ast::ElseExpr &else_expr, const Type *expected);
         static bool always_leaves(const ast::BlockStmt &block); // ends with return, break or continue
@@ -395,7 +397,11 @@ namespace eliz::sema {
             std::size_t next_order = 0;
             bool in_defer = false;
             bool in_typeof = false; // in @typeof(x), which is never run
+            // var x = ...: each one, with where var is written, and those that are ever changed
+            std::vector<std::pair<const ast::Variable *, SourceLocation>> vars;
+            std::unordered_set<const ast::Variable *> changed;
         };
         Body body_;
+        std::unordered_set<const ast::Variable *> warned_unchanged_;
     };
 } // namespace eliz::sema

@@ -1,0 +1,22 @@
+struct Counter { n @i32 }
+extend Counter {
+    funct bump(&self) { self.n += 1 }
+}
+
+funct set(p @*i32) { *p = 1 }
+
+funct main() {
+    var total = 0
+    total += 1
+    var through_pointer = 0
+    set(&through_pointer)
+    var counter = @Counter { n: 0 }
+    counter.bump()
+    var list @[3]i32 = {1, 2, 3}
+    for &x in list { x += 1 }
+    var field = @Counter { n: 0 }
+    field.n = 3
+    var unchanged = 5
+    var also_unchanged = @Counter { n: unchanged }
+    println(f"{total} {through_pointer} {counter.n} {list[0]} {field.n} {also_unchanged.n}")
+}

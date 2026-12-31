@@ -1,0 +1,24 @@
+╭─ [warning] 1/2  'unchanged' never changes, so it can be a const [never-changed]  never_changed.elz:19:9
+│
+│ 19 │     var unchanged = 5
+│    │         ━━━━━━━━━
+│
+╰ fix: make it a const
+  19 │ -     var unchanged = 5
+     │       ^^^
+  19 │ +     const unchanged = 5
+     │       ^^^^^
+
+
+╭─ [warning] 2/2  'also_unchanged' never changes, so it can be a const [never-changed]  never_changed.elz:20:9
+│
+│ 20 │     var also_unchanged = @Counter { n: unchanged }
+│    │         ━━━━━━━━━━━━━━
+│
+╰ fix: make it a const
+  20 │ -     var also_unchanged = @Counter { n: unchanged }
+     │       ^^^
+  20 │ +     const also_unchanged = @Counter { n: unchanged }
+     │       ^^^^^
+
+▲ built with 2 warnings
