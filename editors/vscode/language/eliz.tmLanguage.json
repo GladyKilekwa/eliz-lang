@@ -17,11 +17,13 @@
 				{ "include": "#extend" },
 				{ "include": "#function-declaration" },
 				{ "include": "#variable-declaration" },
+				{ "include": "#typed-keywords" },
 				{ "include": "#keywords" },
 				{ "include": "#type-annotation" },
 				{ "include": "#generic-arguments" },
 				{ "include": "#strings" },
 				{ "include": "#numbers" },
+				{ "include": "#qualified-type" },
 				{ "include": "#namespace" },
 				{ "include": "#function-call" },
 				{ "include": "#member" },
@@ -32,7 +34,6 @@
 				{ "include": "#identifier" }
 			]
 		},
-
 		"comments": {
 			"patterns": [
 				{
@@ -51,11 +52,7 @@
 				}
 			]
 		},
-		"comment-tags": {
-			"match": "\\b(TODO|FIXME|NOTE|HACK|XXX)\\b",
-			"name": "keyword.other.todo.eliz"
-		},
-
+		"comment-tags": { "match": "\\b(TODO|FIXME|NOTE|HACK|XXX)\\b", "name": "keyword.other.todo.eliz" },
 		"attribute": {
 			"comment": "#(entry), #(inline, deprecated: \"use add2\"), #(repr: @u8)",
 			"name": "meta.attribute.eliz",
@@ -77,7 +74,6 @@
 				{ "include": "#numbers" }
 			]
 		},
-
 		"import": {
 			"comment": "import \"esl/io\" and import \"esl/io\" as out",
 			"match": "\\b(import)\\b\\s*(?:((\")[^\"]*(\"))(?:\\s+(as)\\b\\s*([A-Za-z_]\\w*)?)?)?",
@@ -90,15 +86,10 @@
 				"6": { "name": "entity.name.namespace.eliz" }
 			}
 		},
-
 		"module": {
 			"match": "\\b(module)\\s+([A-Za-z_]\\w*)",
-			"captures": {
-				"1": { "name": "storage.type.module.eliz" },
-				"2": { "name": "entity.name.namespace.eliz" }
-			}
+			"captures": { "1": { "name": "storage.type.module.eliz" }, "2": { "name": "entity.name.namespace.eliz" } }
 		},
-
 		"alias": {
 			"patterns": [
 				{
@@ -132,7 +123,6 @@
 				}
 			]
 		},
-
 		"struct": {
 			"match": "\\b(struct)\\s+([A-Za-z_]\\w*)(?:\\s*(<)([^<>]*)(>))?",
 			"captures": {
@@ -143,7 +133,6 @@
 				"5": { "name": "punctuation.definition.typeparameters.end.eliz" }
 			}
 		},
-
 		"interface": {
 			"match": "\\b(interface)\\s+([A-Za-z_]\\w*)(?:\\s*(<)([^<>]*)(>))?",
 			"captures": {
@@ -154,7 +143,6 @@
 				"5": { "name": "punctuation.definition.typeparameters.end.eliz" }
 			}
 		},
-
 		"extend": {
 			"comment": "extend Point, extend Circle: Shape",
 			"match": "\\b(extend)\\s+((?:[A-Za-z_]\\w*\\s*::\\s*)*)([A-Za-z_]\\w*)(?:\\s*(<)([^<>]*)(>))?(?:\\s*(:)\\s*((?:[A-Za-z_]\\w*\\s*::\\s*)*)([A-Za-z_]\\w*)?)?",
@@ -170,7 +158,6 @@
 				"9": { "name": "entity.other.inherited-class.eliz" }
 			}
 		},
-
 		"function-declaration": {
 			"comment": "funct add(, funct<T: Shape> max(. The return type after the parameters is colored by #type-annotation.",
 			"match": "\\b(funct)\\b\\s*(?:(<)([^<>]*)(>))?\\s*([A-Za-z_]\\w*)(?=\\s*\\()",
@@ -197,7 +184,6 @@
 				{ "match": "\\b[A-Za-z_]\\w*\\b", "name": "entity.name.type.parameter.eliz" }
 			]
 		},
-
 		"variable-declaration": {
 			"comment": "var x @i32 = 5, global count @i32 = 0, const PI @f64 = 3.14. The type is colored by #type-annotation.",
 			"patterns": [
@@ -217,12 +203,23 @@
 				}
 			]
 		},
-
 		"keywords": {
 			"patterns": [
-				{ "match": "\\b(if|else|while|return|break|continue|defer)\\b", "name": "keyword.control.eliz" },
+				{
+					"match": "\\b(if|else|while|for|in|switch|case|return|break|continue|defer)\\b",
+					"name": "keyword.control.eliz"
+				},
+				{
+					"comment": "errors: fails says what a function can fail with, fail gives one back, try passes one up",
+					"match": "\\b(fails|fail|try)\\b",
+					"name": "keyword.control.error.eliz"
+				},
+				{ "match": "\\bis\\b", "name": "keyword.operator.is.eliz" },
 				{ "match": "\\b(import|as)\\b", "name": "keyword.control.import.eliz" },
-				{ "match": "\\b(funct|var|const|global|struct|interface|extend|alias|module)\\b", "name": "storage.type.eliz" },
+				{
+					"match": "\\b(funct|var|const|global|struct|enum|interface|extend|alias|module)\\b",
+					"name": "storage.type.eliz"
+				},
 				{ "match": "\\bpub\\b", "name": "storage.modifier.eliz" },
 				{ "match": "\\b(true|false)\\b", "name": "constant.language.boolean.eliz" },
 				{ "match": "\\bnull\\b", "name": "constant.language.null.eliz" },
@@ -235,7 +232,6 @@
 				{ "match": "\\bself\\b", "name": "variable.language.self.eliz" }
 			]
 		},
-
 		"type-annotation": {
 			"comment": "@i32, @*u8, @[4]i32, @[]i32, @geometry::Vec2, @Pair<i32, f64>, @(i32, i32)",
 			"patterns": [
@@ -312,7 +308,10 @@
 		},
 		"type-name": {
 			"patterns": [
-				{ "match": "\\b(bool|rune|i8|i16|i32|i64|u8|u16|u32|u64|f32|f64)\\b", "name": "support.type.primitive.eliz" },
+				{
+					"match": "\\b(bool|rune|i8|i16|i32|i64|u8|u16|u32|u64|f32|f64)\\b",
+					"name": "support.type.primitive.eliz"
+				},
 				{ "match": "\\bstr\\b", "name": "support.type.eliz" },
 				{ "match": "\\b[A-Za-z_]\\w*\\b", "name": "entity.name.type.eliz" }
 			]
@@ -328,7 +327,6 @@
 			"endCaptures": { "0": { "name": "punctuation.definition.typeparameters.end.eliz" } },
 			"patterns": [{ "include": "#type-body" }]
 		},
-
 		"strings": {
 			"patterns": [
 				{
@@ -366,7 +364,10 @@
 					"endCaptures": { "0": { "name": "punctuation.definition.string.end.eliz" } },
 					"patterns": [
 						{ "include": "#escapes" },
-						{ "match": "%[-+ #0]*(?:\\d+|\\*)?(?:\\.(?:\\d+|\\*))?(?:hh|h|ll|l|z)?[diouxXeEfFgGcspn%]", "name": "constant.other.placeholder.eliz" }
+						{
+							"match": "%[-+ #0]*(?:\\d+|\\*)?(?:\\.(?:\\d+|\\*))?(?:hh|h|ll|l|z)?[diouxXeEfFgGcspn%]",
+							"name": "constant.other.placeholder.eliz"
+						}
 					]
 				},
 				{
@@ -381,11 +382,7 @@
 				}
 			]
 		},
-		"escapes": {
-			"match": "\\\\(?:[nrt0\\\\'\"ab fv]|x[0-9a-fA-F]{2}|.)",
-			"name": "constant.character.escape.eliz"
-		},
-
+		"escapes": { "match": "\\\\(?:[nrt0\\\\'\"ab fv]|x[0-9a-fA-F]{2}|.)", "name": "constant.character.escape.eliz" },
 		"numbers": {
 			"patterns": [
 				{ "match": "\\b0[xX][0-9a-fA-F_]+\\b", "name": "constant.numeric.hex.eliz" },
@@ -395,19 +392,26 @@
 				{ "match": "\\b\\d[\\d_]*(?:[eE][+-]?\\d+)?\\b", "name": "constant.numeric.integer.eliz" }
 			]
 		},
-
 		"namespace": {
-			"comment": "io::, geometry::, Point:: (a module or a type)",
-			"match": "\\b([A-Za-z_]\\w*)\\s*(::)",
-			"captures": {
-				"1": { "name": "entity.name.namespace.eliz" },
-				"2": { "name": "punctuation.separator.namespace.eliz" }
-			}
+			"comment": "io::, geometry:: are modules; Point::, Map:: (capitalised) are types",
+			"patterns": [
+				{
+					"match": "\\b([A-Z]\\w*)\\s*(::)",
+					"captures": {
+						"1": { "name": "entity.name.type.eliz" },
+						"2": { "name": "punctuation.separator.namespace.eliz" }
+					}
+				},
+				{
+					"match": "\\b([A-Za-z_]\\w*)\\s*(::)",
+					"captures": {
+						"1": { "name": "entity.name.namespace.eliz" },
+						"2": { "name": "punctuation.separator.namespace.eliz" }
+					}
+				}
+			]
 		},
-		"function-call": {
-			"match": "\\b([A-Za-z_]\\w*)(?=\\s*(?:\\(|!\\s*<))",
-			"name": "entity.name.function.eliz"
-		},
+		"function-call": { "match": "\\b([A-Za-z_]\\w*)(?=\\s*(?:\\(|!\\s*<))", "name": "entity.name.function.eliz" },
 		"member": {
 			"patterns": [
 				{
@@ -439,7 +443,6 @@
 			"match": "\\b([A-Za-z_]\\w*)\\s*(?=:(?!:))",
 			"captures": { "1": { "name": "variable.other.property.eliz" } }
 		},
-
 		"operators": {
 			"patterns": [
 				{ "match": "\\.\\.\\.", "name": "keyword.operator.variadic.eliz" },
@@ -464,9 +467,71 @@
 				{ "match": "\\]", "name": "punctuation.section.brackets.end.eliz" }
 			]
 		},
-		"identifier": {
-			"match": "\\b[A-Za-z_]\\w*\\b",
-			"name": "variable.other.eliz"
+		"identifier": { "match": "\\b[A-Za-z_]\\w*\\b", "name": "variable.other.eliz" },
+		"type-reference": {
+			"comment": "A type written without @: after is, fails and case. Circle, fs::FileError, A | B",
+			"patterns": [
+				{ "match": "\\b(null|true|false)\\b", "name": "constant.language.eliz" },
+				{
+					"match": "(@)?\\s*((?:[A-Za-z_]\\w*\\s*::\\s*)*)([A-Za-z_]\\w*)\\b(?!\\s*[(.])",
+					"captures": {
+						"1": { "name": "punctuation.definition.type.eliz" },
+						"2": { "patterns": [{ "include": "#namespace" }] },
+						"3": { "patterns": [{ "include": "#type-name" }] }
+					}
+				}
+			]
+		},
+		"typed-keywords": {
+			"patterns": [
+				{
+					"comment": "funct read() @str fails FileError | ParseError",
+					"begin": "\\b(fails)\\b",
+					"end": "(?=[{=;]|$)",
+					"beginCaptures": { "1": { "name": "keyword.control.error.eliz" } },
+					"patterns": [
+						{ "include": "#type-reference" },
+						{ "match": "\\|", "name": "keyword.operator.union.eliz" },
+						{ "include": "#comments" }
+					]
+				},
+				{
+					"comment": "shape is Circle, error is fs::FileError",
+					"match": "\\b(is)\\s+(?:(@)\\s*)?((?:[A-Za-z_]\\w*\\s*::\\s*)*)([A-Za-z_]\\w*)\\b(?!\\s*[(.])",
+					"captures": {
+						"1": { "name": "keyword.operator.is.eliz" },
+						"2": { "name": "punctuation.definition.type.eliz" },
+						"3": { "patterns": [{ "include": "#namespace" }] },
+						"4": { "patterns": [{ "include": "#type-name" }] }
+					}
+				},
+				{
+					"comment": "case Circle, case fs::NotFound as missing; case 1 and case \"a\" are left to the rest",
+					"match": "\\b(case)\\s+((?:[A-Za-z_]\\w*\\s*::\\s*)*)([A-Za-z_]\\w*)(?=\\s*(?:[{=,]|\\bas\\b|$))",
+					"captures": {
+						"1": { "name": "keyword.control.eliz" },
+						"2": { "patterns": [{ "include": "#namespace" }] },
+						"3": { "patterns": [{ "include": "#type-name" }] }
+					}
+				},
+				{
+					"comment": "enum Direction",
+					"match": "\\b(enum)\\s+([A-Za-z_]\\w*)",
+					"captures": {
+						"1": { "name": "storage.type.enum.eliz" },
+						"2": { "name": "entity.name.type.enum.eliz" }
+					}
+				}
+			]
+		},
+		"qualified-type": {
+			"comment": "fs::FileError anywhere: a capitalised name after a module is a type, unless it's called",
+			"match": "\\b([a-z_]\\w*)\\s*(::)\\s*([A-Z]\\w*)\\b(?!\\s*\\()",
+			"captures": {
+				"1": { "name": "entity.name.namespace.eliz" },
+				"2": { "name": "punctuation.separator.namespace.eliz" },
+				"3": { "name": "entity.name.type.eliz" }
+			}
 		}
 	}
 }
