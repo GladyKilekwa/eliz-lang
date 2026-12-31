@@ -224,6 +224,17 @@ namespace eliz::ast {
                         const auto &w = *as<WhileStmt>(s);
                         return node(last, "While", {[&](bool l) { expr(w.condition.get(), l); }, [&](bool l) { stmt(w.body.get(), l); }});
                     }
+                    case Stmt::Kind::For: {
+                        const auto &f = *as<ForStmt>(s);
+                        std::string names = f.index ? std::format("{}, ", f.index->name) : "";
+                        names += std::format("{}{}", f.by_reference ? "&" : "", f.value.name);
+                        std::vector<Child> children{[&](bool l) { expr(f.iterable.get(), l, f.is_range() ? "from: " : "in: "); }};
+                        if (f.is_range())
+                            children.push_back([&](bool l) { expr(f.range_end.get(), l, f.inclusive ? "to (inclusive): " : "to: "); });
+                        if (f.step) children.push_back([&](bool l) { expr(f.step.get(), l, "by: "); });
+                        children.push_back([&](bool l) { stmt(f.body.get(), l); });
+                        return node(last, std::format("For {}", names), children);
+                    }
                     case Stmt::Kind::Return: {
                         const auto &r = *as<ReturnStmt>(s);
                         if (!r.value) return node(last, "Return");

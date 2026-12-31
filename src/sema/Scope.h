@@ -20,6 +20,8 @@ namespace eliz::sema {
         const Type *type = nullptr;      // for variables and parameters; others get theirs from decl
         bool is_const = false;
         const ast::Variable *variable = nullptr; // for local variables, whose uses decide when a value moves
+        bool is_loop_name = false;               // the i or x of a for loop
+        bool is_element = false;                 // the x in `for x in list`: the list's own element, not a copy
     };
 
     // The names declared in one block, function or file. Looking a name up tries this scope

@@ -347,6 +347,12 @@ namespace eliz::codegen {
             case ast::Stmt::Kind::While:
                 emit_while(*ast::as<ast::WhileStmt>(&stmt));
                 break;
+            case ast::Stmt::Kind::For: {
+                const auto &loop = *ast::as<ast::ForStmt>(&stmt);
+                if (loop.is_range()) emit_range_loop(loop);
+                else emit_list_loop(loop);
+                break;
+            }
             case ast::Stmt::Kind::Return:
                 emit_return(*ast::as<ast::ReturnStmt>(&stmt));
                 break;
@@ -464,6 +470,117 @@ namespace eliz::codegen {
         if (block_is_open()) builder_.CreateBr(check);
 
         builder_.SetInsertPoint(after);
+    }
+
+    // for i in start..end by step. Before each step the loop checks how far is left to go, rather
+    // than stepping and comparing, so 0..=255 on a u8 ends instead of wrapping round to 0.
+    void CodeGen::emit_range_loop(const ast::ForStmt &loop) {
+        const Type &type = *loop_types(loop).value;
+        llvm::Type *lowered = types_.lower(type);
+
+        begin_temporaries();
+        llvm::Value *start = emit_value_as(*loop.iterable, type);
+        llvm::Value *end = emit_value_as(*loop.range_end, type);
+        llvm::Value *step = loop.step ? emit_value_as(*loop.step, type) : llvm::ConstantInt::get(lowered, 1);
+        end_temporaries();
+
+        llvm::AllocaInst *counter = create_local(lowered, loop.value.name);
+        builder_.CreateStore(start, counter);
+
+        // a negative step counts down; an unsigned one can't be negative
+        llvm::Value *zero = llvm::ConstantInt::get(lowered, 0);
+        llvm::Value *up = is_signed(type) ? builder_.CreateICmpSGT(step, zero) : builder_.getTrue();
+
+        auto *body = llvm::BasicBlock::Create(context_, "for", current_->function);
+        auto *next = llvm::BasicBlock::Create(context_, "for_next", current_->function);
+        auto *advance = llvm::BasicBlock::Create(context_, "for_step", current_->function);
+        auto *after = llvm::BasicBlock::Create(context_, "after_for", current_->function);
+
+        // does the range have a first number at all?
+        const bool is_signed_type = is_signed(type);
+        llvm::Value *below = loop.inclusive ? (is_signed_type ? builder_.CreateICmpSLE(start, end) : builder_.CreateICmpULE(start, end))
+                                            : (is_signed_type ? builder_.CreateICmpSLT(start, end) : builder_.CreateICmpULT(start, end));
+        llvm::Value *above = loop.inclusive ? (is_signed_type ? builder_.CreateICmpSGE(start, end) : builder_.CreateICmpUGE(start, end))
+                                            : (is_signed_type ? builder_.CreateICmpSGT(start, end) : builder_.CreateICmpUGT(start, end));
+        builder_.CreateCondBr(builder_.CreateSelect(up, below, above), body, after);
+
+        builder_.SetInsertPoint(body);
+        emit_loop_body(loop, next, after, counter, nullptr);
+
+        // is the next number still in the range? What's left and the step's size are both
+        // unsigned, so neither can overflow
+        builder_.SetInsertPoint(next);
+        llvm::Value *current = builder_.CreateLoad(lowered, counter);
+        llvm::Value *left = builder_.CreateSelect(up, builder_.CreateSub(end, current), builder_.CreateSub(current, end));
+        llvm::Value *size = builder_.CreateSelect(up, step, builder_.CreateNeg(step));
+        llvm::Value *done = loop.inclusive ? builder_.CreateICmpULT(left, size) : builder_.CreateICmpULE(left, size);
+        builder_.CreateCondBr(done, after, advance);
+
+        builder_.SetInsertPoint(advance);
+        builder_.CreateStore(builder_.CreateAdd(current, step), counter);
+        builder_.CreateBr(body);
+
+        builder_.SetInsertPoint(after);
+    }
+
+    // for i, x in list: x is the element itself, read or changed where it is, never copied
+    void CodeGen::emit_list_loop(const ast::ForStmt &loop) {
+        const Type &list = *type_of(*loop.iterable);
+        llvm::Type *element = types_.lower(*loop_types(loop).value);
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+
+        begin_temporaries();
+        llvm::Value *first = nullptr;
+        llvm::Value *count = nullptr;
+        if (list.kind == Type::Kind::Array) {
+            const auto &array = static_cast<const sema::ArrayType &>(list);
+            first = emit_address(*loop.iterable);
+            count = llvm::ConstantInt::get(i64, array.length);
+        } else {
+            llvm::Value *slice = emit_value(*loop.iterable);
+            first = builder_.CreateExtractValue(slice, 0);
+            count = builder_.CreateExtractValue(slice, 1);
+        }
+        end_temporaries();
+
+        llvm::AllocaInst *position = create_local(i64, loop.index ? loop.index->name : "position");
+        builder_.CreateStore(llvm::ConstantInt::get(i64, 0), position);
+
+        auto *check = llvm::BasicBlock::Create(context_, "for", current_->function);
+        auto *body = llvm::BasicBlock::Create(context_, "for_body", current_->function);
+        auto *next = llvm::BasicBlock::Create(context_, "for_next", current_->function);
+        auto *after = llvm::BasicBlock::Create(context_, "after_for", current_->function);
+        builder_.CreateBr(check);
+
+        builder_.SetInsertPoint(check);
+        llvm::Value *at = builder_.CreateLoad(i64, position);
+        builder_.CreateCondBr(builder_.CreateICmpULT(at, count), body, after);
+
+        builder_.SetInsertPoint(body);
+        llvm::Value *address = builder_.CreateInBoundsGEP(element, first, at, loop.value.name);
+        emit_loop_body(loop, next, after, address, position);
+
+        builder_.SetInsertPoint(next);
+        builder_.CreateStore(builder_.CreateAdd(builder_.CreateLoad(i64, position), llvm::ConstantInt::get(i64, 1)), position);
+        builder_.CreateBr(check);
+
+        builder_.SetInsertPoint(after);
+    }
+
+    // The loop's names live in a scope of their own around the body. A name is the place its value
+    // is kept, so for &x in list writes straight into the list.
+    void CodeGen::emit_loop_body(const ast::ForStmt &loop, llvm::BasicBlock *next, llvm::BasicBlock *after, llvm::Value *value,
+                                 llvm::Value *position) {
+        const sema::LoopTypes types = loop_types(loop);
+        current_->scopes.emplace_back();
+        if (loop.index) declare_local(loop.index->name, position, types.position);
+        declare_local(loop.value.name, value, types.value);
+
+        current_->loops.push_back(Loop{.continue_to = next, .break_to = after, .scope_depth = current_->scopes.size()});
+        if (loop.body) emit_block(*loop.body);
+        current_->loops.pop_back();
+        if (block_is_open()) builder_.CreateBr(next);
+        current_->scopes.pop_back();
     }
 
     void CodeGen::emit_return(const ast::ReturnStmt &stmt) {

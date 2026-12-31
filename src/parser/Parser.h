@@ -47,6 +47,8 @@ namespace eliz {
         ast::Ptr<ast::BlockStmt> parse_block();
         ast::Ptr<ast::Stmt> parse_if();
         ast::Ptr<ast::Stmt> parse_while();
+        ast::Ptr<ast::Stmt> parse_for();
+        std::optional<ast::LoopName> parse_loop_name();
         ast::Ptr<ast::Stmt> parse_return();
         ast::Ptr<ast::Stmt> parse_defer();
         ast::Variable parse_variable(); // after var / const

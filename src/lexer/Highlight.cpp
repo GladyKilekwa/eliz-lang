@@ -23,6 +23,8 @@ namespace eliz {
                 case TokenKind::If:
                 case TokenKind::Else:
                 case TokenKind::While:
+                case TokenKind::For:
+                case TokenKind::In:
                 case TokenKind::Break:
                 case TokenKind::Continue:
                 case TokenKind::Defer: return Colour::Magenta;

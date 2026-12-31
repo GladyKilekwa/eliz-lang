@@ -1,0 +1,60 @@
+struct Point { x @i32, y @i32 }
+
+funct total(values @[]i32) @i32 {
+    var sum = 0
+    for v in values { sum += v }
+    return sum
+}
+
+funct main() @i32 {
+    var line = ""
+    for i in 0..5 { line = f"{line}{i} " }
+    println(line)
+
+    line = ""
+    for i in 1..=10 by 3 { line = f"{line}{i} " }
+    println(line)
+
+    line = ""
+    for i in 10..0 by -2 { line = f"{line}{i} " }
+    println(line)
+
+    line = ""
+    for i in 3..=0 by -1 { line = f"{line}{i} " }
+    println(line)
+
+    // ends at the top of the type instead of wrapping round
+    var count = 0
+    for b in @u8(250)..=255 { count += 1 }
+    println(f"{count}")
+
+    var values @[4]i32 = {1, 2, 3, 4}
+    for &v in values { v *= 10 }
+    for i, v in values { println(f"{i}: {v}") }
+    println(f"total {total({5, 6, 7})}")
+
+    var points @[2]Point = {@Point { x: 1, y: 2 }, @Point { x: 3, y: 4 }}
+    for &p in points { p.x += 100 }
+    for p in points { println(f"{p.x} {p.y}") }
+
+    var names @[3]str = {"ada", "bo", "cy"}
+    for i, name in names {
+        if i == 1 { continue }
+        if name == "cy" { break }
+        println(name)
+    }
+
+    var steps = 0
+    for i in 0..3 {
+        for j in 0..3 {
+            if j > i { break }
+            steps += 1
+        }
+    }
+    println(f"{steps} steps")
+
+    var none = 0
+    for i in 5..5 { none += 1 }
+    println(f"{none} for an empty range")
+    return 0
+}

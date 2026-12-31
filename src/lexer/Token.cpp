@@ -63,6 +63,8 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::Break: return "Break";
             case TokenKind::Continue: return "Continue";
             case TokenKind::Defer: return "Defer";
+            case TokenKind::For: return "For";
+            case TokenKind::In: return "In";
             case TokenKind::Sizeof: return "Sizeof";
             case TokenKind::True: return "True";
             case TokenKind::False: return "False";
@@ -79,6 +81,8 @@ std::string_view spelling(TokenKind kind) {
             case TokenKind::Semicolon: return "Semicolon";
             case TokenKind::Dot: return "Dot";
             case TokenKind::Ellipsis: return "Ellipsis";
+            case TokenKind::DotDot: return "DotDot";
+            case TokenKind::DotDotEq: return "DotDotEq";
             case TokenKind::At: return "At";
             case TokenKind::Hash: return "Hash";
             case TokenKind::Amp: return "Amp";

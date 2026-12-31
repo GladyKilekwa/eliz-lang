@@ -30,6 +30,8 @@ namespace eliz {
         If,
         Else,
         While,
+        For,
+        In,
         Break,
         Continue,
         Defer,
@@ -52,6 +54,8 @@ namespace eliz {
         Semicolon,
         Dot,
         Ellipsis,
+        DotDot,   // 0..10
+        DotDotEq, // 0..=10
         At,
         Hash,
         Amp,

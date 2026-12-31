@@ -1,0 +1,39 @@
+╭─ [error] 1/4  The position can't be taken with & [ref-index]                  for_syntax.elz:2:9
+│
+│ 2 │     for &i, x in {1, 2} { }
+│   │         ━
+│
+├ why: it's a number counted by the loop, not part of the list
+╰ fix: remove the &
+  2 │ -     for &i, x in {1, 2} { }
+    │           ^
+  2 │ +     for i, x in {1, 2} { }
+
+
+╭─ [error] 2/4  A range has no positions, only numbers [range-position]         for_syntax.elz:3:9
+│
+│ 3 │     for i, x in 0..3 { }
+│   │         ━
+│
+╰ why: 'x' already counts through the range
+
+
+╭─ [error] 3/4  The numbers of a range can't be taken with & [ref-range]        for_syntax.elz:4:9
+│
+│ 4 │     for &i in 0..3 { }
+│   │         ━
+│
+├ why: they're made by the loop; there's nothing to change
+╰ fix: remove the &
+  4 │ -     for &i in 0..3 { }
+    │           ^
+  4 │ +     for i in 0..3 { }
+
+
+╭─ [error] 4/4  Expected a name for each value but found 'in' instead [unexpected-token]  for_syntax.elz:5:9
+│
+│ 5 │     for in 0..3 { }
+│   │         ━━
+╰─
+
+✖ build failed: 4 errors

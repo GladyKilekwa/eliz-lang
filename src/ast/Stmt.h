@@ -5,12 +5,13 @@
 #include "ast/Type.h"
 #include "lexer/Token.h"
 #include "support/Diagnostic.h"
+#include <optional>
 #include <string_view>
 #include <vector>
 
 namespace eliz::ast {
     struct Stmt {
-        enum class Kind { Block, Expr, Var, Assign, If, While, Return, Break, Continue, Defer };
+        enum class Kind { Block, Expr, Var, Assign, If, While, For, Return, Break, Continue, Defer };
 
         const Kind kind;
         SourceLocation location;
@@ -75,6 +76,29 @@ namespace eliz::ast {
         Ptr<BlockStmt> body;
 
         explicit WhileStmt(SourceLocation at) : Stmt(Kind, at) {}
+    };
+
+    // A name a for loop gives each value: the i and x in `for i, &x in list`
+    struct LoopName {
+        std::string_view name;
+        SourceLocation location;
+    };
+
+    // for i in 0..10 by 2 { }    for x in list { }    for i, &x in list { }
+    struct ForStmt : Stmt {
+        static constexpr auto Kind = Stmt::Kind::For;
+        std::optional<LoopName> index; // the i in `for i, x in list`
+        LoopName value;                // the i of a range, or the x of a list
+        bool by_reference = false;     // for &x in list: x is the element itself, and can be changed
+        Ptr<Expr> iterable;            // the list, or the start of a range
+        Ptr<Expr> range_end;           // null when looping over a list
+        bool inclusive = false;        // 0..=10
+        Ptr<Expr> step;                // by 2; null for 1
+        Ptr<BlockStmt> body;
+
+        bool is_range() const { return range_end != nullptr; }
+
+        explicit ForStmt(SourceLocation at) : Stmt(Kind, at) {}
     };
 
     struct ReturnStmt : Stmt {

@@ -26,6 +26,12 @@ namespace eliz::sema {
     // the old place no longer drops it, or else copied
     enum class Store { Move, Copy };
 
+    // for i, x in list: x is a value, i its position; in a range, value is the number
+    struct LoopTypes {
+        const Type *value;
+        const Type *position;
+    };
+
     // What checking found in one stretch of code, for code generation. A generic function's
     // body is checked once for each set of types it's used with, and each of those has its own.
     struct Facts {
@@ -39,6 +45,7 @@ namespace eliz::sema {
         // new values that own memory and aren't stored anywhere: dropped after their statement
         std::unordered_set<const ast::Expr *> temporaries;
         std::unordered_set<const ast::CallExpr *> builtin_copies; // s.copy()
+        std::unordered_map<const ast::ForStmt *, LoopTypes> loop_types;
     };
 
     // A generic function made for one set of types: max<i32>
@@ -64,6 +71,7 @@ namespace eliz::sema {
         const Type *type_of(const ast::Decl &decl) const; // a function's, global's or alias's
         const Type *written_type(const ast::TypeExpr &type, const Instance *in = nullptr) const;
         const Type *variable_type(const ast::Variable &variable, const Instance *in = nullptr) const;
+        LoopTypes loop_types(const ast::ForStmt &loop, const Instance *in = nullptr) const;
         const StructType *struct_type(const ast::StructDecl &decl) const;
         // the top-level declaration or method a name stands for, with aliases followed; null for
         // locals and parameters
@@ -170,6 +178,10 @@ namespace eliz::sema {
         void check_variable(const ast::Variable &variable);
         void check_assign(const ast::AssignStmt &assign);
         void check_condition(const ast::Ptr<ast::Expr> &condition);
+        void check_for(const ast::ForStmt &loop);
+        void explain_constant(Diagnostic &error, const Symbol &constant) const; // why it can't change
+        const Type *check_range(const ast::ForStmt &loop);
+        const Type *check_list(const ast::ForStmt &loop);
         void check_return(const ast::ReturnStmt &stmt);
 
         // ---- ownership ----

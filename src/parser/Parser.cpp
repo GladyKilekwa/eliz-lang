@@ -43,6 +43,7 @@ namespace eliz {
                 case TokenKind::Global:
                 case TokenKind::If:
                 case TokenKind::While:
+                case TokenKind::For:
                 case TokenKind::Return:
                 case TokenKind::Break:
                 case TokenKind::Continue:
@@ -603,6 +604,9 @@ namespace eliz {
             case TokenKind::While:
                 advance();
                 return parse_while();
+            case TokenKind::For:
+                advance();
+                return parse_for();
             case TokenKind::Return:
                 advance();
                 return parse_return();
@@ -713,6 +717,68 @@ namespace eliz {
         loop->body = parse_block();
         if (!loop->body) return nullptr;
         return loop;
+    }
+
+    // for i in 0..10 by 2 { }    for x in list { }    for i, &x in list { }
+    ast::Ptr<ast::Stmt> Parser::parse_for() {
+        auto loop = std::make_unique<ast::ForStmt>(previous().location); // the for
+
+        const Token *amp = match(TokenKind::Amp) ? &previous() : nullptr;
+        auto first = parse_loop_name();
+        if (!first) return nullptr;
+        if (match(TokenKind::Comma)) {
+            if (amp) {
+                diags_.report(Diagnostic::error("ref-index", "The position can't be taken with &")
+                                  .primary(amp->location)
+                                  .because("it's a number counted by the loop, not part of the list")
+                                  .fix("remove the &", {Edit{amp->location, ""}}));
+            }
+            loop->index = first;
+            amp = match(TokenKind::Amp) ? &previous() : nullptr;
+            loop->by_reference = amp != nullptr;
+            auto second = parse_loop_name();
+            if (!second) return nullptr;
+            loop->value = *second;
+        } else {
+            loop->value = *first;
+            loop->by_reference = amp != nullptr;
+        }
+
+        if (!expect(TokenKind::In, "'in'")) return nullptr;
+        loop->iterable = parse_expression();
+        if (!loop->iterable) return nullptr;
+
+        if (match(TokenKind::DotDot) || match(TokenKind::DotDotEq)) {
+            const Token &dots = previous();
+            loop->inclusive = dots.kind == TokenKind::DotDotEq;
+            loop->range_end = parse_expression();
+            if (!loop->range_end) return nullptr;
+            if (check(TokenKind::Identifier) && peek().text == "by") {
+                advance();
+                loop->step = parse_expression();
+                if (!loop->step) return nullptr;
+            }
+            if (loop->index) {
+                diags_.report(Diagnostic::error("range-position", "A range has no positions, only numbers")
+                                  .primary(loop->index->location)
+                                  .because(std::format("'{}' already counts through the range", loop->value.name)));
+            }
+            if (amp) {
+                diags_.report(Diagnostic::error("ref-range", "The numbers of a range can't be taken with &")
+                                  .primary(amp->location)
+                                  .because("they're made by the loop; there's nothing to change")
+                                  .fix("remove the &", {Edit{amp->location, ""}}));
+            }
+        }
+
+        loop->body = parse_block();
+        if (!loop->body) return nullptr;
+        return loop;
+    }
+
+    std::optional<ast::LoopName> Parser::parse_loop_name() {
+        if (!expect(TokenKind::Identifier, "a name for each value")) return std::nullopt;
+        return ast::LoopName{.name = previous().text, .location = previous().location};
     }
 
     ast::Ptr<ast::Stmt> Parser::parse_return() {

@@ -356,6 +356,25 @@ namespace eliz::sema {
     }
 
     namespace {
+        // Literals take on the type around them, so they're best left until the other
+        // arguments have said what T is: max(x, 1) with x an i64 makes T an i64, not an i32
+        bool waits_for_other_arguments(const ast::Expr &expr) {
+            switch (expr.kind) {
+                case ast::Expr::Kind::Integer:
+                case ast::Expr::Kind::Float:
+                case ast::Expr::Kind::Null:
+                case ast::Expr::Kind::InitList:
+                case ast::Expr::Kind::Lambda:
+                    return true;
+                case ast::Expr::Kind::Unary: {
+                    const auto &operand = ast::as<ast::UnaryExpr>(&expr)->operand;
+                    return operand && waits_for_other_arguments(*operand); // -1
+                }
+                default:
+                    return false;
+            }
+        }
+
         // Whether a value of type holds a target inside it directly. A pointer or a slice only
         // points at its values, so they don't count: a struct may hold a pointer to its own type.
         bool holds_by_value(const Type *type, const StructType *target, std::unordered_set<const Type *> &visited) {
@@ -791,6 +810,9 @@ namespace eliz::sema {
                 --body_.loop_depth;
                 break;
             }
+            case ast::Stmt::Kind::For:
+                check_for(*ast::as<ast::ForStmt>(&stmt));
+                break;
             case ast::Stmt::Kind::Return:
                 check_return(*ast::as<ast::ReturnStmt>(&stmt));
                 break;
@@ -841,6 +863,141 @@ namespace eliz::sema {
                              .variable = &variable});
     }
 
+    void Checker::check_for(const ast::ForStmt &loop) {
+        if (!loop.iterable) return;
+        const Type *type = loop.is_range() ? check_range(loop) : check_list(loop);
+        const Type *position = types_.builtin("u64");
+        facts_->loop_types[&loop] = LoopTypes{.value = type, .position = position};
+
+        // the loop's names belong to the loop, so they're gone after it
+        Scope names(scope_);
+        Scope *outer = scope_;
+        scope_ = &names;
+        if (loop.index) {
+            declare_local(Symbol{.kind = Symbol::Kind::Variable,
+                                 .name = loop.index->name,
+                                 .location = loop.index->location,
+                                 .type = position,
+                                 .is_const = true,
+                                 .is_loop_name = true});
+        }
+        declare_local(Symbol{.kind = Symbol::Kind::Variable,
+                             .name = loop.value.name,
+                             .location = loop.value.location,
+                             .type = type,
+                             .is_const = !loop.by_reference, // each pass gets the next one; changing it would change nothing
+                             .is_loop_name = true,
+                             .is_element = !loop.is_range()});
+
+        ++body_.loop_depth;
+        if (loop.body) check_block(*loop.body);
+        --body_.loop_depth;
+        scope_ = outer;
+    }
+
+    // for i in 0..10 by 2: the start, end and step are one integer type, i32 unless one of them says otherwise
+    const Type *Checker::check_range(const ast::ForStmt &loop) {
+        const ast::Expr &start = *loop.iterable;
+        const ast::Expr &end = *loop.range_end;
+
+        // whichever isn't a plain number decides the type: in 0..list.len, the u64 of .len
+        const bool start_decides = !waits_for_other_arguments(start) || waits_for_other_arguments(end);
+        const ast::Expr &first = start_decides ? start : end;
+        const ast::Expr &second = start_decides ? end : start;
+        const Type *type = check_expression(first);
+        if (!is_error(type) && !is_integer(type)) {
+            diags_.report(Diagnostic::error("bad-range", std::format("a range counts with integers, but this is '{}'", to_string(*type)))
+                              .primary(first.span));
+            type = types_.error();
+        }
+        const Type *second_type = check_expression(second, is_error(type) ? nullptr : type);
+        if (!is_error(type)) require(second, second_type, type, first.span);
+
+        if (loop.step) {
+            const Type *step_type = check_expression(*loop.step, is_error(type) ? nullptr : type);
+            if (!is_error(type)) require(*loop.step, step_type, type, first.span);
+            const auto *literal = ast::as<ast::IntegerExpr>(loop.step.get());
+            if (literal && integer_value(literal->text) == 0) {
+                diags_.report(Diagnostic::error("zero-step", "a step of 0 never gets anywhere")
+                                  .primary(loop.step->span)
+                                  .suggest("count up with a positive step, or down with a negative one"));
+            }
+        }
+
+        // 10..0 counts nothing unless it's told to go down
+        const auto *from = ast::as<ast::IntegerExpr>(&start);
+        const auto *to = ast::as<ast::IntegerExpr>(&end);
+        if (from && to && !loop.step && integer_value(from->text) > integer_value(to->text)) {
+            SourceLocation after_end = end.span;
+            after_end.column += after_end.length;
+            after_end.length = 0;
+            diags_.report(Diagnostic::warning("empty-range", "this range is empty, so the loop never runs")
+                              .primary(end.span, "the end is below the start")
+                              .because("a range counts up by 1 unless it's given a step")
+                              .fix("count down instead", {Edit{after_end, " by -1"}}));
+        }
+        return is_error(type) ? types_.error() : type;
+    }
+
+    // for x in list: the elements of an array or slice
+    const Type *Checker::check_list(const ast::ForStmt &loop) {
+        const ast::Expr &list = *loop.iterable;
+        const Type *type = check_expression(list);
+        if (is_error(type)) return type;
+
+        if (needs_drop(type) && is_new_value(list)) {
+            diags_.report(Diagnostic::error("loop-over-new", "this is made here and gone before the loop could use it")
+                              .primary(list.span)
+                              .suggest("store it in a var first, and loop over that"));
+            return types_.error();
+        }
+
+        switch (type->kind) {
+            case Type::Kind::Array:
+                if (loop.by_reference) {
+                    const Symbol *constant = nullptr;
+                    if (!is_assignable(list, &constant)) {
+                        auto error = Diagnostic::error("cant-change", "the elements can't be changed here, so &x doesn't work")
+                                         .primary(list.span);
+                        if (constant) error.related(constant->location, std::format("'{}' is a const", constant->name));
+                        diags_.report(std::move(error.suggest(std::format("loop with 'for {} in' to only read them", loop.value.name))));
+                    }
+                }
+                return static_cast<const ArrayType *>(type)->element;
+            case Type::Kind::Slice:
+                return static_cast<const SliceType *>(type)->element;
+            case Type::Kind::Str:
+            {
+                const auto *name = ast::as<ast::NameExpr>(&list);
+                const std::string_view text = name ? name->path.back() : "text";
+                diags_.report(Diagnostic::error("cant-loop", "'str' can't be looped over yet")
+                                  .primary(list.span)
+                                  .suggest(std::format("go through its bytes by position: for i in 0..{}.len", text)));
+                return types_.error();
+            }
+            default:
+                diags_.report(Diagnostic::error("cant-loop", std::format("'{}' can't be looped over", to_string(*type)))
+                                  .primary(list.span)
+                                  .because("a for loop goes through an array or a slice, or counts through a range like 0..10"));
+                return types_.error();
+        }
+    }
+
+    void Checker::explain_constant(Diagnostic &error, const Symbol &constant) const {
+        if (!constant.is_loop_name) {
+            error.related(constant.location, "declared with const here");
+            return;
+        }
+        error.related(constant.location, "the loop gives it a new value each time round");
+        if (constant.is_element) {
+            SourceLocation before = constant.location;
+            before.length = 0;
+            error.fix(std::format("write &{} to change the list's elements", constant.name), {Edit{before, "&"}});
+        } else {
+            error.suggest(std::format("copy it into a var to change it: var n = {}", constant.name));
+        }
+    }
+
     void Checker::check_assign(const ast::AssignStmt &assign) {
         if (!assign.target || !assign.value) return;
         const Type *target = check_expression(*assign.target);
@@ -860,9 +1017,9 @@ namespace eliz::sema {
         if (!is_assignable(*assign.target, &constant)) {
             auto error = Diagnostic::error("not-assignable", "can't assign to this").primary(assign.target->span);
             if (constant) {
-                error = Diagnostic::error("assign-to-const", std::format("'{}' is a constant", constant->name))
-                            .primary(assign.target->span, "so it can't change")
-                            .related(constant->location, "declared with const here");
+                error = Diagnostic::error("assign-to-const", std::format("'{}' can't change", constant->name))
+                            .primary(assign.target->span);
+                explain_constant(error, *constant);
             } else {
                 error.because("only variables, fields, array elements and *pointer can be assigned to");
             }
@@ -1660,11 +1817,12 @@ namespace eliz::sema {
 
         const SourceLocation self = method.params.front().location;
         if (constant) {
-            diags_.report(Diagnostic::error("assign-to-const", std::format("'{}' is a constant, but '{}' changes it",
-                                                                           constant->name, method.name))
-                              .primary(member.object->span)
-                              .related(constant->location, "declared with const here")
-                              .related(self, "&self: it changes the value it's called on"));
+            auto error = Diagnostic::error("assign-to-const", std::format("'{}' can't change, but '{}' changes it",
+                                                                          constant->name, method.name))
+                             .primary(member.object->span)
+                             .related(self, "&self: it changes the value it's called on");
+            explain_constant(error, *constant);
+            diags_.report(std::move(error));
             return;
         }
         diags_.report(Diagnostic::error("not-assignable", std::format("'{}' changes the value it's called on, so that "
@@ -2359,6 +2517,9 @@ namespace eliz::sema {
                 if (symbol && symbol->kind == Symbol::Kind::Parameter) {
                     report_implicit_copy(expr, quoted, std::format("{} is lent by the caller, so it can't be handed on", quoted),
                                          std::nullopt);
+                } else if (symbol && symbol->is_element) {
+                    report_implicit_copy(expr, quoted, std::format("{} is still part of the list being looped over", quoted),
+                                         std::nullopt);
                 } else if (!symbol || symbol->kind == Symbol::Kind::Global) {
                     report_implicit_copy(expr, quoted, std::format("{} is a global, which keeps its own", quoted), std::nullopt);
                 }
@@ -2517,25 +2678,6 @@ namespace eliz::sema {
                 }
                 default:
                     return;
-            }
-        }
-
-        // Literals take on the type around them, so they're best left until the other
-        // arguments have said what T is: max(x, 1) with x an i64 makes T an i64, not an i32
-        bool waits_for_other_arguments(const ast::Expr &expr) {
-            switch (expr.kind) {
-                case ast::Expr::Kind::Integer:
-                case ast::Expr::Kind::Float:
-                case ast::Expr::Kind::Null:
-                case ast::Expr::Kind::InitList:
-                case ast::Expr::Kind::Lambda:
-                    return true;
-                case ast::Expr::Kind::Unary: {
-                    const auto &operand = ast::as<ast::UnaryExpr>(&expr)->operand;
-                    return operand && waits_for_other_arguments(*operand); // -1
-                }
-                default:
-                    return false;
             }
         }
 
@@ -2912,6 +3054,12 @@ namespace eliz::sema {
         const auto &types = facts_for(in).variable_types;
         const auto found = types.find(&variable);
         return found != types.end() ? found->second : types_.error();
+    }
+
+    LoopTypes Checker::loop_types(const ast::ForStmt &loop, const Instance *in) const {
+        const auto &types = facts_for(in).loop_types;
+        const auto found = types.find(&loop);
+        return found != types.end() ? found->second : LoopTypes{.value = types_.error(), .position = types_.error()};
     }
 
     const StructType *Checker::struct_type(const ast::StructDecl &decl) const {

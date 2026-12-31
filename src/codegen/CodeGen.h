@@ -92,6 +92,10 @@ namespace eliz::codegen {
         void emit_assign(const ast::AssignStmt &assign);
         void emit_if(const ast::IfStmt &if_stmt);
         void emit_while(const ast::WhileStmt &while_stmt);
+        void emit_range_loop(const ast::ForStmt &loop);
+        void emit_list_loop(const ast::ForStmt &loop);
+        void emit_loop_body(const ast::ForStmt &loop, llvm::BasicBlock *next, llvm::BasicBlock *after, llvm::Value *value,
+                            llvm::Value *position);
         void emit_return(const ast::ReturnStmt &stmt);
         void run_cleanups_down_to(std::size_t depth); // the cleanups of every scope deeper than depth
         // Around a statement, a condition, or one side of && or an if: the temporaries made in
@@ -152,6 +156,7 @@ namespace eliz::codegen {
         const sema::Type *type_of(const ast::Decl &decl) const { return checker_.type_of(decl); }
         const sema::Type *written_type(const ast::TypeExpr &type) const { return checker_.written_type(type, instance_); }
         const sema::Type *variable_type(const ast::Variable &variable) const { return checker_.variable_type(variable, instance_); }
+        sema::LoopTypes loop_types(const ast::ForStmt &loop) const { return checker_.loop_types(loop, instance_); }
         const ast::Decl *declaration_of(const ast::NameExpr &name) const { return checker_.declaration_of(name, instance_); }
         const ast::FunctionDecl *method_called(const ast::CallExpr &call) const { return checker_.method_called(call, instance_); }
         llvm::Function *instance_function(const ast::NameExpr &name) const; // max in max(3, 9); null if it isn't generic

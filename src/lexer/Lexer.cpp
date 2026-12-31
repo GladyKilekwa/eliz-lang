@@ -12,6 +12,7 @@ namespace eliz {
             {"var", TokenKind::Var},
             {"const", TokenKind::Const},       {"funct", TokenKind::Funct},   {"return", TokenKind::Return},
             {"if", TokenKind::If},             {"else", TokenKind::Else},     {"while", TokenKind::While},
+            {"for", TokenKind::For},           {"in", TokenKind::In},
             {"break", TokenKind::Break},       {"continue", TokenKind::Continue}, {"defer", TokenKind::Defer},
             {"sizeof", TokenKind::Sizeof},     {"true", TokenKind::True},     {"false", TokenKind::False},
             {"null", TokenKind::Null},
@@ -276,11 +277,13 @@ namespace eliz {
                 case ',': add(TokenKind::Comma, start, where); break;
                 case ';': add(TokenKind::Semicolon, start, where); break;
                 case '.':
-                    // peek both dots first, so a lone ".." isn't half eaten
                     if (peek() == '.' && peek(1) == '.') {
                         advance();
                         advance();
                         add(TokenKind::Ellipsis, start, where);
+                    } else if (peek() == '.') {
+                        advance();
+                        add(match('=') ? TokenKind::DotDotEq : TokenKind::DotDot, start, where);
                     } else {
                         add(TokenKind::Dot, start, where);
                     }
