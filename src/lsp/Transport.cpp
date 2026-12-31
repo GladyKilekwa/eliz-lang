@@ -35,27 +35,33 @@ namespace eliz::lsp {
         return true;
     }
 
+    // The headers end at the first empty line. A line is taken to end at \n, and any \r before
+    // it is left out, so a stray \r (as some tools write on Windows) is no harm.
     std::optional<Json> Transport::read() {
-        std::size_t header_end;
-        while ((header_end = buffer_.find("\r\n\r\n")) == std::string::npos) {
-            if (!fill()) return std::nullopt; // the editor closed the connection
-        }
-
         std::size_t length = 0;
-        constexpr std::string_view name = "Content-Length:";
-        for (std::size_t start = 0; start < header_end;) {
-            std::size_t end = buffer_.find("\r\n", start);
-            if (end == std::string::npos || end > header_end) end = header_end;
-            const std::string_view header(buffer_.data() + start, end - start);
-            if (header.starts_with(name)) length = std::stoul(std::string(header.substr(name.size())));
-            start = end + 2;
+        std::size_t body_start = 0;
+        std::size_t start = 0;
+        while (true) {
+            const std::size_t end = buffer_.find('\n', start);
+            if (end == std::string::npos) {
+                if (!fill()) return std::nullopt; // the editor closed the connection
+                continue;
+            }
+            std::string_view line(buffer_.data() + start, end - start);
+            while (line.ends_with('\r')) line.remove_suffix(1);
+            start = end + 1;
+            if (line.empty()) {
+                body_start = start;
+                break;
+            }
+            constexpr std::string_view name = "Content-Length:";
+            if (line.starts_with(name)) length = std::stoul(std::string(line.substr(name.size())));
         }
         if (length == 0) {
             std::cerr << "eliz lsp: a message came without a Content-Length header\n";
             return std::nullopt;
         }
 
-        const std::size_t body_start = header_end + 4;
         while (buffer_.size() < body_start + length) {
             if (!fill()) {
                 std::cerr << std::format("eliz lsp: a message ended after {} of its {} bytes\n",
