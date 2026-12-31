@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -274,12 +275,14 @@ namespace eliz {
             return out;
         }
 
-        // only places in the same file as the problem; sorted top to bottom, left to right
+        // Only places in the same file as the problem, sorted top to bottom. On a line with several,
+        // the problem's underline goes first, right under the code, then the others left to right.
         std::vector<const Label *> shown;
         for (const auto &label : diagnostic.labels)
             if (label.location.file == file) shown.push_back(&label);
         std::ranges::stable_sort(shown, {}, [](const Label *label) {
-            return std::pair(label->location.line, label->location.column);
+            const bool comes_later = !label->primary;
+            return std::tuple(label->location.line, comes_later, label->location.column);
         });
 
         // every gutter is as wide as the biggest line number, so the inner bars line up
