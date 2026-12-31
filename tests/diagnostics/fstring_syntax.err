@@ -3,7 +3,7 @@
 │ 5 │     println(f"bad {x:wat} {} } {x y}")
 │   │                     ━━━━
 │
-╰ why: after the : comes the number of decimals, as in {x:.2}
+╰ why: a format is a width and decimals, as in {x:8.2}; {x:<8}, {x:>8} and {x:^8} align it, and {x:05} pads a number with zeros
 
 
 ╭─ [error] 2/4  There's nothing between { and } [empty-value]                   fstring_syntax.elz:5:27

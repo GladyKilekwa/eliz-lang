@@ -1760,7 +1760,7 @@ namespace eliz::codegen {
 
         for (const auto &part : format.parts) {
             if (part.value) {
-                emit_format_value(text_builder, part);
+                emit_format_value(text_builder, part, *type_of(format));
                 continue;
             }
             llvm::Constant *stored = builder_.CreateGlobalString(part.text, "text", 0, module_.get());
@@ -1770,8 +1770,32 @@ namespace eliz::codegen {
         return builder_.CreateCall(finish, {builder_.CreateLoad(builder_type, text_builder)});
     }
 
-    void CodeGen::emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part) {
-        emit_format_text(text_builder, emit_value(*part.value), *type_of(*part.value), part.decimals);
+    void CodeGen::emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part, const Type &text) {
+        const Type &type = *type_of(*part.value);
+        if (!part.width) {
+            emit_format_text(text_builder, emit_value(*part.value), type, part.decimals);
+            return;
+        }
+        // {x:8}: the text made on its own first, so it can be measured and padded
+        llvm::Function *finish = builder_method("finish");
+        llvm::Function *add_padded = builder_method("add_padded");
+        if (!finish || !add_padded) return;
+        llvm::Type *builder_type = finish->getArg(0)->getType();
+        llvm::AllocaInst *piece_builder = create_local(builder_type, "piece_builder");
+        builder_.CreateStore(llvm::Constant::getNullValue(builder_type), piece_builder);
+        emit_format_text(piece_builder, emit_value(*part.value), type, part.decimals);
+        llvm::Value *piece = builder_.CreateCall(finish, {builder_.CreateLoad(builder_type, piece_builder)});
+
+        // numbers line up on the right, anything else on the left, unless it says
+        const bool number = std::ranges::all_of(sema::parts_of(&type), [](const Type *p) {
+            return p->kind == Type::Kind::Integer || p->kind == Type::Kind::Float;
+        });
+        const char align = part.align ? part.align : number ? '>' : '<';
+        builder_.CreateCall(add_padded, {text_builder, piece, builder_.getInt64(*part.width), builder_.getInt8(static_cast<std::uint8_t>(align)),
+                                         builder_.getInt1(part.zeros)});
+        llvm::AllocaInst *held = create_local(piece->getType(), "piece");
+        builder_.CreateStore(piece, held);
+        drop(held, text);
     }
 
     // Inside a list, tuple or struct, text is shown in quotes, so {"a, b"} isn't taken for two

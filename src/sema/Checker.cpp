@@ -1499,6 +1499,10 @@ namespace eliz::sema {
                 diags_.report(std::move(error));
                 continue;
             }
+            if (part.zeros && !std::ranges::all_of(parts, [&](const Type *p) { return is_number(p); }))
+                diags_.report(Diagnostic::error("bad-format", std::format("Zeros only pad numbers, not '{}'", to_string(*type)))
+                                  .primary(part.format_location)
+                                  .suggest("pad it with spaces instead, as in {x:8}"));
             const bool has_float = std::ranges::any_of(parts, [](const Type *p) { return p->kind == Type::Kind::Float; });
             if (part.decimals && !has_float) {
                 diags_.report(Diagnostic::error("bad-format", std::format("Decimals are only for floats, not '{}'", to_string(*type)))

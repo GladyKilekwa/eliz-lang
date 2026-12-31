@@ -138,7 +138,7 @@ namespace eliz::codegen {
         llvm::Value *function_value(llvm::Function *plain, const sema::FunctionType &type);
         llvm::Value *c_callback(const ast::Expr &expr);
         llvm::Value *emit_format(const ast::FormatExpr &format);
-        void emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part);
+        void emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part, const sema::Type &text);
         void emit_format_text(llvm::Value *text_builder, llvm::Value *value, const sema::Type &type, std::optional<std::uint32_t> decimals,
                               bool inside = false);
         llvm::Function *format_function(const sema::Type &type);

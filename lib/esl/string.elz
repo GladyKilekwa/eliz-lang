@@ -42,6 +42,45 @@ extend Builder {
         self.len += 1
     }
 
+    // For {x:8}: text, made at least width characters long with spaces. align is '<', '>' or
+    // '^'. With zeros, a number gets 0s after its sign: -0042.
+    pub funct add_padded(&self, text @str, width @u64, align @u8, zeros @bool) {
+        var count @u64 = 0
+        for _ in text {
+            count += 1
+        }
+        if count >= width {
+            self.add(text)
+            return
+        }
+        const room = width - count
+        if zeros {
+            var start @u64 = 0
+            if text.len > 0 && (text[0] == '-' || text[0] == '+') {
+                self.add_byte(text[0])
+                start = 1
+            }
+            for _ in 0..room {
+                self.add_byte('0')
+            }
+            self.add(text[start..])
+            return
+        }
+        var before @u64 = 0
+        if align == '>' {
+            before = room
+        } else if align == '^' {
+            before = room / 2
+        }
+        for _ in 0..before {
+            self.add_byte(' ')
+        }
+        self.add(text)
+        for _ in 0..room - before {
+            self.add_byte(' ')
+        }
+    }
+
     // A rune is one character, stored in 1 to 4 bytes of UTF-8
     pub funct add_rune(&self, character @rune) {
         const c = @u32(character)

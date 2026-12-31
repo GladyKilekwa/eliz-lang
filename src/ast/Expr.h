@@ -55,6 +55,9 @@ namespace eliz::ast {
             std::string text;                    // with escapes and {{ }} already turned into what they mean
             Ptr<Expr> value;                     // null for a text part
             std::optional<std::uint32_t> decimals; // {x:.2}
+            std::optional<std::uint32_t> width;    // {x:8}: at least 8 characters
+            char align = 0;                        // {x:<8} '<', {x:>8} '>', {x:^8} '^'; 0 for the type's own way
+            bool zeros = false;                    // {x:08}: a number padded with 0s
             SourceLocation format_location;      // the :.2, for errors
         };
 

@@ -1332,13 +1332,31 @@ namespace eliz {
             const std::string_view spec = inside.substr(colon + 1);
             part.format_location = at_offset(at, colon, spec.size() + 1);
 
-            const bool all_digits = spec.size() > 1 && std::ranges::all_of(spec.substr(1), [](char d) { return d >= '0' && d <= '9'; });
-            if (spec.starts_with('.') && all_digits && spec.size() <= 3) {
-                part.decimals = static_cast<std::uint32_t>(std::stoul(std::string(spec.substr(1))));
-            } else {
+            // [< > or ^][0][width][.decimals], as in {x:>8.2}
+            std::size_t i = 0;
+            const auto digits = [&] {
+                const std::size_t start = i;
+                while (i < spec.size() && spec[i] >= '0' && spec[i] <= '9' && i - start < 3) ++i;
+                return spec.substr(start, i - start);
+            };
+            if (i < spec.size() && (spec[i] == '<' || spec[i] == '>' || spec[i] == '^')) part.align = spec[i++];
+            if (i + 1 < spec.size() && spec[i] == '0' && spec[i + 1] >= '0' && spec[i + 1] <= '9') {
+                part.zeros = true;
+                ++i;
+            }
+            if (const std::string_view width = digits(); !width.empty()) part.width = static_cast<std::uint32_t>(std::stoul(std::string(width)));
+            bool fine = part.width || i < spec.size();
+            if (i < spec.size() && spec[i] == '.') {
+                ++i;
+                const std::string_view decimals = digits();
+                if (decimals.empty()) fine = false;
+                else part.decimals = static_cast<std::uint32_t>(std::stoul(std::string(decimals)));
+            }
+            if (!fine || i != spec.size()) {
                 diags_.report(Diagnostic::error("bad-format", std::format("'{}' isn't a format", spec))
                                   .primary(part.format_location)
-                                  .because("after the : comes the number of decimals, as in {x:.2}"));
+                                  .because("a format is a width and decimals, as in {x:8.2}; {x:<8}, {x:>8} and {x:^8} align it, and "
+                                           "{x:05} pads a number with zeros"));
                 return;
             }
         }

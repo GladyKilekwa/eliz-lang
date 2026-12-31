@@ -1,0 +1,10 @@
+// {x:8}, {x:>8}, {x:^8}, {n:05}: at least that wide
+
+funct main() {
+    const names @[]str = {"kim", "bo", "élodie"}
+    const scores @[]f64 = {81.5, 9.25, 100.0}
+    for i, name in names {
+        println(f"|{name:8}|{scores[i]:7.2}|{name:>8}|{name:^9}|{i:03}|")
+    }
+    println(f"|{-42:06}|{3.5:<6}|{true:6}|{'x':>3}|{"toolong":3}|")
+}

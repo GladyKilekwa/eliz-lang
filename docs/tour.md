@@ -107,7 +107,9 @@ for r in word {
 println(f"{word.len} bytes, {word.runes().len()} runes")
 ```
 
-An f-string puts values in text: `f"{x}"`, `f"{price:.2}"` for two decimals. Lists, tuples and
+An f-string puts values in text: `f"{x}"`, `f"{price:.2}"` for two decimals, `f"{name:10}"` for
+at least 10 characters (numbers line up on the right, the rest on the left; `<`, `>` or `^` before
+the width says which), and `f"{n:05}"` to pad a number with zeros. Lists, tuples and
 structs show their insides, and a struct can say how it looks with `funct to_text(self) @str`.
 
 ```eliz
