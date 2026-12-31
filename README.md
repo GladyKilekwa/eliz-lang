@@ -60,6 +60,14 @@ The **clangd** extension gives C++ completion and errors, from `build/debug/comp
 - `editors/vscode/`: the VS Code extension.
 - `legacy/`: the original compiler, kept for reference; its history is in git.
 
+## Releasing
+
+`./release.sh 0.3.0` sets the version of the compiler and the VS Code extension, commits and tags it, and
+pushes the tag. That starts the [release workflow](.github/workflows/release.yml), which builds and tests
+`eliz` on macOS, Linux and Windows and puts the downloads and the `.vsix` on GitHub Releases. It also
+publishes the extension to Open VSX and the VS Code Marketplace when the `OVSX_PAT` and `VSCE_PAT` secrets
+are set.
+
 ## Licence
 
 Eliz is available under either the [Apache License 2.0](LICENSE-APACHE) or the [MIT licence](LICENSE-MIT), at your choice.

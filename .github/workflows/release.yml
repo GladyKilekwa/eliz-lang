@@ -1,4 +1,5 @@
-# Builds a release when ./release.sh pushes a version tag, and only then.
+# Builds a release when ./release.sh pushes a version tag, and only then. Running it from the
+# Actions tab builds and tests everything without releasing, to check the builds still work.
 # macOS and Linux have to build and pass the tests for the release to be made. Windows is added
 # when its build works, and left out of that release when it doesn't.
 name: Release
@@ -6,12 +7,15 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 env:
   LLVM_VERSION: "23"
+  # the tag, such as v0.3.0, or "dev" for a run from the Actions tab that releases nothing
+  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }}
 
 jobs:
   unix:
@@ -51,7 +55,7 @@ jobs:
 
       - name: Package
         run: |
-          name="eliz-${GITHUB_REF_NAME#v}-${{ matrix.platform }}"
+          name="eliz-${VERSION#v}-${{ matrix.platform }}"
           mkdir -p "$name"
           cp build/dist/eliz "$name/"
           cp -R lib README.md LICENSE-APACHE LICENSE-MIT "$name/"
@@ -91,7 +95,7 @@ jobs:
 
       - name: Package
         run: |
-          name="eliz-${GITHUB_REF_NAME#v}-windows-x64"
+          name="eliz-${VERSION#v}-windows-x64"
           mkdir -p "$name"
           cp build/release/eliz.exe "$name/"
           # the DLLs it loads from MSYS2, so it runs outside of it
@@ -115,7 +119,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npx vsce package --skip-license --out "eliz-${GITHUB_REF_NAME#v}.vsix"
+      - run: npx vsce package --skip-license --out "eliz-${VERSION#v}.vsix"
       - uses: actions/upload-artifact@v4
         with:
           name: extension
@@ -123,7 +127,7 @@ jobs:
 
   release:
     needs: [unix, windows, extension]
-    if: ${{ !cancelled() && needs.unix.result == 'success' && needs.extension.result == 'success' }}
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.unix.result == 'success' && needs.extension.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
