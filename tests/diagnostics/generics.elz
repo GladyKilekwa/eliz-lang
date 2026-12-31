@@ -1,0 +1,31 @@
+interface Shape {
+    funct area(self) @f64
+    funct name(self) @str
+}
+
+struct Circle { r @f64 }
+struct Point { x @i32, y @i32 }
+struct Pair<A, B> { first @A, second @B }
+
+extend Circle: Shape {
+    funct area(self) @i32 = 1
+}
+
+funct<T> max(a @T, b @T) @T {
+    return if a > b { a } else { b }
+}
+
+funct<T: Shape> describe(shape @T) @str = shape.name()
+
+funct<T> nothing() @i32 = 0
+
+funct main() {
+    var a = max(@Point { x: 1, y: 2 }, @Point { x: 3, y: 4 })
+    var b = describe(@Point { x: 1, y: 2 })
+    var c = nothing()
+    var d = max
+    var e @Pair<i32> = {1}
+    var f @Shape = @Circle { r: 1.0 }
+    var g = max(1, 2.5)
+    var h = max!<i32, i32>(1, 2)
+}

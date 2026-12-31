@@ -1,0 +1,21 @@
+module shapes
+
+pub interface Shape {
+    funct area(self) @f64
+}
+
+pub struct Square { pub side @f64 }
+
+extend Square: Shape {
+    pub funct area(self) @f64 = self.side * self.side
+}
+
+pub funct<T: Shape> total(items ...@T) @f64 {
+    var sum = 0.0
+    var i @u64 = 0
+    while i < items.len {
+        sum += items[i].area()
+        i += 1
+    }
+    return sum
+}

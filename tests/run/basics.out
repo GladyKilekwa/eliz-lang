@@ -1,0 +1,5 @@
+defer 1
+defer 2
+-1234 3.14
+done
+printf 42 2.5

@@ -1,0 +1,58 @@
+struct Person { name @str, age @i32 }
+
+struct Noisy { label @str }
+extend Noisy {
+    funct drop(&self) {
+        println(f"dropping {self.label}")
+    }
+}
+
+funct greeting(who @str) @str = f"hello, {who}"
+funct make(name @str, age @i32) @Person = @Person { name: name.copy(), age: age }
+funct shout(text @str) @str {
+    var loud = f"{text}!"
+    return loud                       // handed back: not freed here
+}
+funct<T> keep(value @T) @T = value
+
+funct main() {
+    var a = greeting("Ann")           // a new str, kept
+    var b = a                         // a's last use: handed over
+    println(b)
+
+    var c = f"c{1}"
+    var d = c.copy()                  // a real copy: both are freed
+    println(f"{c} {d}")
+
+    var p = make("Bo", 30)
+    println(f"{p.name} is {p.age}")
+    p.name = f"Bob{p.age}"            // the old name is freed
+    println(p.name)
+
+    var s = f"s"
+    var i = 0
+    while i < 3 {
+        s = f"{s}+"                   // each old one freed
+        i += 1
+    }
+    println(s)
+
+    println(shout(f"hey {i}"))        // temporaries freed after the line
+    if shout("x").len == 2 {
+        println("conditions free theirs too")
+    }
+    var pick = if i > 1 { f"big {i}" } else { "small" }
+    println(pick)
+
+    var pair = (f"one{1}", 2)
+    var names @[2]str = {f"x{1}", f"y{2}"}
+    println(f"{names[1]} {keep(f"kept{3}")}")
+
+    {
+        var n = @Noisy { label: f"inner{1}" }
+        println("in the block")
+    }
+    println("after the block")
+    defer println("defer runs before the drops of main")
+    var n2 = @Noisy { label: "outer" }
+}

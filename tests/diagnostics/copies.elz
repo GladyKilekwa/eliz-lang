@@ -1,0 +1,33 @@
+struct Person { name @str, age @i32 }
+
+funct id(s @str) @str = s
+
+funct make(name @str) @Person = @Person { name: name, age: 1 }
+
+funct main() {
+    var greeting = "hi"
+    var copy_of_literal = greeting      // a literal: no warning
+    println(greeting)
+
+    var built = f"x{1}"
+    var moved = built                   // last use: handed over, no warning
+    println(moved)
+
+    var twice = f"y{2}"
+    var first = twice                   // used again below: copied, warning
+    println(twice)
+
+    var p = make("Ann")
+    var n = p.name                      // part of p: copied, warning
+    var n2 = make("Bo").name            // part of a temporary: copied, no warning
+    var looped = f"z{3}"
+    var i = 0
+    while i < 2 {
+        var each = looped               // in a loop: copied, warning
+        i += 1
+    }
+    println(f"{n}{n2}{first}{copy_of_literal}")
+    var names @[]str = {f"a{1}"}
+    var c = moved.copy()
+    moved.drop()
+}

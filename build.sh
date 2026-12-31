@@ -4,7 +4,7 @@
 #   ./build.sh                 debug build            -> build/debug/eliz
 #   ./build.sh release         optimized build        -> build/release/eliz
 #   ./build.sh run FILE [ARGS] build, then compile FILE and run it
-#   ./build.sh test            build, then run every tests/**/*.elz
+#   ./build.sh test            build, then run the tests and examples
 #   ./build.sh clean           delete build/
 #   ./build.sh setup           install LLVM, CMake and Ninja for this platform
 set -euo pipefail

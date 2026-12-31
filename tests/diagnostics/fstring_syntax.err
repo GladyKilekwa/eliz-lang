@@ -1,0 +1,36 @@
+╭─ [error] 1/4  'wat' isn't a format [bad-format]                               fstring_syntax.elz:5:21
+│
+│ 5 │     println(f"bad {x:wat} {} } {x y}")
+│   │                     ━━━━
+│
+╰ why: after the : comes the number of decimals, as in {x:.2}
+
+
+╭─ [error] 2/4  There's nothing between { and } [empty-value]                   fstring_syntax.elz:5:27
+│
+│ 5 │     println(f"bad {x:wat} {} } {x y}")
+│   │                           ━━
+│
+╰ try: put a value in, as in {x}, or write {{ for a { in the text
+
+
+╭─ [error] 3/4  A } on its own in an f-string [lone-brace]                      fstring_syntax.elz:5:30
+│
+│ 5 │     println(f"bad {x:wat} {} } {x y}")
+│   │                              ━ there's no { before it
+│
+╰ fix: write }} for a } in the text
+  5 │ -     println(f"bad {x:wat} {} } {x y}")
+    │                                ^
+  5 │ +     println(f"bad {x:wat} {} }} {x y}")
+    │                                ^^
+
+
+╭─ [error] 4/4  Only one value fits between { and } [one-value]                 fstring_syntax.elz:5:35
+│
+│ 5 │     println(f"bad {x:wat} {} } {x y}")
+│   │                                   ━ this is more
+│
+╰ try: put each value in its own { }
+
+✖ build failed: 4 errors

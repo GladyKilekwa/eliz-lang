@@ -1,0 +1,75 @@
+╭─ [warning] 1/7  's' is copied here [implicit-copy]                            copies.elz:3:25
+│
+│ 3 │ funct id(s @str) @str = s
+│   │                         ━ a copy is made
+│
+├ why: 's' is lent by the caller, so it can't be handed on
+╰ fix: make the copy on purpose
+  3 │ + funct id(s @str) @str = s.copy()
+    │                            ^^^^^^^
+
+
+╭─ [warning] 2/7  'name' is copied here [implicit-copy]                         copies.elz:5:49
+│
+│ 5 │ funct make(name @str) @Person = @Person { name: name, age: 1 }
+│   │                                                 ━━━━ a copy is made
+│
+├ why: 'name' is lent by the caller, so it can't be handed on
+╰ fix: make the copy on purpose
+  5 │ + funct make(name @str) @Person = @Person { name: name.copy(), age: 1 }
+    │                                                       ^^^^^^^
+
+
+╭─ [warning] 3/7  'twice' is copied here [implicit-copy]                        copies.elz:17:17
+│
+│ 17 │     var first = twice                   // used again below: copied, warning
+│    │                 ━━━━━ a copy is made
+│ 18 │     println(twice)
+│    │             ───── used again here
+│
+├ why: 'twice' is used again after this, so it can't be handed over
+╰ fix: make the copy on purpose
+  17 │ +     var first = twice.copy()                   // used again below: copied, warning
+     │                        ^^^^^^^
+
+
+╭─ [warning] 4/7  'p.name' is copied here [implicit-copy]                       copies.elz:21:13
+│
+│ 21 │     var n = p.name                      // part of p: copied, warning
+│    │             ━━━━━━ a copy is made
+│
+├ why: it's part of something that keeps its own
+╰ fix: make the copy on purpose
+  21 │ +     var n = p.name.copy()                      // part of p: copied, warning
+     │                     ^^^^^^^
+
+
+╭─ [warning] 5/7  'looped' is copied here [implicit-copy]                       copies.elz:26:20
+│
+│ 26 │         var each = looped               // in a loop: copied, warning
+│    │                    ━━━━━━ a copy is made
+│
+├ why: this runs again each time round the loop, so 'looped' can't be handed over
+╰ fix: make the copy on purpose
+  26 │ +         var each = looped.copy()               // in a loop: copied, warning
+     │                            ^^^^^^^
+
+
+╭─ [error] 6/7  a new 'str' can't be kept in a slice [slice-of-new]             copies.elz:30:25
+│
+│ 30 │     var names @[]str = {f"a{1}"}
+│    │                         ━━━━━━━
+│
+├ why: a slice only points at values kept somewhere else, so this one would be gone after this line
+╰ try: make it an array, as in @[1]str, or put it in a variable first
+
+
+╭─ [error] 7/7  drop runs by itself, at the end of the value's block [drop-by-hand]  copies.elz:32:11
+│
+│ 32 │     moved.drop()
+│    │           ━━━━
+│
+├ why: calling it here as well would free the same memory twice
+╰ try: to drop it sooner, put it in a smaller { } block
+
+✖ build failed: 2 errors, 5 warnings

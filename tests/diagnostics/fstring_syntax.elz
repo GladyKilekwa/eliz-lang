@@ -1,0 +1,6 @@
+funct main() {
+    var x = 3
+    var name = "Eliz"
+    println(f"x is {x}, {{braces}} and {name.len:.2} \t {greet("}")} {Point::origin().x}")
+    println(f"bad {x:wat} {} } {x y}")
+}

@@ -1,0 +1,52 @@
+╭─ [error] 1/5  Decimals are only for floats, not 'i32' [bad-format]            fstring_types.elz:7:17
+│
+│ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
+│   │                 ━━━
+│
+╰ fix: leave it out
+  7 │ -     println(f"{x:.2} {p} {c} {2.5:.1}")
+    │                   ^^^
+  7 │ +     println(f"{x} {p} {c} {2.5:.1}")
+
+
+╭─ [error] 2/5  A 'Point' can't go in an f-string [cant-format]                 fstring_types.elz:7:23
+│
+│ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
+│   │                       ━ this is a 'Point'
+│
+├ why: only numbers, bool, rune and str can be turned into text, for now
+╰ try: put its fields in one by one, such as {p.x}
+
+
+╭─ [error] 3/5  A '*u8' can't go in an f-string [cant-format]                   fstring_types.elz:7:27
+│
+│ 7 │     println(f"{x:.2} {p} {c} {2.5:.1}")
+│   │                           ━ this is a '*u8'
+│
+├ why: only numbers, bool, rune and str can be turned into text, for now
+╰ try: if it's a C string, make it a str with @str(...)
+
+
+╭─ [warning] 4/5  This f-string has nothing to fill in [plain-f-string]         fstring_types.elz:8:13
+│
+│ 8 │     println(f"nothing here")
+│   │             ━
+│
+├ why: without a {value} in it, it's the same text as a plain string, which costs nothing to make
+╰ fix: make it a plain string
+  8 │ -     println(f"nothing here")
+    │               ^
+  8 │ +     println("nothing here")
+
+
+╭─ [warning] 5/5  '{x}' is printed as it is, not filled in [missing-f]          fstring_types.elz:9:13
+│
+│ 9 │     println("x is {x}")
+│   │             ━━━━━━━━━━
+│
+├ why: only an f-string fills in values; a plain string is just its text
+╰ fix: make it an f-string
+  9 │ +     println(f"x is {x}")
+    │               ^
+
+✖ build failed: 3 errors, 2 warnings

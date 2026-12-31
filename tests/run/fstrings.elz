@@ -1,0 +1,17 @@
+funct greet(who @str) @str = who
+
+funct main() {
+    var x = 3
+    var big @i64 = -9_223_372_036_854_775_807 - 1
+    var u @u8 = 250
+    var name = "Eliz"
+    var pi = 3.14159
+    var half @f32 = 0.5
+    println(f"x is {x}, {{braces}}, {name} has {name.len} letters")
+    println(f"{big} {u} {true} {'€'} {'a'}")
+    println(f"{pi} {pi:.2} {pi:.0} {half} {2.0} {-0.25} {1.0 / 3.0}")
+    println(f"{greet("}")} done")
+    var stored = f"kept {x + 1}"
+    println(stored)
+    println(f"{stored.len}")
+}

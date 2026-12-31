@@ -1,0 +1,7 @@
+funct main() {
+    var a = 1e3
+    var b = 2.5e-3
+    var c @f32 = 6E+2
+    var d = 0xFE
+    println(f"{a} {b:.4} {c} {d} {1e18} {1.5e20:.2}")
+}

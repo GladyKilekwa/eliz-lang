@@ -1,0 +1,99 @@
+╭─ [error] 1/10  'Circle' is missing 'name', which 'Shape' needs [missing-function]  generics.elz:10:16
+│
+│  1 │ interface Shape {
+│    │           ───── 'Shape' is declared here
+│  ⋮ │ 
+│ 10 │ extend Circle: Shape {
+│    │                ━━━━━
+│
+╰ try: add 'name' to this extend block
+
+
+╭─ [error] 2/10  'area' isn't the one 'Shape' asks for [interface-mismatch]     generics.elz:11:11
+│
+│  2 │     funct area(self) @f64
+│    │           ──── 'Shape' asks for funct() f64
+│  ⋮ │ 
+│ 11 │     funct area(self) @i32 = 1
+│    │           ━━━━ this is funct() i32
+│
+╰ why: the parameters and result have to be the same
+
+
+╭─ [error] 3/10  '>' needs numbers, but this is 'Point' [bad-operand]           generics.elz:15:15
+│
+│ 15 │     return if a > b { a } else { b }
+│    │               ━
+│    │                 ─ this operator
+╰─
+
+
+╭─ [note] 4/10  those errors are in max<Point>, made for this call [generic]    generics.elz:23:13
+│
+│ 23 │     var a = max(@Point { x: 1, y: 2 }, @Point { x: 3, y: 4 })
+│    │             ━━━
+╰─
+
+
+╭─ [error] 5/10  'Point' isn't a 'Shape' [missing-interface]                    generics.elz:24:13
+│
+│ 18 │ funct<T: Shape> describe(shape @T) @str = shape.name()
+│    │       ─ T: Shape asks for it here
+│  ⋮ │ 
+│ 24 │     var b = describe(@Point { x: 1, y: 2 })
+│    │             ━━━━━━━━ 'describe' needs its T to be one
+│
+╰ try: implement it: extend Point: Shape { ... }
+
+
+╭─ [error] 6/10  can't work out 'T' for 'nothing' [cant-infer]                  generics.elz:25:13
+│
+│ 25 │     var c = nothing()
+│    │             ━━━━━━━
+│
+├ why: none of the arguments say what 'T' is
+╰ try: give it: nothing!<T>(...)
+
+
+╭─ [error] 7/10  'max' needs its types here [missing-types]                     generics.elz:26:13
+│
+│ 14 │ funct<T> max(a @T, b @T) @T {
+│    │          ─── it's generic
+│  ⋮ │ 
+│ 26 │     var d = max
+│    │             ━━━
+│
+├ why: it isn't called here, so there are no arguments to work them out from
+╰ try: give them: max!<T>
+
+
+╭─ [error] 8/10  'Pair' takes 2 types [type-count]                              generics.elz:27:12
+│
+│  8 │ struct Pair<A, B> { first @A, second @B }
+│    │        ──── declared here
+│  ⋮ │ 
+│ 27 │     var e @Pair<i32> = {1}
+│    │            ━━━━
+│
+╰ try: give them all: Pair<A, B>
+
+
+╭─ [error] 9/10  'Shape' is an interface, not a type [interface-as-type]        generics.elz:28:12
+│
+│ 28 │     var f @Shape = @Circle { r: 1.0 }
+│    │            ━━━━━
+│
+├ why: a value needs one exact type; interfaces as types come later
+╰ try: take any type that is one: funct<T: Shape>(value @T)
+
+
+╭─ [error] 10/10  'max' takes 1 type, but got 2 [type-count]                    generics.elz:30:13
+│
+│ 14 │ funct<T> max(a @T, b @T) @T {
+│    │          ─── max<T>
+│  ⋮ │ 
+│ 30 │     var h = max!<i32, i32>(1, 2)
+│    │             ━━━━━━━━━━━━━━
+╰─
+
+✖ build failed: 9 errors

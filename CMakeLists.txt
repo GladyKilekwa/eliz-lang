@@ -151,10 +151,30 @@ if(WIN32)
         COMMAND_EXPAND_LISTS)
 endif()
 
-# ---- Tests: every tests/**/*.elz must compile, run and exit with 0 ----------------------
+# ---- Tests ----------------------------------------------------------------------------
+# tests/run/*.elz must run and exit with 0, printing <name>.out when there is one.
+# tests/diagnostics/*.elz must give exactly the messages in <name>.err.
+# examples/*.elz with a main must run and exit with 0.
+# Files in their subfolders are helpers to import, not tests.
+# ELIZ_UPDATE=1 ctest --preset debug rewrites the expected files.
 enable_testing()
-file(GLOB_RECURSE ELIZ_TESTS CONFIGURE_DEPENDS tests/*.elz)
-foreach(_test ${ELIZ_TESTS})
-    file(RELATIVE_PATH _name ${CMAKE_SOURCE_DIR}/tests ${_test})
-    add_test(NAME ${_name} COMMAND eliz run ${_test})
+foreach(_kind run diagnostics)
+    file(GLOB _tests CONFIGURE_DEPENDS tests/${_kind}/*.elz)
+    foreach(_test ${_tests})
+        get_filename_component(_name ${_test} NAME_WE)
+        add_test(NAME ${_kind}/${_name}
+            COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DKIND=${_kind} -DTEST=${_test}
+                -P ${CMAKE_SOURCE_DIR}/tests/check.cmake)
+    endforeach()
+endforeach()
+
+file(GLOB _examples CONFIGURE_DEPENDS examples/*.elz)
+foreach(_example ${_examples})
+    file(STRINGS ${_example} _main REGEX "funct main\\(")
+    if(_main)
+        get_filename_component(_name ${_example} NAME_WE)
+        add_test(NAME examples/${_name}
+            COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DKIND=run -DTEST=${_example}
+                -P ${CMAKE_SOURCE_DIR}/tests/check.cmake)
+    endif()
 endforeach()

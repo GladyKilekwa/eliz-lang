@@ -1,0 +1,53 @@
+import "./modules/shapes"
+
+struct Pair<A, B> { first @A, second @B }
+struct Node<T> { value @T, next @*Node<T> }
+
+funct<A, B> swap(p @Pair<A, B>) @Pair<B, A> = @Pair<B, A> { first: p.second, second: p.first }
+
+funct<T> both(x @T) @Pair<T, T> = @Pair<T, T> { first: x, second: x }
+
+funct<T> set(to @*T, value @T) {
+    *to = value
+}
+
+funct<T> count(node @*Node<T>) @i32 {
+    if node == null { return 0 }
+    return 1 + count(node.next)
+}
+
+funct<T> largest(first @T, rest ...@T) @T {
+    var best = first
+    var i @u64 = 0
+    while i < rest.len {
+        if rest[i] > best { best = rest[i] }
+        i += 1
+    }
+    return best
+}
+
+funct<T> max(a @T, b @T) @T = if a > b { a } else { b }
+
+funct main() {
+    var p @Pair<i32, str> = {7, "seven"}
+    var q = swap(p)
+    println(f"{q.first} {q.second}")
+
+    var two = both("hi")
+    println(f"{two.first}{two.second} {both(2.5).second}")
+
+    var n @i64 = 1
+    set(&n, 99)
+    println(f"{n}")
+
+    var c @Node<u8> = {3, null}
+    var b @Node<u8> = {2, &c}
+    var a @Node<u8> = {1, &b}
+    println(f"{count(&a)} nodes")
+
+    println(f"{largest(3, 9, 4)} {largest(1.5)} {max(1, 2.5)}")
+    var pick = max!<i64>
+    println(f"{pick(5, 6)}")
+
+    println(f"{shapes::total(@shapes::Square { side: 2.0 }, @shapes::Square { side: 3.0 })}")
+}
