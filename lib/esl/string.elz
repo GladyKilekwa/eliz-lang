@@ -395,11 +395,21 @@ extend str {
         return text.finish()
     }
 
-    // The pieces between each by: "a,b,,c".split(",") is "a", "b", "", "c"
+    // The pieces between each by: "a,b,,c".split(",") is "a", "b", "", "c", and split("") is each character
     pub funct split(self, by @str) @List<str> {
         var pieces @List<str> = List::new()
         if by.len == 0 {
-            pieces.push(self.part(0, self.len))
+            // each character on its own: a new one starts at every byte that doesn't carry on the last
+            var start @u64 = 0
+            for i in 1..self.len {
+                if (self[i] & 0xC0) != 0x80 {
+                    pieces.push(self.part(start, i))
+                    start = i
+                }
+            }
+            if self.len > 0 {
+                pieces.push(self.part(start, self.len))
+            }
             return pieces
         }
         var start @u64 = 0

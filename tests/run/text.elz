@@ -24,6 +24,7 @@ funct main() {
     for piece in t.split(", ").all() {
         println(f"<{piece}>")
     }
+    println(f"{"é🎉a".split("")} {"".split("")}")
     println(t.replace("o", "0"))
     println(t.to_upper())
     println(t.to_lower())
