@@ -12,6 +12,10 @@
     // CMakeLists.txt already globs src/.
     "cmake.modifyLists.addNewSourceFiles": "no",
 
+    // Eliz: the language server is the compiler built here, so its errors show as you type.
+    // Run "Eliz: Restart Language Server" after rebuilding it.
+    "eliz.compilerPath": "build/debug/eliz",
+
     "files.associations": { "*.ll": "llvm", "*.S": "gas" },
     "files.exclude": { "**/.git": false },
     "search.exclude": { "build/**": true, "**/node_modules/**": true, "editors/vscode/out/**": true }
