@@ -2,13 +2,14 @@
 #include <format>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/MC/TargetRegistry.h>
+#include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/TargetParser/Host.h>
 
 namespace eliz::codegen {
-    std::unique_ptr<llvm::TargetMachine> host_target(Diagnostics &diags) {
+    std::unique_ptr<llvm::TargetMachine> host_target(Diagnostics &diags, unsigned optimise) {
         // LLVM can compile for many machines; only the one we're on is set up
         llvm::InitializeNativeTarget();
         llvm::InitializeNativeTargetAsmPrinter();
@@ -23,8 +24,32 @@ namespace eliz::codegen {
 
         const llvm::TargetOptions options;
         // position independent, which macOS and most Linux systems want for programs
+        const auto level = optimise == 0 ? llvm::CodeGenOptLevel::None
+                         : optimise == 1 ? llvm::CodeGenOptLevel::Less
+                         : optimise == 2 ? llvm::CodeGenOptLevel::Default
+                                         : llvm::CodeGenOptLevel::Aggressive;
         return std::unique_ptr<llvm::TargetMachine>(
-            target->createTargetMachine(triple, "generic", "", options, llvm::Reloc::PIC_));
+            target->createTargetMachine(triple, "generic", "", options, llvm::Reloc::PIC_, std::nullopt, level));
+    }
+
+    void optimise(llvm::Module &module, llvm::TargetMachine &target, unsigned level) {
+        if (level == 0) return;
+        llvm::LoopAnalysisManager loops;
+        llvm::FunctionAnalysisManager functions;
+        llvm::CGSCCAnalysisManager call_graph;
+        llvm::ModuleAnalysisManager modules;
+        llvm::PassBuilder builder(&target);
+        builder.registerModuleAnalyses(modules);
+        builder.registerCGSCCAnalyses(call_graph);
+        builder.registerFunctionAnalyses(functions);
+        builder.registerLoopAnalyses(loops);
+        builder.crossRegisterProxies(loops, functions, call_graph, modules);
+
+        const llvm::OptimizationLevel chosen = level == 1 ? llvm::OptimizationLevel::O1
+                                             : level == 2 ? llvm::OptimizationLevel::O2
+                                                          : llvm::OptimizationLevel::O3;
+        llvm::ModulePassManager passes = builder.buildPerModuleDefaultPipeline(chosen);
+        passes.run(module, modules);
     }
 
     bool write_object(llvm::Module &module, llvm::TargetMachine &target, const std::filesystem::path &output,

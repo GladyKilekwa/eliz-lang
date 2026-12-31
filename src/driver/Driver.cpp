@@ -161,7 +161,7 @@ namespace eliz {
         bool generate_executable(const sema::Checker &checker, std::span<const sema::SourceUnit> units,
                                  const ast::File &entry, const ast::File *runtime, const Options &options, const std::filesystem::path &executable,
                                  Diagnostics &diags) {
-            const auto target = codegen::host_target(diags);
+            const auto target = codegen::host_target(diags, options.optimise);
             if (!target) return false;
 
             llvm::LLVMContext context;
@@ -181,6 +181,8 @@ namespace eliz {
                                  .suggest("this is a bug in eliz: please report it with the file that caused it"));
                 return false;
             }
+
+            codegen::optimise(*module, *target, options.optimise);
 
             std::error_code ignored; // if it can't be made, the linker says so
             if (executable.has_parent_path()) std::filesystem::create_directories(executable.parent_path(), ignored);

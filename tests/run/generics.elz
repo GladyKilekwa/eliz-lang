@@ -28,7 +28,16 @@ funct<T> largest(first @T, rest ...@T) @T {
 
 funct<T> max(a @T, b @T) @T = if a > b { a } else { b }
 
+interface Named { funct name(self) @str }
+interface Sized { funct size(self) @i32 }
+struct Crate { n @i32 }
+extend Crate: Named { funct name(self) @str = "crate" }
+extend Crate: Sized { funct size(self) @i32 = self.n }
+
+funct<T: Named + Sized> describe(x @T) = println(f"{x.name()} of {x.size()}")
+
 funct main() {
+    describe(@Crate { n: 3 })
     var p @Pair<i32, str> = {7, "seven"}
     var q = swap(p)
     println(f"{q.first} {q.second}")

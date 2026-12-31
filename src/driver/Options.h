@@ -22,6 +22,7 @@ namespace eliz {
         bool dump_tokens = false;
         bool dump_ast = false;
         bool dump_ir = false;            // print the LLVM IR before it's compiled
+        unsigned optimise = 0;           // -O0 to -O3; -O and --release are -O2
     };
 
     // nullopt means the arguments were wrong and diags already says why

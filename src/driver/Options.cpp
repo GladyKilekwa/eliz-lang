@@ -40,6 +40,8 @@ namespace eliz {
                     }
                     ++i;
                     options.library_paths.push_back(*i);
+                } else if (arg == "release") {
+                    options.optimise = 2;
                 } else if (arg == "no-prelude") {
                     options.prelude = false;
                 } else if (arg == "lib") {
@@ -53,6 +55,12 @@ namespace eliz {
                 } else {
                     diags.warning("unknown-flag", std::format("Unknown flag '{}'", source_arg));
                 }
+            } else if (std::string_view(source_arg).starts_with("-O")) {
+                // before -o, which arg already looks like in lower case
+                const std::string_view level = std::string_view(source_arg).substr(2);
+                if (level.empty()) options.optimise = 2;
+                else if (level.size() == 1 && level[0] >= '0' && level[0] <= '3') options.optimise = static_cast<unsigned>(level[0] - '0');
+                else diags.warning("unknown-flag", std::format("Unknown flag '{}'", source_arg));
             } else if (arg == "-o") {
                 if (std::next(i) == args.end()) {
                     diags.error("missing-value", "-o needs a file name after it");
@@ -127,6 +135,7 @@ namespace eliz {
 
         const std::vector<FlagHelp> flag_help{
             {"-o <file>", "Where the program goes (default: the file's name, or the package's output)", {"build"}},
+            {"-O, --release", "Optimise the program; -O0 to -O3 pick how much (-O is -O2)", {"build", "run"}},
             {"--lib", "Make a library instead of an app", {"new", "init"}},
             {"--lib-path <dir>", "Another folder to look for imports such as \"esl/io\" in", {"build", "run"}},
             {"--no-prelude", "Leave out the prelude, which gives print and println without an import", {"build", "run"}},
