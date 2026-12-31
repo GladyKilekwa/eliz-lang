@@ -4,6 +4,16 @@
     "description": "Eliz language support: syntax highlighting, autocomplete, hover, go to definition, outline and snippets.",
     "publisher": "gladykilekwa",
     "version": "0.2.0",
+    "license": "Apache-2.0 OR MIT",
+    "homepage": "https://eliz-lang.org",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/GladyKilekwa/eliz-lang.git",
+        "directory": "editors/vscode"
+    },
+    "bugs": {
+        "url": "https://github.com/GladyKilekwa/eliz-lang/issues"
+    },
     "icon": "images/icon.png",
     "engines": {
         "vscode": "^1.85.0"
@@ -91,11 +101,8 @@
     "scripts": {
         "compile": "tsc -p .",
         "watch": "tsc -watch -p .",
-        "package": "vsce package --skip-license --allow-missing-repository --out eliz.vsix",
-        "publish": "vsce publish --pre-release --skip-license --allow-missing-repository",
-        "publish:openvsx": "npm run package && ovsx publish eliz.vsix",
-        "vscode:prepublish": "npm run compile",
-        "release": "vsce package --pre-release --skip-license --allow-missing-repository --out eliz-release.vsix"
+        "package": "vsce package --skip-license --out eliz.vsix",
+        "vscode:prepublish": "npm run compile"
     },
     "devDependencies": {
         "@types/node": "^20.0.0",

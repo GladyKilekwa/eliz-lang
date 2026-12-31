@@ -88,11 +88,23 @@ target_compile_definitions(eliz PRIVATE
 
 target_link_libraries(eliz PRIVATE tomlplusplus::tomlplusplus nlohmann_json::nlohmann_json)
 
-if(LLVM_LINK_LLVM_DYLIB)
+# The release builds link LLVM in statically, so eliz runs without LLVM installed.
+option(ELIZ_STATIC_LLVM "Link LLVM's static libraries instead of its shared library" OFF)
+if(LLVM_LINK_LLVM_DYLIB AND NOT ELIZ_STATIC_LLVM)
     target_link_libraries(eliz PRIVATE LLVM)
 else()
     llvm_map_components_to_libnames(_llvm_libs core support passes target targetparser mc native)
     target_link_libraries(eliz PRIVATE ${_llvm_libs})
+    # LLVM's static libraries ask for libraries eliz never calls into (z3); leave those out, and
+    # take zstd's static library where there is one, as it isn't part of macOS
+    if(TARGET zstd::libzstd_shared AND zstd_STATIC_LIBRARY)
+        set_target_properties(zstd::libzstd_shared PROPERTIES IMPORTED_LOCATION ${zstd_STATIC_LIBRARY})
+    endif()
+    if(APPLE)
+        target_link_options(eliz PRIVATE -Wl,-dead_strip -Wl,-dead_strip_dylibs)
+    elseif(UNIX)
+        target_link_options(eliz PRIVATE -Wl,--gc-sections -Wl,--as-needed -static-libstdc++ -static-libgcc)
+    endif()
 endif()
 
 if(NOT LLVM_ENABLE_RTTI)

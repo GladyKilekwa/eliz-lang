@@ -1,0 +1,169 @@
+# Builds a release when ./release.sh pushes a version tag, and only then.
+# macOS and Linux have to build and pass the tests for the release to be made. Windows is added
+# when its build works, and left out of that release when it doesn't.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+env:
+  LLVM_VERSION: "23"
+
+jobs:
+  unix:
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-arm64
+          - os: ubuntu-24.04
+            platform: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install "llvm@$LLVM_VERSION" 2>/dev/null || brew install llvm
+          brew install cmake ninja zstd
+
+      - name: Install LLVM (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm.sh -o llvm.sh
+          sudo bash llvm.sh "$LLVM_VERSION"
+          sudo apt-get install -y "llvm-$LLVM_VERSION-dev" "libpolly-$LLVM_VERSION-dev" ninja-build \
+            zlib1g-dev libzstd-dev libz3-dev libxml2-dev libedit-dev libffi-dev
+          echo "CXX=clang++-$LLVM_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          cmake --preset dist
+          cmake --build --preset dist
+
+      - name: Test
+        run: ctest --preset dist
+
+      - name: Package
+        run: |
+          name="eliz-${GITHUB_REF_NAME#v}-${{ matrix.platform }}"
+          mkdir -p "$name"
+          cp build/dist/eliz "$name/"
+          cp -R lib README.md LICENSE-APACHE LICENSE-MIT "$name/"
+          tar -czf "$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: eliz-*.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          install: >-
+            zip
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-llvm
+            mingw-w64-clang-x86_64-lld
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+
+      - name: Build
+        run: |
+          cmake --preset release
+          cmake --build --preset release
+
+      - name: Test
+        run: ctest --preset release
+
+      - name: Package
+        run: |
+          name="eliz-${GITHUB_REF_NAME#v}-windows-x64"
+          mkdir -p "$name"
+          cp build/release/eliz.exe "$name/"
+          # the DLLs it loads from MSYS2, so it runs outside of it
+          ldd build/release/eliz.exe | awk '/\/clang64\/bin\// { print $3 }' | xargs -r -I{} cp {} "$name/"
+          cp -R lib README.md LICENSE-APACHE LICENSE-MIT "$name/"
+          zip -qr "$name.zip" "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: eliz-*.zip
+
+  extension:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx vsce package --skip-license --out "eliz-${GITHUB_REF_NAME#v}.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: editors/vscode/eliz-*.vsix
+
+  release:
+    needs: [unix, windows, extension]
+    if: ${{ !cancelled() && needs.unix.result == 'success' && needs.extension.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          version="${GITHUB_REF_NAME#v}"
+          {
+            echo "Downloads for macOS (Apple silicon), Linux (x64) and Windows (x64). Unpack one and put its folder on your PATH;"
+            echo "\`eliz\` needs a C compiler (clang or gcc) installed to link programs."
+            echo
+            echo "The VS Code extension is \`eliz-$version.vsix\`: Extensions → ⋯ → Install from VSIX."
+          } > ../notes.md
+          gh release create "$GITHUB_REF_NAME" ./* --verify-tag --title "Eliz $version" \
+            --notes-file ../notes.md --generate-notes
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The extension goes to each store whose token is set as a repository secret
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        if: ${{ env.OVSX_PAT != '' }}
+        run: |
+          npx --yes ovsx create-namespace gladykilekwa -p "$OVSX_PAT" || true
+          npx --yes ovsx publish dist/eliz-*.vsix -p "$OVSX_PAT"
+
+      - name: Publish to the VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        if: ${{ env.VSCE_PAT != '' }}
+        run: npx --yes @vscode/vsce publish --packagePath dist/eliz-*.vsix -p "$VSCE_PAT"
