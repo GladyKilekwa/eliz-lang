@@ -70,6 +70,21 @@ namespace eliz::lsp {
         return uri;
     }
 
+    std::size_t offset_of(std::string_view text, const nlohmann::json &position) {
+        const int line = position.value("line", 0);
+        const int character = position.value("character", 0);
+        std::size_t offset = 0;
+        for (int at = 0; at < line && offset < text.size(); ++offset)
+            if (text[offset] == '\n') ++at;
+        for (int counted = 0; counted < character && offset < text.size() && text[offset] != '\n';) {
+            const auto byte = static_cast<unsigned char>(text[offset]);
+            const std::size_t length = byte >= 0xF0 ? 4 : byte >= 0xE0 ? 3 : byte >= 0xC0 ? 2 : 1;
+            counted += length == 4 ? 2 : 1;
+            offset = std::min(text.size(), offset + length);
+        }
+        return offset;
+    }
+
     nlohmann::json range_of(const SourceLocation &location, std::string_view text) {
         const std::size_t start = offset_of(text, location.line, location.column);
         const std::size_t end = std::min(text.size(), start + location.length);

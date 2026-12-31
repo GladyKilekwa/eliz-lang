@@ -2096,7 +2096,8 @@ namespace eliz::sema {
         }
 
         if (is_error(callee)) {
-            for (const auto &arg : call.args) check_child(arg); // still check what's inside them
+            // still check what's inside them; expecting the error type keeps {...} from complaining too
+            for (const auto &arg : call.args) check_child(arg, types_.error());
             return types_.error();
         }
         if (callee->kind != Type::Kind::Function) {
@@ -3041,6 +3042,10 @@ namespace eliz::sema {
             for (const auto &element : list.elements) check_child(element.value);
         };
 
+        if (type && is_error(type) && !list.type) {
+            check_elements_quietly(); // what it's for already has an error
+            return type;
+        }
         if (!type) {
             diags_.report(Diagnostic::error("untyped-list", "can't tell what this { ... } makes")
                               .primary(list.span)

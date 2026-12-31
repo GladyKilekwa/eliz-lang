@@ -1,0 +1,13 @@
+4:13-19 error [unknown-module] 'string' isn't a type or an imported module
+    try: import it at the top of the file, as in import "./string" or import "esl/string"
+    quick fix: Import "esl/string"
+        'import "esl/string"' at 2:1
+5:13-17 error [unknown-name] unknown name 'join'
+    quick fix: Use string::join from "esl/string"
+        'import "esl/string"' at 2:1
+        'string::join' at 5:13
+6:18-22 error [unknown-name] unknown name 'circ'
+complete at 6:22 circ
+    circle_area: 'geometry::circle_area', adding import "./nearby/geometry"
+complete at 4:23 jo
+    join: 'join', adding import "esl/string"

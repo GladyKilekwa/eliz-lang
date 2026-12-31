@@ -1,7 +1,10 @@
 #include "lsp/Server.h"
 #include "driver/Analysis.h"
 #include "driver/Package.h"
+#include "lsp/AutoImport.h"
 #include "lsp/Convert.h"
+#include "lsp/Modules.h"
+#include "support/File.h"
 #include "lsp/Transport.h"
 #include <filesystem>
 #include <map>
@@ -137,6 +140,7 @@ namespace eliz::lsp {
                     return reply(id, nullptr);
                 }
                 if (method == "textDocument/codeAction") return reply(id, code_actions(params));
+                if (method == "textDocument/completion") return reply(id, completions(params));
                 reply_error(id, method_not_found, "eliz lsp doesn't know " + method);
             }
 
@@ -170,6 +174,7 @@ namespace eliz::lsp {
                      {
                          {"textDocumentSync", {{"openClose", true}, {"change", full_text}}},
                          {"codeActionProvider", {{"codeActionKinds", {"quickfix"}}}},
+                         {"completionProvider", {{"triggerCharacters", {":", "@"}}}},
                      }},
                     {"serverInfo", {{"name", "eliz"}, {"version", ELIZ_VERSION}}},
                 };
@@ -181,6 +186,9 @@ namespace eliz::lsp {
                 for (const Json &diagnostic : params["context"].value("diagnostics", Json::array())) {
                     if (!diagnostic.contains("data")) continue;
                     for (const Json &fix : diagnostic["data"].value("fixes", Json::array())) {
+                        // string:: used twice gives the same import twice
+                        const bool known = std::ranges::any_of(actions, [&](const Json &action) { return action["title"] == fix["title"]; });
+                        if (known) continue;
                         actions.push_back({
                             {"title", fix["title"]},
                             {"kind", "quickfix"},
@@ -191,6 +199,21 @@ namespace eliz::lsp {
                     }
                 }
                 return actions;
+            }
+
+            Json completions(const Json &params) {
+                const std::string uri = params["textDocument"]["uri"];
+                const auto open = open_.find(uri);
+                if (open == open_.end()) return Json::array();
+                const AutoImport imports(modules_, path_of(uri), open->second, library_folders());
+                return imports.completions(params["position"]);
+            }
+
+            // as the Loader looks: lib/ next to eliz, then the editor's eliz.importPaths
+            std::vector<fs::path> library_folders() const {
+                std::vector<fs::path> folders{executable_folder() / "lib"};
+                for (const auto &folder : library_paths_) folders.push_back(folder);
+                return folders;
             }
 
             // Each open file is checked as a program of its own, with the unsaved text of the
@@ -224,7 +247,20 @@ namespace eliz::lsp {
                     const bool here = !at || (places.knows(at->file) && same_file(path_of(places.uri(at->file)), path));
                     if (here) diagnostics.push_back(diagnostic_of(diagnostic, places));
                 }
+                add_import_fixes(uri, diagnostics);
                 publish(uri, std::move(diagnostics));
+            }
+
+            // The compiler only knows the modules a file imports; the ones it could import are found here
+            void add_import_fixes(const std::string &uri, Json &diagnostics) {
+                const bool unknown = std::ranges::any_of(diagnostics, [](const Json &diagnostic) {
+                    return diagnostic["code"] == "unknown-module" || diagnostic["code"] == "unknown-name";
+                });
+                if (!unknown) return; // the library needn't be looked through
+                const AutoImport imports(modules_, path_of(uri), open_.at(uri), library_folders());
+                for (Json &diagnostic : diagnostics) {
+                    for (Json &fix : imports.fixes_for(diagnostic, uri)) diagnostic["data"]["fixes"].push_back(std::move(fix));
+                }
             }
 
             // eliz.toml can turn the prelude off for its package
@@ -254,6 +290,7 @@ namespace eliz::lsp {
             Transport transport_;
             std::map<std::string, std::string> open_; // uri -> its text in the editor
             std::vector<std::string> library_paths_;
+            ModuleIndex modules_;
             bool stale_ = false;     // something changed since the open files were last checked
             bool shut_down_ = false;
             bool exiting_ = false;

@@ -1,0 +1,10 @@
+// Names from modules that aren't imported yet: a quick fix or a completion adds the import
+
+funct main() {
+    println(string::join({"a", "b"}, "-"))
+    println(join)
+    const area = circ
+}
+
+// complete at 6:22 circ
+// complete at 4:23 jo

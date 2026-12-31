@@ -14,4 +14,7 @@ namespace eliz::lsp {
     // Editors count lines from 0 and columns in UTF-16 code units; the compiler counts both from
     // 1, and columns in bytes. text is the whole file the place is in.
     nlohmann::json range_of(const SourceLocation &location, std::string_view text);
+
+    // The other way: the byte offset of an editor's {line, character}, kept inside the text
+    std::size_t offset_of(std::string_view text, const nlohmann::json &position);
 } // namespace eliz::lsp
