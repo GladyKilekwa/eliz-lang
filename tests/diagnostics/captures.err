@@ -1,0 +1,37 @@
+╭─ [error] 1/4  the lambda has its own copy of 'count', so this changes nothing outside it [changes-copy]  captures.elz:6:27
+│
+│ 6 │     const add = funct() { count += 1 }
+│   │                           ━━━━━
+│
+╰ try: share it to change it: add with &count before the lambda's body
+
+
+╭─ [error] 2/4  'limit' is a const, so sharing it to change it doesn't work [bad-share]  captures.elz:7:39
+│
+│ 5 │     const limit = 3
+│   │           ───── declared here
+│ 6 │     const add = funct() { count += 1 }
+│ 7 │     const share_const = funct() with &limit { }
+│   │                                       ━━━━━
+│
+╰ fix: leave it out: the lambda gets a copy
+  7 │ -     const share_const = funct() with &limit { }
+    │                                         ^^^^^
+  7 │ +     const share_const = funct() with & { }
+
+
+╭─ [error] 3/4  there's no variable 'missing' around this lambda to share [bad-share]  captures.elz:8:41
+│
+│ 8 │     const share_nothing = funct() with &missing { }
+│   │                                         ━━━━━━━
+╰─
+
+
+╭─ [error] 4/4  a C function can't be given a lambda that takes things from around it [c-callback]  captures.elz:11:30
+│
+│ 11 │     qsort(&numbers[0], 2, 4, funct(a @*i32, b @*i32) @i32 = *a - *b + by)
+│    │                              ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+│
+╰ why: C calls it as a plain function, with nowhere to keep 'by'
+
+✖ build failed: 4 errors

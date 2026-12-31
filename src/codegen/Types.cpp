@@ -36,8 +36,10 @@ namespace eliz::codegen {
                 result = llvm::StructType::get(context_, {llvm::PointerType::getUnqual(context_), llvm::Type::getInt64Ty(context_)});
                 break;
             case sema::Type::Kind::Pointer:
-            case sema::Type::Kind::Function:
                 result = llvm::PointerType::getUnqual(context_);
+                break;
+            case sema::Type::Kind::Function: // the code, and what it took from around it (null if nothing)
+                result = llvm::StructType::get(context_, {llvm::PointerType::getUnqual(context_), llvm::PointerType::getUnqual(context_)});
                 break;
             case sema::Type::Kind::Array: {
                 const auto &array = static_cast<const sema::ArrayType &>(type);
@@ -93,5 +95,19 @@ namespace eliz::codegen {
         std::vector<llvm::Type *> params;
         for (const sema::Type *param : type.params) params.push_back(lower(*param));
         return llvm::FunctionType::get(lower(*type.result), params, type.is_c_variadic);
+    }
+
+    llvm::FunctionType *TypeLowering::lower_c_function(const sema::FunctionType &type) {
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        std::vector<llvm::Type *> params;
+        for (const sema::Type *param : type.params)
+            params.push_back(param->kind == sema::Type::Kind::Function ? pointer : lower(*param));
+        return llvm::FunctionType::get(lower(*type.result), params, type.is_c_variadic);
+    }
+
+    llvm::FunctionType *TypeLowering::lower_value_call(const sema::FunctionType &type) {
+        std::vector<llvm::Type *> params{llvm::PointerType::getUnqual(context_)};
+        for (const sema::Type *param : type.params) params.push_back(lower(*param));
+        return llvm::FunctionType::get(lower(*type.result), params, false);
     }
 } // namespace eliz::codegen

@@ -1340,6 +1340,17 @@ namespace eliz {
             if (!lambda->return_type) return nullptr;
         }
 
+        // with &total, &count: a word only here, so with is still free as a name
+        if (check(TokenKind::Identifier) && peek().text == "with" && peek(1).kind == TokenKind::Amp) {
+            advance();
+            do {
+                if (!expect(TokenKind::Amp, "'&' and a name to share with the lambda")) return nullptr;
+                const Token &name = peek();
+                if (!expect(TokenKind::Identifier, "a name after '&'")) return nullptr;
+                lambda->shared.push_back({name.text, name.location});
+            } while (match(TokenKind::Comma));
+        }
+
         if (match(TokenKind::Eq)) {
             lambda->body = parse_expression_body();
             lambda->has_expression_body = true;

@@ -22,6 +22,14 @@ namespace eliz::sema {
 
     struct Instance;
 
+    // A name from around a lambda that it uses: copied into it when it's made, or with &name,
+    // shared with the code around it
+    struct Capture {
+        std::string_view name;
+        const Type *type;
+        bool shared = false;
+    };
+
     // A value that owns memory, stored somewhere else: handed over when it's its last use, so
     // the old place no longer drops it, or else copied
     enum class Store { Move, Copy };
@@ -51,6 +59,7 @@ namespace eliz::sema {
         std::unordered_set<const ast::SwitchExpr *> owned_subjects;
         // case Circle as c: what c is
         std::unordered_map<const ast::SwitchCase *, const Type *> case_names;
+        std::unordered_map<const ast::LambdaExpr *, std::vector<Capture>> captures;
         // else as e: what e is
         std::unordered_map<const ast::ElseExpr *, const Type *> else_names;
         std::unordered_map<const ast::ElseExpr *, const Type *> caught;
@@ -86,6 +95,7 @@ namespace eliz::sema {
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
         const Type *case_name_type(const ast::SwitchCase &arm, const Instance *in = nullptr) const; // null without one
         const Type *else_name_type(const ast::ElseExpr &else_expr, const Instance *in = nullptr) const;
+        std::vector<Capture> captures(const ast::LambdaExpr &lambda, const Instance *in = nullptr) const;
         const Type *caught_by(const ast::ElseExpr &else_expr, const Instance *in = nullptr) const; // the null and errors it takes
         const Type *narrowed_type(const ast::NameExpr &name, const Instance *in = nullptr) const; // null if it isn't
         const StructType *struct_type(const ast::StructDecl &decl) const;
@@ -238,6 +248,8 @@ namespace eliz::sema {
         const Type *literal_element_type(const ast::InitListExpr &list);
         void mark_changed(const ast::Expr &target); // the local that target is, or is part of, if any
         void warn_unchanged_vars();
+        bool copies_cheaply(const Type *type) const;
+        void check_c_callbacks(const ast::CallExpr &call, const FunctionType &function);
         static bool gives_nothing(const Type *type); // void, or void fails E
         const Type *check_else(const ast::ElseExpr &else_expr, const Type *expected);
         static bool always_leaves(const ast::BlockStmt &block); // ends with return, break or continue
@@ -413,6 +425,18 @@ namespace eliz::sema {
         };
         using LateStates = std::unordered_map<const Symbol *, Late>;
         LateStates late_;
+
+        // the lambdas being checked, innermost last, and what each takes from around it
+        struct LambdaContext {
+            const ast::LambdaExpr *lambda;
+            const Scope *edge;
+            std::vector<Capture> captures;
+            std::vector<const ast::Variable *> shared_variables; // changed through it, for never-changed
+        };
+        std::vector<LambdaContext> lambdas_;
+        const Type *capture(const Symbol &symbol, const ast::NameExpr &name);
+        bool declared_within(const Symbol &symbol, const Scope *edge) const;
+        bool is_copied_capture(const ast::Expr &target) const; // x in a lambda that has a copy of x
         // after code that may or may not run: what it set may be set
         void maybe_ran(const LateStates &before);
         // after branches that meet again; those that always leave aren't given

@@ -7,6 +7,7 @@
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <map>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -121,13 +122,17 @@ namespace eliz::codegen {
         llvm::Value *emit_comparison(TokenKind op, llvm::Value *lhs, llvm::Value *rhs, const sema::Type &type);
         llvm::Value *emit_call(const ast::CallExpr &call);
         std::vector<llvm::Value *> emit_arguments(const ast::CallExpr &call, const sema::FunctionType &function,
-                                                  std::size_t first_param);
+                                                  std::size_t first_param, bool for_c = false);
         llvm::Value *emit_member(const ast::MemberExpr &member);
         llvm::Value *emit_if_expression(const ast::IfExpr &if_expr);
         llvm::Value *emit_tuple(const ast::TupleExpr &tuple);
         llvm::Value *emit_construct(const ast::ConstructExpr &construct);
         llvm::Value *emit_init_list(const ast::InitListExpr &list);
         llvm::Value *emit_lambda(const ast::LambdaExpr &lambda);
+        llvm::Function *emit_lambda_code(const ast::LambdaExpr &lambda);
+        llvm::Function *lambda_drop(const ast::LambdaExpr &lambda, llvm::StructType *taken_type, const std::vector<sema::Capture> &captures);
+        llvm::Value *function_value(llvm::Function *plain, const sema::FunctionType &type);
+        llvm::Value *c_callback(const ast::Expr &expr);
         llvm::Value *emit_format(const ast::FormatExpr &format);
         void emit_format_value(llvm::Value *text_builder, const ast::FormatExpr::Part &part);
         void emit_format_text(llvm::Value *text_builder, llvm::Value *value, const sema::Type &type, std::optional<std::uint32_t> decimals);
@@ -212,5 +217,7 @@ namespace eliz::codegen {
         llvm::Function *globals_init_ = nullptr; // sets globals whose values aren't known until the program runs
         FunctionState *current_ = nullptr;
         std::size_t lambda_count_ = 0;
+        std::map<std::pair<const ast::LambdaExpr *, const sema::Instance *>, llvm::Function *> lambda_code_; // in each generic copy
+        std::unordered_map<llvm::Function *, llvm::Function *> value_wrappers_;
     };
 } // namespace eliz::codegen

@@ -1164,6 +1164,15 @@ namespace eliz::sema {
     void Checker::check_assign(const ast::AssignStmt &assign) {
         if (!assign.target || !assign.value) return;
         if (check_late_assign(assign)) return;
+        if (is_copied_capture(*assign.target)) {
+            const auto *name = ast::as<ast::NameExpr>(assign.target.get());
+            check_expression(*assign.value);
+            diags_.report(Diagnostic::error("changes-copy", std::format("the lambda has its own copy of '{}', so this changes nothing outside it",
+                                                                        name->path[0]))
+                              .primary(assign.target->span)
+                              .suggest(std::format("share it to change it: add with &{} before the lambda's body", name->path[0])));
+            return;
+        }
         // x = ... sets all of a narrowed x, so x is the whole union here; x += 1 changes the part it holds
         const Symbol *narrowed = nullptr;
         if (const auto *name = ast::as<ast::NameExpr>(assign.target.get()); name && name->path.size() == 1 && assign.op == TokenKind::Eq) {
@@ -1564,16 +1573,7 @@ namespace eliz::sema {
         switch (symbol.kind) {
             case Symbol::Kind::Variable:
             case Symbol::Kind::Parameter:
-                if (outside_lambda) {
-                    diags_.report(Diagnostic::error("lambda-capture",
-                                                    std::format("a lambda can't use '{}' from the code around it", text))
-                                      .primary(name.location)
-                                      .related(symbol.location, "declared outside the lambda")
-                                      .because("lambdas are plain functions for now: they can only use their own "
-                                               "parameters, globals and other functions")
-                                      .suggest(std::format("pass '{}' in as a parameter", text)));
-                    return types_.error();
-                }
+                if (outside_lambda) return capture(symbol, name);
                 if (symbol.is_late && !body_.in_typeof) check_late_read(symbol, name);
                 if (symbol.variable && !body_.in_typeof) {
                     const std::size_t order = body_.next_order++;
@@ -1841,14 +1841,44 @@ namespace eliz::sema {
 
         // for "'add' is declared here" when the count is wrong
         std::optional<SourceLocation> declared_at;
+        const ast::FunctionDecl *declared = nullptr;
         if (const auto *name = ast::as<ast::NameExpr>(call.callee.get()); name && name->path.size() == 1) {
             const Symbol *symbol = scope_->find(name->path[0]);
-            if (symbol && symbol->kind == Symbol::Kind::Function) declared_at = symbol->location;
+            if (symbol && symbol->kind == Symbol::Kind::Function) {
+                declared_at = symbol->location;
+                declared = ast::as<ast::FunctionDecl>(symbol->decl);
+            }
         }
 
         const auto *function = static_cast<const FunctionType *>(callee);
         check_arguments(call, *function, 0, declared_at);
+        if (declared && !declared->body) check_c_callbacks(call, *function);
         return function->result;
+    }
+
+    // A C function calls a callback as a plain function, with nowhere to keep what a lambda took
+    void Checker::check_c_callbacks(const ast::CallExpr &call, const FunctionType &function) {
+        for (std::size_t i = 0; i < call.args.size() && i < function.params.size(); ++i) {
+            if (function.params[i]->kind != Type::Kind::Function || !call.args[i]) continue;
+            const ast::Expr &arg = *call.args[i];
+            if (const auto *name = ast::as<ast::NameExpr>(&arg)) {
+                const auto decl = facts_->declarations.find(name);
+                if ((decl != facts_->declarations.end() && decl->second->kind == ast::Decl::Kind::Function) ||
+                    facts_->instances_called.contains(name))
+                    continue;
+            }
+            if (const auto *lambda = ast::as<ast::LambdaExpr>(&arg)) {
+                const auto &taken = facts_->captures[lambda];
+                if (taken.empty()) continue;
+                diags_.report(Diagnostic::error("c-callback", "a C function can't be given a lambda that takes things from around it")
+                                  .primary(arg.span)
+                                  .because(std::format("C calls it as a plain function, with nowhere to keep '{}'", taken.front().name)));
+                continue;
+            }
+            diags_.report(Diagnostic::error("c-callback", "a C function can only be given a function by its name, or a lambda")
+                              .primary(arg.span)
+                              .because("C calls it as a plain function, and this one may have taken things from around it"));
+        }
     }
 
     void Checker::report_argument_count(const ast::CallExpr &call, const FunctionType &function, std::size_t first_param,
@@ -2578,7 +2608,24 @@ namespace eliz::sema {
         else if (wanted) result = wanted->result;
         else if (!lambda.has_expression_body) result = types_.void_type();
 
+        // with &total: each must be a variable around the lambda that can change
+        for (const auto &shared : lambda.shared) {
+            const Symbol *symbol = outer->find(shared.name);
+            const bool is_variable = symbol && (symbol->kind == Symbol::Kind::Variable || symbol->kind == Symbol::Kind::Parameter);
+            if (!is_variable) {
+                diags_.report(Diagnostic::error("bad-share", std::format("there's no variable '{}' around this lambda to share", shared.name))
+                                  .primary(shared.location));
+            } else if (symbol->is_const) {
+                diags_.report(Diagnostic::error("bad-share", std::format("'{}' is a const, so sharing it to change it doesn't work", shared.name))
+                                  .primary(shared.location)
+                                  .related(symbol->location, "declared here")
+                                  .fix("leave it out: the lambda gets a copy", {Edit{shared.location, ""}}));
+            }
+        }
+
         const Body outer_body = body_;
+        const auto outer_narrowed = std::exchange(narrowed_, {}); // it runs later, when that may have changed
+        lambdas_.push_back(LambdaContext{.lambda = &lambda, .edge = &parameters, .captures = {}, .shared_variables = {}});
         body_ = Body{.result = result, .written_result = lambda.return_type.get(), .loop_depth = 0};
         const std::size_t errors_before = diags_.error_count();
         if (lambda.body) check_statement(*lambda.body);
@@ -2587,8 +2634,13 @@ namespace eliz::sema {
         if (!body_.result) body_.result = types_.void_type();
         result = body_.result;
         body_ = outer_body;
+        narrowed_ = outer_narrowed;
+        LambdaContext context = std::move(lambdas_.back());
+        lambdas_.pop_back();
+        facts_->captures[&lambda] = std::move(context.captures);
+        for (const ast::Variable *variable : context.shared_variables) body_.changed.insert(variable);
 
-        if (lambda.body && !is_void(result) && !is_error(result) && !always_returns(*lambda.body)) {
+        if (lambda.body && !gives_nothing(result) && !is_error(result) && !always_returns(*lambda.body)) {
             diags_.report(Diagnostic::error("missing-return", "this lambda can reach its end without returning a value")
                               .primary(lambda.location));
         }
@@ -2748,7 +2800,7 @@ namespace eliz::sema {
                     if (constant) *constant = symbol;
                     return false;
                 }
-                return is_variable;
+                return is_variable && !is_copied_capture(target);
             }
             case ast::Expr::Kind::Member: {
                 // p.x = 1 changes p, unless p points to the struct: then it changes what p points to
@@ -2817,6 +2869,7 @@ namespace eliz::sema {
         bool result = false;
         switch (type->kind) {
             case Type::Kind::Str:
+            case Type::Kind::Function: // what a lambda took from around it goes with the last copy
                 result = true;
                 break;
             case Type::Kind::Array:
@@ -2879,6 +2932,7 @@ namespace eliz::sema {
             case ast::Expr::Kind::Switch:
             case ast::Expr::Kind::Else:
             case ast::Expr::Kind::Try:
+            case ast::Expr::Kind::Lambda: // what it took is its own
                 return true;
             case ast::Expr::Kind::InitList: {
                 const auto found = facts_->expression_types.find(&expr);
@@ -2919,6 +2973,11 @@ namespace eliz::sema {
 
             case ast::Expr::Kind::Name: {
                 const auto &name = *ast::as<ast::NameExpr>(&expr);
+                // a function by name is a new value each time, with nothing shared
+                if (const auto decl = facts_->declarations.find(&name);
+                    decl != facts_->declarations.end() && decl->second->kind == ast::Decl::Kind::Function)
+                    return;
+                if (facts_->instances_called.contains(&name)) return;
                 if (const auto read = body_.reads.find(&name); read != body_.reads.end()) {
                     // a local: handed over if this is its last use, which is only known at the end
                     body_.stored.push_back(Body::StoredRead{.name = &name, .variable = read->second.first, .order = read->second.second});
@@ -3010,8 +3069,27 @@ namespace eliz::sema {
         }
     }
 
+    // Copying a function value only counts one more user of what it took, so it costs nothing
+    bool Checker::copies_cheaply(const Type *type) const {
+        if (!needs_drop(type)) return true;
+        switch (type->kind) {
+            case Type::Kind::Function: return true;
+            case Type::Kind::Array: return copies_cheaply(static_cast<const ArrayType *>(type)->element);
+            case Type::Kind::Tuple:
+                return std::ranges::all_of(static_cast<const TupleType *>(type)->elements, [&](const Type *e) { return copies_cheaply(e); });
+            case Type::Kind::Union:
+                return std::ranges::all_of(static_cast<const UnionType *>(type)->parts, [&](const Type *p) { return copies_cheaply(p); });
+            case Type::Kind::Struct:
+                return !drop_method(type) && std::ranges::all_of(static_cast<const StructType *>(type)->fields,
+                                                                 [&](const auto &field) { return copies_cheaply(field.type); });
+            default: return false;
+        }
+    }
+
     void Checker::report_implicit_copy(const ast::Expr &expr, std::string what, std::string why,
                                        std::optional<SourceLocation> used_again) {
+        if (const auto found = facts_->expression_types.find(&expr); found != facts_->expression_types.end() && copies_cheaply(found->second))
+            return;
         const SourceLocation at = expr.span.length ? expr.span : expr.location;
         auto warning = Diagnostic::warning("implicit-copy", std::format("{} is copied here", what))
                            .primary(at, "a copy is made")
@@ -3532,6 +3610,12 @@ namespace eliz::sema {
         const auto &names = facts_for(in).case_names;
         const auto found = names.find(&arm);
         return found != names.end() ? found->second : nullptr;
+    }
+
+    std::vector<Capture> Checker::captures(const ast::LambdaExpr &lambda, const Instance *in) const {
+        const auto &all = facts_for(in).captures;
+        const auto found = all.find(&lambda);
+        return found != all.end() ? found->second : std::vector<Capture>{};
     }
 
     const Type *Checker::else_name_type(const ast::ElseExpr &else_expr, const Instance *in) const {

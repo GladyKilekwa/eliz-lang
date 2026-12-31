@@ -12,7 +12,8 @@ namespace eliz::codegen {
     //   i24 -> i24, bool -> i1, rune -> i32, f64 -> double
     //   str and []T -> { ptr, i64 }: where the bytes or elements start, and how many there are
     //   *T -> ptr, [4]T -> [4 x T], (A, B) -> { A, B }, structs -> named structs
-    //   a function value -> ptr, since it's the function's address
+    //   a function value -> { ptr, ptr }: code that takes what's shared as its first parameter, and
+    //   what's shared, which is null unless it's a lambda that took something from around it
     //   A | B -> { i32, [k x iN] }: which part it holds, then room for the largest part, in units
     //   of the strictest alignment among them; null -> {}
     class TypeLowering {
@@ -22,6 +23,10 @@ namespace eliz::codegen {
         llvm::Type *lower(const sema::Type &type);
         // the type of a function itself, for declaring and calling it
         llvm::FunctionType *lower_function(const sema::FunctionType &type);
+        // a C function's: a callback it takes is a plain pointer to a function
+        llvm::FunctionType *lower_c_function(const sema::FunctionType &type);
+        // what a function value's code is called with: what's shared, then the arguments
+        llvm::FunctionType *lower_value_call(const sema::FunctionType &type);
 
     private:
         llvm::Type *lower_struct(const sema::StructType &type);

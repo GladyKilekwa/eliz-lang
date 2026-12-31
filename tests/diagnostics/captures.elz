@@ -1,0 +1,12 @@
+funct qsort(base @*i32, count @u64, size @u64, compare @funct(*i32, *i32) i32);
+
+funct main() {
+    var count = 0
+    const limit = 3
+    const add = funct() { count += 1 }
+    const share_const = funct() with &limit { }
+    const share_nothing = funct() with &missing { }
+    var numbers @[2]i32 = {2, 1}
+    const by = 1
+    qsort(&numbers[0], 2, 4, funct(a @*i32, b @*i32) @i32 = *a - *b + by)
+}

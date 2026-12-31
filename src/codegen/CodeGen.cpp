@@ -166,7 +166,8 @@ namespace eliz::codegen {
         // C's are external, for the linker to find.
         const bool is_builtin = std::ranges::any_of(function.attributes, [](const auto &a) { return a.name == "builtin"; });
         const auto linkage = function.body || is_builtin ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage;
-        llvm::Function *made = llvm::Function::Create(types_.lower_function(type), linkage, name, module_.get());
+        llvm::FunctionType *lowered = function.body || is_builtin ? types_.lower_function(type) : types_.lower_c_function(type);
+        llvm::Function *made = llvm::Function::Create(lowered, linkage, name, module_.get());
         functions_[&function] = made;
         if (is_builtin) define_builtin(function, made);
     }
@@ -873,7 +874,8 @@ namespace eliz::codegen {
             if (const Local *local = find_local(name.path[0])) return builder_.CreateLoad(types_.lower(*local->type), local->address);
         }
 
-        if (llvm::Function *instance = instance_function(name)) return instance; // max!<i64> used as a value
+        if (llvm::Function *instance = instance_function(name)) // max!<i64> used as a value
+            return function_value(instance, static_cast<const sema::FunctionType &>(*type_of(name)));
 
         const ast::Decl *decl = declaration_of(name);
         if (const auto *global = ast::as<ast::VarDecl>(decl)) {
@@ -882,7 +884,8 @@ namespace eliz::codegen {
         }
         if (decl) {
             const auto function = functions_.find(decl);
-            if (function != functions_.end()) return function->second; // a function used as a value is its address
+            if (function != functions_.end()) // a function used as a value
+                return function_value(function->second, static_cast<const sema::FunctionType &>(*type_of(name)));
         }
         report_unsupported("generic functions", name.location);
         return llvm::UndefValue::get(types_.lower(*type_of(name)));
@@ -1131,19 +1134,25 @@ namespace eliz::codegen {
                     report_unsupported("generic functions", name->location);
                     return llvm::UndefValue::get(types_.lower(*type.result));
                 }
-                return builder_.CreateCall(function->second, emit_arguments(call, type, 0));
+                const auto *declared = ast::as<ast::FunctionDecl>(decl);
+                return builder_.CreateCall(function->second, emit_arguments(call, type, 0, !declared->body));
             }
         }
-        llvm::Value *address = emit_value(*call.callee);
-        return builder_.CreateCall(types_.lower_function(type), address, emit_arguments(call, type, 0));
+        // a function value: its code, given what's shared first
+        llvm::Value *value = emit_value(*call.callee);
+        std::vector<llvm::Value *> args{builder_.CreateExtractValue(value, 1)};
+        for (llvm::Value *arg : emit_arguments(call, type, 0)) args.push_back(arg);
+        return builder_.CreateCall(types_.lower_value_call(type), builder_.CreateExtractValue(value, 0), args);
     }
 
     std::vector<llvm::Value *> CodeGen::emit_arguments(const ast::CallExpr &call, const sema::FunctionType &function,
-                                                       std::size_t first_param) {
+                                                       std::size_t first_param, bool for_c) {
         const std::size_t fixed = function.params.size() - first_param - (function.is_variadic ? 1 : 0);
         std::vector<llvm::Value *> values;
         for (std::size_t i = 0; i < call.args.size() && i < fixed; ++i) {
-            values.push_back(emit_value_as(*call.args[i], *function.params[first_param + i]));
+            const Type &param = *function.params[first_param + i];
+            if (for_c && param.kind == Type::Kind::Function) values.push_back(c_callback(*call.args[i]));
+            else values.push_back(emit_value_as(*call.args[i], param));
         }
 
         // sum(1, 2, 3) with nums ...@i32: the extras go in an array, and nums is a slice of it
@@ -1282,17 +1291,71 @@ namespace eliz::codegen {
     }
 
     // A lambda is a function of its own, made where it's written; its value is that function's address
+    // A lambda's code, then its value: the code, and what it took from around it. One that took
+    // nothing is a plain function, which C can call too.
     llvm::Value *CodeGen::emit_lambda(const ast::LambdaExpr &lambda) {
         const auto &type = static_cast<const sema::FunctionType &>(*type_of(lambda));
-        auto *function = llvm::Function::Create(types_.lower_function(type), llvm::Function::InternalLinkage,
-                                                std::format("lambda.{}", lambda_count_++), module_.get());
+        const std::vector<sema::Capture> captures = checker_.captures(lambda, instance_);
+        llvm::Function *code = emit_lambda_code(lambda);
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        if (captures.empty()) return function_value(code, type);
+
+        // what it takes: { users, drop, the copies and shared addresses }
+        std::vector<llvm::Type *> fields{llvm::Type::getInt64Ty(context_), pointer};
+        for (const auto &capture : captures) fields.push_back(capture.shared ? pointer : types_.lower(*capture.type));
+        auto *taken_type = llvm::StructType::get(context_, fields);
+        const std::uint64_t size = layout_.getTypeAllocSize(taken_type);
+        llvm::Value *taken = builder_.CreateCall(c_function("malloc", pointer, {llvm::Type::getInt64Ty(context_)}), {builder_.getInt64(size)});
+        builder_.CreateStore(builder_.getInt64(1), builder_.CreateStructGEP(taken_type, taken, 0));
+        builder_.CreateStore(lambda_drop(lambda, taken_type, captures), builder_.CreateStructGEP(taken_type, taken, 1));
+        for (std::size_t i = 0; i < captures.size(); ++i) {
+            const auto &capture = captures[i];
+            const Local *local = find_local(capture.name);
+            llvm::Value *place = builder_.CreateStructGEP(taken_type, taken, static_cast<unsigned>(i + 2));
+            if (!local) continue;
+            if (capture.shared) {
+                builder_.CreateStore(local->address, place);
+            } else if (checker_.needs_drop(capture.type)) {
+                builder_.CreateStore(builder_.CreateCall(copy_function(*capture.type), {local->address}), place);
+            } else {
+                builder_.CreateStore(builder_.CreateLoad(types_.lower(*capture.type), local->address), place);
+            }
+        }
+        llvm::Value *value = llvm::UndefValue::get(types_.lower(type));
+        value = builder_.CreateInsertValue(value, code, 0);
+        return builder_.CreateInsertValue(value, taken, 1);
+    }
+
+    llvm::Function *CodeGen::emit_lambda_code(const ast::LambdaExpr &lambda) {
+        const auto key = std::make_pair(&lambda, instance_);
+        if (const auto known = lambda_code_.find(key); known != lambda_code_.end()) return known->second;
+        const auto &type = static_cast<const sema::FunctionType &>(*type_of(lambda));
+        const std::vector<sema::Capture> captures = checker_.captures(lambda, instance_);
+        const bool takes = !captures.empty();
+        auto *function = llvm::Function::Create(takes ? types_.lower_value_call(type) : types_.lower_function(type),
+                                                llvm::Function::InternalLinkage, std::format("lambda.{}", lambda_count_++), module_.get());
+        lambda_code_[key] = function;
 
         FunctionState *outer = current_;
         const llvm::IRBuilderBase::InsertPointGuard come_back(builder_);
         FunctionState state;
         begin_function(state, function, type.result);
+        const unsigned first = takes ? 1 : 0;
+        if (takes) {
+            // each name it took is read from what it was given
+            auto *pointer = llvm::PointerType::getUnqual(context_);
+            std::vector<llvm::Type *> fields{llvm::Type::getInt64Ty(context_), pointer};
+            for (const auto &capture : captures) fields.push_back(capture.shared ? pointer : types_.lower(*capture.type));
+            auto *taken_type = llvm::StructType::get(context_, fields);
+            llvm::Value *taken = function->getArg(0);
+            for (std::size_t i = 0; i < captures.size(); ++i) {
+                llvm::Value *place = builder_.CreateStructGEP(taken_type, taken, static_cast<unsigned>(i + 2), captures[i].name);
+                if (captures[i].shared) place = builder_.CreateLoad(pointer, place);
+                declare_local(captures[i].name, place, captures[i].type);
+            }
+        }
         for (std::size_t i = 0; i < lambda.params.size(); ++i) {
-            llvm::Argument *argument = function->getArg(static_cast<unsigned>(i));
+            llvm::Argument *argument = function->getArg(static_cast<unsigned>(i) + first);
             llvm::AllocaInst *address = create_local(argument->getType(), lambda.params[i].name);
             builder_.CreateStore(argument, address);
             declare_local(lambda.params[i].name, address, type.params[i]);
@@ -1301,6 +1364,56 @@ namespace eliz::codegen {
         finish_function();
         current_ = outer;
         return function;
+    }
+
+    // frees what a lambda took, when the last copy of it is dropped
+    llvm::Function *CodeGen::lambda_drop(const ast::LambdaExpr &lambda, llvm::StructType *taken_type,
+                                         const std::vector<sema::Capture> &captures) {
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        auto *function = llvm::Function::Create(llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {pointer}, false),
+                                                llvm::Function::InternalLinkage, "lambda.drop", module_.get());
+        llvm::IRBuilder<> build(llvm::BasicBlock::Create(context_, "entry", function));
+        for (std::size_t i = 0; i < captures.size(); ++i) {
+            if (captures[i].shared || !checker_.needs_drop(captures[i].type)) continue;
+            build.CreateCall(drop_function(*captures[i].type), {build.CreateStructGEP(taken_type, function->getArg(0), static_cast<unsigned>(i + 2))});
+        }
+        build.CreateCall(c_function("free", llvm::Type::getVoidTy(context_), {pointer}), {function->getArg(0)});
+        build.CreateRetVoid();
+        (void)lambda;
+        return function;
+    }
+
+    // A plain function as a value: its code is a small function that ignores what's shared
+    llvm::Value *CodeGen::function_value(llvm::Function *plain, const sema::FunctionType &type) {
+        llvm::Function *&wrapper = value_wrappers_[plain];
+        if (!wrapper) {
+            wrapper = llvm::Function::Create(types_.lower_value_call(type), llvm::Function::InternalLinkage,
+                                             plain->getName() + ".value", module_.get());
+            llvm::IRBuilder<> build(llvm::BasicBlock::Create(context_, "entry", wrapper));
+            std::vector<llvm::Value *> args;
+            for (unsigned i = 1; i < wrapper->arg_size(); ++i) args.push_back(wrapper->getArg(i));
+            llvm::Value *result = build.CreateCall(plain, args);
+            if (result->getType()->isVoidTy()) build.CreateRetVoid();
+            else build.CreateRet(result);
+        }
+        auto *value_type = llvm::cast<llvm::StructType>(types_.lower(type));
+        return llvm::ConstantStruct::get(value_type, {wrapper, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_))});
+    }
+
+    // what a C function is given for a callback: a plain function, not a value with something shared
+    llvm::Value *CodeGen::c_callback(const ast::Expr &expr) {
+        if (const auto *name = ast::as<ast::NameExpr>(&expr)) {
+            if (llvm::Function *instance = instance_function(*name)) return instance;
+            if (const ast::Decl *decl = declaration_of(*name); decl && decl->kind == ast::Decl::Kind::Function && !find_local(name->path[0]))
+                if (const auto found = functions_.find(decl); found != functions_.end()) return found->second;
+        }
+        if (const auto *lambda = ast::as<ast::LambdaExpr>(&expr); lambda && checker_.captures(*lambda, instance_).empty())
+            return emit_lambda_code(*lambda);
+        diags_.report(Diagnostic::error("c-callback", "a C function can only be given a function by its name, or a lambda that "
+                                                      "takes nothing from around it")
+                          .primary(expr.span)
+                          .because("C calls it as a plain function, with nowhere to keep what a lambda took"));
+        return llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_));
     }
 
     // f"x is {x}": a string::Builder, given each part in turn
@@ -1517,6 +1630,24 @@ namespace eliz::codegen {
             case Type::Kind::Union:
                 drop_union(build, function, address, static_cast<const sema::UnionType &>(type));
                 break;
+            case Type::Kind::Function: {
+                // one user fewer of what a lambda took; the last one frees it
+                auto *free_it = llvm::BasicBlock::Create(context_, "last", function);
+                auto *shared = llvm::BasicBlock::Create(context_, "shared", function);
+                auto *done = llvm::BasicBlock::Create(context_, "done", function);
+                llvm::Value *taken = build.CreateExtractValue(build.CreateLoad(lowered, address), 1);
+                build.CreateCondBr(build.CreateIsNull(taken), done, shared);
+                build.SetInsertPoint(shared);
+                llvm::Value *users = build.CreateSub(build.CreateLoad(i64, taken), llvm::ConstantInt::get(i64, 1));
+                build.CreateStore(users, taken);
+                build.CreateCondBr(build.CreateICmpEQ(users, llvm::ConstantInt::get(i64, 0)), free_it, done);
+                build.SetInsertPoint(free_it);
+                llvm::Value *dropper = build.CreateLoad(pointer, build.CreateConstGEP1_64(i64, taken, 1));
+                build.CreateCall(llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {pointer}, false), dropper, {taken});
+                build.CreateBr(done);
+                build.SetInsertPoint(done);
+                break;
+            }
             default:
                 break;
         }
@@ -1592,6 +1723,18 @@ namespace eliz::codegen {
             case Type::Kind::Union:
                 value = copy_union(build, function, address, static_cast<const sema::UnionType &>(type));
                 break;
+            case Type::Kind::Function: {
+                // a copy is one more user of the same things
+                auto *shared = llvm::BasicBlock::Create(context_, "shared", function);
+                auto *done = llvm::BasicBlock::Create(context_, "done", function);
+                llvm::Value *taken = build.CreateExtractValue(value, 1);
+                build.CreateCondBr(build.CreateIsNull(taken), done, shared);
+                build.SetInsertPoint(shared);
+                build.CreateStore(build.CreateAdd(build.CreateLoad(i64, taken), llvm::ConstantInt::get(i64, 1)), taken);
+                build.CreateBr(done);
+                build.SetInsertPoint(done);
+                break;
+            }
             default:
                 break;
         }

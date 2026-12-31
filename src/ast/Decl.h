@@ -56,6 +56,11 @@ namespace eliz::ast {
         Ptr<TypeExpr> return_type;    // null when left out: taken from the context or the `= expr`
         Ptr<Stmt> body;               // `= expr` becomes a block with a return, as for functions
         bool has_expression_body = false;
+        struct Shared {               // with &total: changed through the lambda, not copied into it
+            std::string_view name;
+            SourceLocation location;
+        };
+        std::vector<Shared> shared;
 
         explicit LambdaExpr(SourceLocation at) : Expr(Kind, at) {}
     };
