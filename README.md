@@ -31,3 +31,7 @@ The **clangd** extension gives C++ completion and errors, from `build/debug/comp
 - `docs/`: the language tour; `ctest` builds every example in it.
 - `editors/vscode/`: the VS Code extension.
 - `legacy/`: the original compiler, kept for reference; its history is in git.
+
+## Licence
+
+Eliz is available under either the [Apache License 2.0](LICENSE-APACHE) or the [MIT licence](LICENSE-MIT), at your choice.
