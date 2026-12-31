@@ -1843,16 +1843,20 @@ namespace eliz::sema {
         const Type *result_if_error = comparison ? types_.bool_type() : types_.error();
         if (is_error(lhs) || is_error(rhs)) return result_if_error;
 
-        // == and != also work on bools, runes, pointers and strings; everything else needs numbers
+        // == and != work on anything made of things that can be compared, part by part
         const bool equality = op == TokenKind::EqEq || op == TokenKind::BangEq;
-        if (equality && lhs == rhs && lhs->kind == Type::Kind::Union) {
-            diags_.report(Diagnostic::error("cant-compare", std::format("two '{}' can't be compared with {}", to_string(*lhs), spelling(op)))
-                              .primary(binary.location)
-                              .because("they might hold different parts")
-                              .suggest("check which part each holds first, with is or switch"));
+        if (equality && lhs == rhs) {
+            check_comparable(binary, lhs);
             return types_.bool_type();
         }
-        if (equality && lhs == rhs) return types_.bool_type();
+        // p.age == 30, where p.age is i32 | str: true when it holds an i32 that is 30
+        const auto is_part_of = [](const Type *part, const Type *whole) {
+            return whole->kind == Type::Kind::Union && static_cast<const UnionType *>(whole)->index_of(part);
+        };
+        if (equality && lhs != types_.null_type() && rhs != types_.null_type() && (is_part_of(lhs, rhs) || is_part_of(rhs, lhs))) {
+            check_comparable(binary, is_part_of(lhs, rhs) ? rhs : lhs);
+            return types_.bool_type();
+        }
         // "ann" < "bo": text is ordered byte by byte, so by code point; runes by code point too
         if (comparison && lhs == rhs && (lhs == types_.str() || lhs == types_.rune())) return types_.bool_type();
         // x == null, for an x that can be null
@@ -1895,6 +1899,51 @@ namespace eliz::sema {
             return comparison ? types_.bool_type() : common;
         }
         return comparison ? types_.bool_type() : lhs;
+    }
+
+    // The first thing in type that == can't look inside, or null if there's none: a function, or
+    // something that manages memory of its own, where comparing its fields would say nothing
+    const Type *Checker::incomparable_part(const Type *type) const {
+        switch (type->kind) {
+            case Type::Kind::Function: return type;
+            case Type::Kind::Struct: {
+                if (drop_method(type)) return type;
+                for (const auto &field : static_cast<const StructType *>(type)->fields)
+                    if (const Type *part = incomparable_part(field.type)) return part;
+                return nullptr;
+            }
+            case Type::Kind::Tuple:
+                for (const Type *element : static_cast<const TupleType *>(type)->elements)
+                    if (const Type *part = incomparable_part(element)) return part;
+                return nullptr;
+            case Type::Kind::Union:
+                for (const Type *each : static_cast<const UnionType *>(type)->parts)
+                    if (const Type *part = incomparable_part(each)) return part;
+                return nullptr;
+            case Type::Kind::Array: return incomparable_part(static_cast<const ArrayType *>(type)->element);
+            case Type::Kind::Slice: return incomparable_part(static_cast<const SliceType *>(type)->element);
+            default: return nullptr;
+        }
+    }
+
+    void Checker::check_comparable(const ast::BinaryExpr &binary, const Type *type) {
+        const Type *part = incomparable_part(type);
+        if (!part) return;
+        auto error = Diagnostic::error("cant-compare", std::format("two '{}' can't be compared with {}", to_string(*type), spelling(binary.op)))
+                         .primary(binary.location);
+        if (part->kind == Type::Kind::Function) {
+            error.because(part == type ? "functions can't be compared" : std::format("it holds '{}', and functions can't be compared", to_string(*part)));
+        } else if (part != type) {
+            error.because(std::format("it holds '{}', which looks after memory of its own, so == can't tell what that holds", to_string(*part)));
+        } else {
+            error.because(std::format("'{}' looks after memory of its own, so == can't tell what it holds", to_string(*part)));
+            const std::string lhs = place_text(*binary.lhs);
+            const std::string rhs = place_text(*binary.rhs);
+            if (find_method(type, "all"))
+                error.suggest(std::format("compare what they hold, with {}.all() {} {}.all()", lhs.empty() ? "a" : lhs, spelling(binary.op),
+                                          rhs.empty() ? "b" : rhs));
+        }
+        diags_.report(std::move(error));
     }
 
     const Type *Checker::check_call(const ast::CallExpr &call, const Type *expected) {

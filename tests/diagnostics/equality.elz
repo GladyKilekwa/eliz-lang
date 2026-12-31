@@ -1,0 +1,15 @@
+struct Team {
+    names @List<str>
+}
+
+funct twice(x @i32) @i32 = x * 2
+
+funct main() {
+    const a = List::of(@[]i32 {1, 2})
+    const b = List::of(@[]i32 {1, 2})
+    const same = a == b
+    const t = @Team { names: List::of(@[]str {"kim"}) }
+    const u = @Team { names: List::of(@[]str {"kim"}) }
+    const also = t == u
+    const f = twice == twice
+}

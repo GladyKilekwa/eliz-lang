@@ -255,6 +255,8 @@ namespace eliz::sema {
         void report_implicit_copy(const ast::Expr &expr, std::string what, std::string why,
                                   std::optional<SourceLocation> used_again);
         bool has_own_drop(const Type *type) const; // it or something in it has funct drop
+        const Type *incomparable_part(const Type *type) const;
+        void check_comparable(const ast::BinaryExpr &binary, const Type *type);
         void check_drop_method(const ast::FunctionDecl &method, const Type *owner);
         bool is_new_value(const ast::Expr &expr) const; // made here, such as a call's result or an f-string
         bool always_returns(const ast::Stmt &stmt) const;

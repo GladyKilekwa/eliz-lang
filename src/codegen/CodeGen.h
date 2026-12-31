@@ -155,6 +155,8 @@ namespace eliz::codegen {
         // A function from the C library, such as strlen, declared the first time it's needed
         llvm::FunctionCallee c_function(std::string_view name, llvm::Type *result, std::vector<llvm::Type *> params);
         llvm::Function *str_equal(); // made the first time a == compares two str
+        llvm::Value *emit_equality(const ast::BinaryExpr &binary, const sema::Type &lhs_type, const sema::Type &rhs_type);
+        llvm::Function *equal_function(const sema::Type &type);
         llvm::Function *enum_names(const sema::Type &type); // a member's name, for f"{direction}"
 
         // ---- switch (Switch.cpp) ----
@@ -224,6 +226,7 @@ namespace eliz::codegen {
         std::unordered_map<const sema::Instance *, llvm::Function *> instance_functions_;
         std::unordered_map<const sema::Type *, llvm::Function *> drop_functions_;
         std::unordered_map<const sema::Type *, llvm::Function *> copy_functions_;
+        std::unordered_map<const sema::Type *, llvm::Function *> equal_functions_;
         std::unordered_map<const sema::Type *, llvm::Function *> format_functions_;
         std::unordered_map<const ast::Decl *, std::string> name_prefixes_; // app. or io., for instances' names
         const sema::Instance *instance_ = nullptr; // the generic instance being generated

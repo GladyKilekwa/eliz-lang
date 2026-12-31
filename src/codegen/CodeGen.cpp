@@ -1097,6 +1097,7 @@ namespace eliz::codegen {
         if ((lhs_type.kind == Type::Kind::Null && rhs_type.kind == Type::Kind::Union) ||
             (rhs_type.kind == Type::Kind::Null && lhs_type.kind == Type::Kind::Union))
             return emit_null_check(binary);
+        if (llvm::Value *equal = emit_equality(binary, lhs_type, rhs_type)) return equal;
 
         // a shift keeps the type of what's shifted; the amount is made the same width for LLVM
         if (op == TokenKind::LtLt || op == TokenKind::GtGt) {

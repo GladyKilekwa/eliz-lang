@@ -1,0 +1,33 @@
+// == compares structs, tuples, arrays, slices and unions part by part
+
+import "esl/io"
+
+struct Point {
+    x @i32
+    y @i32
+}
+
+struct Named {
+    name @str
+    at @Point
+    tags @[2]str
+    age @?i32
+}
+
+funct main() {
+    const a = @Point { x: 1, y: 2 }
+    const b = @Point { x: 1, y: 2 }
+    io::println(f"{a == b} {a != b} {a == @Point { x: 2, y: 2 }}")
+    const t = (1, "x")
+    io::println(f"{t == (1, "x")} {t == (1, "y")}")
+    const n = @Named { name: "kim", at: a, tags: {"a", "b"}, age: 3 }
+    const m = @Named { name: "kim", at: b, tags: {"a", "b"}, age: 3 }
+    const o = @Named { name: "kim", at: b, tags: {"a", "c"}, age: null }
+    io::println(f"{n == m} {n == o}")
+    io::println(f"{n.age == 3} {o.age == 3} {n.age == o.age} {o.age == null}")
+    const xs = List::of(@[]str {"a", "b"})
+    const ys = List::of(@[]str {"a", "b"})
+    io::println(f"{xs.all() == ys.all()}")
+    const s1 = "hello".split("l")
+    io::println(f"{s1.all() == @[]str {"he", "", "o"}}")
+}

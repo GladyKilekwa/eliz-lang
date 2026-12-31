@@ -10,7 +10,6 @@ funct main() {
     const r = s.radius
     const f = find(1)
     const g @i32 = f
-    const same = s == s
     var p @?*i32 = null
     var n @i32 = null
     const h = 3 else 4
