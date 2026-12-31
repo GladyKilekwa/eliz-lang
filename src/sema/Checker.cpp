@@ -510,6 +510,12 @@ namespace eliz::sema {
         return resolved;
     }
 
+    // for a type looked at before its expression is checked, so its errors show once
+    const Type *Checker::resolve_type_once(const ast::TypeExpr &type) {
+        if (const auto known = facts_->written_types.find(&type); known != facts_->written_types.end()) return known->second;
+        return resolve_type(type);
+    }
+
     const Type *Checker::resolve_type_by_kind(const ast::TypeExpr &type) {
         // the parser leaves null where it gave up; those already have an error
         const auto resolve = [&](const ast::Ptr<ast::TypeExpr> &part) -> const Type * {
@@ -1488,8 +1494,10 @@ namespace eliz::sema {
                     }
                 }
                 const auto &structure = *static_cast<const StructType *>(type);
+                // inside a generic instance, the type came from the code that asked for it, which can see it
+                const bool in_instance = facts_ != &root_facts_;
                 const bool hidden = std::ranges::any_of(structure.fields, [&](const auto &field) { return !field.is_pub; }) &&
-                                    !is_in_this_file(structure.decl);
+                                    !is_in_this_file(structure.decl) && !in_instance;
                 if (hidden) {
                     blocker = type;
                     return false;
@@ -2743,7 +2751,7 @@ namespace eliz::sema {
             return types_.error();
         }
 
-        const Type *type = construct.type ? resolve_type(*construct.type) : types_.error();
+        const Type *type = construct.type ? resolve_type_once(*construct.type) : types_.error();
         const auto check_args_quietly = [&] {
             for (const auto &arg : construct.args) check_child(arg);
         };
@@ -2859,7 +2867,7 @@ namespace eliz::sema {
     }
 
     const Type *Checker::check_init_list(const ast::InitListExpr &list, const Type *expected) {
-        const Type *type = list.type ? resolve_type(*list.type) : expected;
+        const Type *type = list.type ? resolve_type_once(*list.type) : expected;
         const auto check_elements_quietly = [&] {
             for (const auto &element : list.elements) check_child(element.value);
         };
@@ -3870,8 +3878,8 @@ namespace eliz::sema {
         return found;
     }
 
-    // What a list of literals holds: i32, or f64 if any has a point; str, rune or bool. Null for
-    // anything else, or a mix.
+    // What a list of literals holds: i32, or f64 if any has a point; str, rune or bool; or the type
+    // written on each, as in {@Point { x: 1 }, @Point { x: 2 }}. Null for anything else, or a mix.
     const Type *Checker::literal_element_type(const ast::InitListExpr &list) {
         const Type *found = nullptr;
         bool any_float = false;
@@ -3887,9 +3895,21 @@ namespace eliz::sema {
                 case ast::Expr::Kind::String: type = types_.str(); break;
                 case ast::Expr::Kind::Char: type = types_.rune(); break;
                 case ast::Expr::Kind::Bool: type = types_.bool_type(); break;
+                case ast::Expr::Kind::InitList: {
+                    const auto *inner = ast::as<ast::InitListExpr>(value);
+                    if (!inner->type) return nullptr;
+                    type = resolve_type_once(*inner->type);
+                    break;
+                }
+                case ast::Expr::Kind::Construct: {
+                    const auto *construct = ast::as<ast::ConstructExpr>(value);
+                    if (!construct->type) return nullptr;
+                    type = resolve_type_once(*construct->type);
+                    break;
+                }
                 default: return nullptr;
             }
-            if (found && found != type) return nullptr;
+            if (is_error(type) || (found && found != type)) return nullptr;
             found = type;
         }
         if (found == types_.builtin("i32") && any_float) return types_.builtin("f64");

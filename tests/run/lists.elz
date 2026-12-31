@@ -114,4 +114,6 @@ funct main() {
     words.sort()
     println(f"{words} {"ann" < "bo"} {"b" < "B"} {'a' < 'b'}")
     println(f"{@Point { x: 4 }.paired("four")}")
+    const points = List::of({@Point { x: 1 }, @Point { x: 2 }})
+    println(f"{points}")
 }

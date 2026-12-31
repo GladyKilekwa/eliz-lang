@@ -13,3 +13,4 @@ kim: 1 tag, empty: false
 {"fig", "pear", "kiwi", "banana"}
 {"banana", "fig", "kiwi", "pear"} true false true
 (4, "four")
+{Point { x: 1 }, Point { x: 2 }}

@@ -222,6 +222,7 @@ namespace eliz::sema {
 
         // ---- written types ----
         const Type *resolve_type(const ast::TypeExpr &type); // remembers it, then resolve_type_by_kind
+        const Type *resolve_type_once(const ast::TypeExpr &type);
         const Type *resolve_type_by_kind(const ast::TypeExpr &type);
         const Type *resolve_named_type(const ast::NamedType &named);
         const Type *type_named_by(const Symbol &symbol, const ast::NamedType &named);
