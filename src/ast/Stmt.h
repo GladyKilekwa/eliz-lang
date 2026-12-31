@@ -11,7 +11,7 @@
 
 namespace eliz::ast {
     struct Stmt {
-        enum class Kind { Block, Expr, Var, Assign, If, While, For, Return, Break, Continue, Defer };
+        enum class Kind { Block, Expr, Var, Unpack, Assign, If, While, For, Return, Break, Continue, Defer };
 
         const Kind kind;
         SourceLocation location;
@@ -51,6 +51,18 @@ namespace eliz::ast {
 
         explicit VarStmt(SourceLocation at) : Stmt(Kind, at) {}
     };
+
+    // var (q, r) = divide(7, 2): each name gets one part of the tuple; `_` skips a part
+    struct UnpackStmt : Stmt {
+        static constexpr auto Kind = Stmt::Kind::Unpack;
+        std::vector<Variable> variables; // only names, in order
+        Ptr<Expr> value;
+
+        explicit UnpackStmt(SourceLocation at) : Stmt(Kind, at) {}
+    };
+
+    // `_` in var (q, _) = ...: the part is dropped, not kept
+    inline bool is_skipped(const Variable &variable) { return variable.name == "_"; }
 
     struct AssignStmt : Stmt { // a = b  a += b
         static constexpr auto Kind = Stmt::Kind::Assign;

@@ -118,7 +118,7 @@ namespace eliz::ast {
         explicit CallExpr(SourceLocation at) : Expr(Kind, at) {}
     };
 
-    struct MemberExpr : Expr { // p.x
+    struct MemberExpr : Expr { // p.x, or pair.0
         static constexpr auto Kind = Expr::Kind::Member;
         Ptr<Expr> object;
         std::string_view member;
@@ -126,6 +126,12 @@ namespace eliz::ast {
 
         explicit MemberExpr(SourceLocation at) : Expr(Kind, at) {}
     };
+
+    // The 1 in pair.1; nullopt when the member is a name
+    inline std::optional<std::uint64_t> tuple_position(const MemberExpr &member) {
+        if (member.member.empty() || member.member[0] < '0' || member.member[0] > '9') return std::nullopt;
+        return integer_value(member.member);
+    }
 
     struct IndexExpr : Expr { // a[i]
         static constexpr auto Kind = Expr::Kind::Index;

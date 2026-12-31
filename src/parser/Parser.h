@@ -48,6 +48,7 @@ namespace eliz {
         ast::Ptr<ast::Stmt> parse_if();
         ast::Ptr<ast::Stmt> parse_while();
         ast::Ptr<ast::Stmt> parse_for();
+        ast::Ptr<ast::Stmt> parse_unpack(const Token &keyword);
         std::optional<ast::LoopName> parse_loop_name();
         ast::Ptr<ast::Stmt> parse_return();
         ast::Ptr<ast::Stmt> parse_defer();

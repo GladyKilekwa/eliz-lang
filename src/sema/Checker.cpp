@@ -813,6 +813,9 @@ namespace eliz::sema {
             case ast::Stmt::Kind::For:
                 check_for(*ast::as<ast::ForStmt>(&stmt));
                 break;
+            case ast::Stmt::Kind::Unpack:
+                check_unpack(*ast::as<ast::UnpackStmt>(&stmt));
+                break;
             case ast::Stmt::Kind::Return:
                 check_return(*ast::as<ast::ReturnStmt>(&stmt));
                 break;
@@ -980,6 +983,50 @@ namespace eliz::sema {
                                   .primary(list.span)
                                   .because("a for loop goes through an array or a slice, or counts through a range like 0..10"));
                 return types_.error();
+        }
+    }
+
+    void Checker::check_unpack(const ast::UnpackStmt &unpack) {
+        if (!unpack.value) return;
+        const Type *type = check_expression(*unpack.value);
+        const std::size_t names = unpack.variables.size();
+
+        // from the first name to the end of the last, when they're on one line
+        SourceLocation names_span = unpack.variables.front().name_location;
+        const SourceLocation &last = unpack.variables.back().name_location;
+        if (last.line == names_span.line) names_span.length = last.column + last.length - names_span.column;
+
+        std::vector<const Type *> parts(names, types_.error());
+        if (type->kind == Type::Kind::Tuple) {
+            const auto &elements = static_cast<const TupleType *>(type)->elements;
+            if (elements.size() == names) {
+                parts = elements;
+            } else {
+                diags_.report(Diagnostic::error("unpack-count", std::format("'{}' has {} parts but {} {}", to_string(*type),
+                                                                            elements.size(), names, names == 1 ? "name" : "names"))
+                                  .primary(unpack.value->span)
+                                  .related(names_span, "the names")
+                                  .suggest(elements.size() > names ? "use _ for a part you don't need" : "remove the names that have no part"));
+            }
+        } else if (!is_error(type)) {
+            diags_.report(Diagnostic::error("not-a-tuple", std::format("'{}' isn't a tuple, so it can't be taken apart", to_string(*type)))
+                              .primary(unpack.value->span)
+                              .related(names_span, "the names")
+                              .suggest(std::format("give it one name: {} x = ...", unpack.variables.front().is_const ? "const" : "var")));
+        }
+        note_stored(*unpack.value); // the whole tuple is kept, then shared out between the names
+
+        for (std::size_t i = 0; i < names; ++i) {
+            const ast::Variable &variable = unpack.variables[i];
+            if (ast::is_skipped(variable)) continue;
+            facts_->variable_types[&variable] = parts[i];
+            body_.locals[&variable] = Body::Local{.loop_depth = body_.loop_depth, .may_own = true, .reads = {}};
+            declare_local(Symbol{.kind = Symbol::Kind::Variable,
+                                 .name = variable.name,
+                                 .location = variable.name_location,
+                                 .type = parts[i],
+                                 .is_const = variable.is_const,
+                                 .variable = &variable});
         }
     }
 
@@ -1701,6 +1748,25 @@ namespace eliz::sema {
         // p.x works the same when p is a pointer to the struct
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
 
+        if (const auto position = ast::tuple_position(member)) {
+            if (owner->kind != Type::Kind::Tuple) {
+                diags_.report(Diagnostic::error("not-a-tuple", std::format("'{}' isn't a tuple, so it has no .{}",
+                                                                           to_string(*owner), member.member))
+                                  .primary(member.member_location)
+                                  .because("only tuples have parts by position"));
+                return types_.error();
+            }
+            const auto &elements = static_cast<const TupleType *>(owner)->elements;
+            if (*position >= elements.size()) {
+                diags_.report(Diagnostic::error("no-part", std::format("'{}' has no .{}", to_string(*owner), member.member))
+                                  .primary(member.member_location)
+                                  .because(elements.size() == 1 ? std::string("it has one part, .0")
+                                                                : std::format("it has {} parts, .0 to .{}", elements.size(), elements.size() - 1)));
+                return types_.error();
+            }
+            return elements[*position];
+        }
+
         if (owner->kind == Type::Kind::Struct) {
             const auto &structure = static_cast<const StructType &>(*owner);
             for (const auto &field : structure.fields) {
@@ -1968,11 +2034,17 @@ namespace eliz::sema {
         const TupleType *expected_tuple = nullptr;
         if (expected && expected->kind == Type::Kind::Tuple) expected_tuple = static_cast<const TupleType *>(expected);
 
+        // with the same number of parts, each part is checked on its own: in (s, s.len) for an
+        // @(str, i32), only the u64 needs converting
+        const bool fits = expected_tuple && expected_tuple->elements.size() == tuple.elements.size();
+
         std::vector<const Type *> elements;
         for (std::size_t i = 0; i < tuple.elements.size(); ++i) {
             const Type *wanted = nullptr;
             if (expected_tuple && i < expected_tuple->elements.size()) wanted = expected_tuple->elements[i];
-            elements.push_back(check_child(tuple.elements[i], wanted));
+            const Type *found = check_child(tuple.elements[i], wanted);
+            if (fits && tuple.elements[i]) require(*tuple.elements[i], found, wanted, std::nullopt);
+            elements.push_back(fits ? wanted : found);
             if (tuple.elements[i]) note_stored(*tuple.elements[i]);
         }
         return types_.tuple_of(std::move(elements));

@@ -1,0 +1,17 @@
+funct pair() @(i32, i32) = (1, 2)
+funct named() @(str, str) = ("a", "b")
+
+funct main() {
+    var (a, b, c) = pair()
+    var (x) = pair()
+    var (n, m) = 5
+    const p = pair()
+    println(f"{p.2}")
+    var count = 3
+    println(f"{count.0}")
+    const (s, t) = named()
+    s = "z"
+    var whole = named()
+    var (u, v) = whole
+    println(whole.0)
+}

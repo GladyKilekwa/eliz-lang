@@ -592,6 +592,11 @@ namespace eliz {
             case TokenKind::Const: {
                 advance();
                 const auto errors = diags_.error_count();
+                if (check(TokenKind::LParen)) {
+                    auto unpack = parse_unpack(first);
+                    if (!unpack || diags_.error_count() > errors) return nullptr;
+                    return finish(std::move(unpack));
+                }
                 auto var = std::make_unique<ast::VarStmt>(first.location);
                 var->variable = parse_variable();
                 if (diags_.error_count() > errors) return nullptr;
@@ -804,6 +809,25 @@ namespace eliz {
         return statement;
     }
 
+    // var (q, r) = divide(7, 2); the var or const is already taken
+    ast::Ptr<ast::Stmt> Parser::parse_unpack(const Token &keyword) {
+        auto unpack = std::make_unique<ast::UnpackStmt>(keyword.location);
+        advance(); // (
+        do {
+            if (!expect(TokenKind::Identifier, "a name for each part")) return nullptr;
+            ast::Variable variable;
+            variable.name = previous().text;
+            variable.name_location = previous().location;
+            variable.is_const = keyword.kind == TokenKind::Const;
+            unpack->variables.push_back(std::move(variable));
+        } while (match(TokenKind::Comma));
+        if (!expect(TokenKind::RParen, "')' after the names")) return nullptr;
+        if (!expect(TokenKind::Eq, "'=' and the tuple to take apart")) return nullptr;
+        unpack->value = parse_expression();
+        if (!unpack->value) return nullptr;
+        return unpack;
+    }
+
     ast::Variable Parser::parse_variable() {
         ast::Variable variable;
         variable.is_const = previous().kind == TokenKind::Const; // the keyword just consumed
@@ -901,7 +925,7 @@ namespace eliz {
                 expr = std::move(call);
             } else if (match(TokenKind::Dot)) {
                 const Token &member = peek();
-                if (!expect(TokenKind::Identifier, "a name after '.'")) return nullptr;
+                if (!match(TokenKind::Integer) && !expect(TokenKind::Identifier, "a name after '.'")) return nullptr; // pair.0
                 auto access = std::make_unique<ast::MemberExpr>(at);
                 access->object = std::move(expr);
                 access->member = member.text;

@@ -92,6 +92,7 @@ namespace eliz::codegen {
         void emit_assign(const ast::AssignStmt &assign);
         void emit_if(const ast::IfStmt &if_stmt);
         void emit_while(const ast::WhileStmt &while_stmt);
+        void emit_unpack(const ast::UnpackStmt &unpack);
         void emit_range_loop(const ast::ForStmt &loop);
         void emit_list_loop(const ast::ForStmt &loop);
         void emit_loop_body(const ast::ForStmt &loop, llvm::BasicBlock *next, llvm::BasicBlock *after, llvm::Value *value,

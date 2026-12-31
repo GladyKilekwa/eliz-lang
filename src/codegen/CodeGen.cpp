@@ -347,6 +347,11 @@ namespace eliz::codegen {
             case ast::Stmt::Kind::While:
                 emit_while(*ast::as<ast::WhileStmt>(&stmt));
                 break;
+            case ast::Stmt::Kind::Unpack:
+                begin_temporaries();
+                emit_unpack(*ast::as<ast::UnpackStmt>(&stmt));
+                end_temporaries();
+                break;
             case ast::Stmt::Kind::For: {
                 const auto &loop = *ast::as<ast::ForStmt>(&stmt);
                 if (loop.is_range()) emit_range_loop(loop);
@@ -414,6 +419,26 @@ namespace eliz::codegen {
         builder_.CreateStore(value, address);
         declare_local(variable.name, address, &type);
         if (checker_.needs_drop(&type)) current_->scopes.back().cleanups.push_back(Cleanup{.address = address, .type = &type});
+    }
+
+    // Each part goes into its own variable; a part skipped with _ is dropped straight away
+    void CodeGen::emit_unpack(const ast::UnpackStmt &unpack) {
+        const auto &tuple_type = static_cast<const sema::TupleType &>(*type_of(*unpack.value));
+        llvm::Value *tuple = emit_value(*unpack.value);
+        for (std::size_t i = 0; i < unpack.variables.size(); ++i) {
+            const ast::Variable &variable = unpack.variables[i];
+            const Type &type = *tuple_type.elements[i];
+            llvm::Value *part = builder_.CreateExtractValue(tuple, static_cast<unsigned>(i));
+
+            llvm::AllocaInst *address = create_local(part->getType(), ast::is_skipped(variable) ? "skipped" : variable.name);
+            builder_.CreateStore(part, address);
+            if (ast::is_skipped(variable)) {
+                if (checker_.needs_drop(&type)) drop(address, type);
+                continue;
+            }
+            declare_local(variable.name, address, &type);
+            if (checker_.needs_drop(&type)) current_->scopes.back().cleanups.push_back(Cleanup{.address = address, .type = &type});
+        }
     }
 
     void CodeGen::emit_assign(const ast::AssignStmt &assign) {
@@ -744,6 +769,11 @@ namespace eliz::codegen {
                 // p.x through a pointer is the field of what p points to
                 const bool through_pointer = object.kind == Type::Kind::Pointer;
                 const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
+                if (owner.kind == Type::Kind::Tuple) {
+                    llvm::Value *base = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
+                    const auto position = static_cast<unsigned>(*ast::tuple_position(member));
+                    return builder_.CreateStructGEP(types_.lower(owner), base, position);
+                }
                 if (owner.kind != Type::Kind::Struct) break; // .len and .ptr are values, not places
 
                 llvm::Value *base = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
@@ -1005,7 +1035,7 @@ namespace eliz::codegen {
         const bool through_pointer = object.kind == Type::Kind::Pointer;
         const Type &owner = through_pointer ? *static_cast<const sema::PointerType &>(object).pointee : object;
 
-        if (owner.kind == Type::Kind::Struct)
+        if (owner.kind == Type::Kind::Struct || owner.kind == Type::Kind::Tuple)
             return builder_.CreateLoad(types_.lower(*type_of(member)), emit_address(member));
 
         // an array's length is part of its type; a str or slice keeps its pointer and length

@@ -1,0 +1,35 @@
+funct divide(a @i32, b @i32) @(i32, i32) = (a / b, a % b)
+
+funct greet(name @str) @(str, i32) = (f"hi {name}", @i32(name.len))
+
+funct main() @i32 {
+    var (q, r) = divide(17, 5)
+    println(f"{q} {r}")
+
+    const pair = divide(9, 4)
+    println(f"{pair.0} {pair.1}")
+
+    var nested @((i32, i32), f64) = ((1, 2), 2.5)
+    println(f"{nested.0.1} {nested.1}")
+    nested.0.1 = 20
+    println(f"{nested.0.1}")
+
+    var (text, count) = greet("ada")
+    println(f"{text} {count}")
+
+    var (_, length) = greet("someone")
+    println(f"{length}")
+
+    var (first, _) = greet("bo")
+    println(first)
+
+    var kept = greet("cy")
+    var (a, b) = kept
+    println(f"{a} {b}")
+
+    var point = (3, 4)
+    point.0 += 10
+    var p @*(i32, i32) = &point
+    println(f"{p.0} {p.1}")
+    return 0
+}

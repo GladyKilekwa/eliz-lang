@@ -130,7 +130,10 @@ namespace eliz {
             char bad_digit = '\0';
             char last = first;
             // 1e18, 2.5e-3, 6E+23: an e followed by digits starts an exponent, not a bad digit
+            // in pair.0.1 the numbers are positions, so 0.1 isn't a float
+            const bool is_position = !tokens.empty() && tokens.back().kind == TokenKind::Dot;
             auto at_exponent = [&] {
+                if (is_position) return false;
                 if (base != 10 || (peek() != 'e' && peek() != 'E')) return false;
                 if (is_decimal_digit(peek(1))) return true;
                 return (peek(1) == '+' || peek(1) == '-') && is_decimal_digit(peek(2));
@@ -149,7 +152,7 @@ namespace eliz {
             take_digits(base);
 
             bool is_float = false;
-            if (base == 10 && peek() == '.' && is_decimal_digit(peek(1))) {
+            if (base == 10 && !is_position && peek() == '.' && is_decimal_digit(peek(1))) {
                 advance();
                 is_float = true;
                 take_digits(10);

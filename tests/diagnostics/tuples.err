@@ -1,0 +1,65 @@
+╭─ [error] 1/7  '(i32, i32)' has 2 parts but 3 names [unpack-count]             tuples.elz:5:21
+│
+│ 5 │     var (a, b, c) = pair()
+│   │                     ━━━━━━
+│   │          ─────── the names
+│
+╰ try: remove the names that have no part
+
+
+╭─ [error] 2/7  '(i32, i32)' has 2 parts but 1 name [unpack-count]              tuples.elz:6:15
+│
+│ 6 │     var (x) = pair()
+│   │               ━━━━━━
+│   │          ─ the names
+│
+╰ try: use _ for a part you don't need
+
+
+╭─ [error] 3/7  'i32' isn't a tuple, so it can't be taken apart [not-a-tuple]   tuples.elz:7:18
+│
+│ 7 │     var (n, m) = 5
+│   │                  ━
+│   │          ──── the names
+│
+╰ try: give it one name: var x = ...
+
+
+╭─ [error] 4/7  '(i32, i32)' has no .2 [no-part]                                tuples.elz:9:18
+│
+│ 9 │     println(f"{p.2}")
+│   │                  ━
+│
+╰ why: it has 2 parts, .0 to .1
+
+
+╭─ [error] 5/7  'i32' isn't a tuple, so it has no .0 [not-a-tuple]              tuples.elz:11:22
+│
+│ 11 │     println(f"{count.0}")
+│    │                      ━
+│
+╰ why: only tuples have parts by position
+
+
+╭─ [error] 6/7  's' can't change [assign-to-const]                              tuples.elz:13:5
+│
+│ 12 │     const (s, t) = named()
+│    │            ─ declared with const here
+│ 13 │     s = "z"
+│    │     ━
+╰─
+
+
+╭─ [warning] 7/7  'whole' is copied here [implicit-copy]                        tuples.elz:15:18
+│
+│ 15 │     var (u, v) = whole
+│    │                  ━━━━━ a copy is made
+│ 16 │     println(whole.0)
+│    │             ───── used again here
+│
+├ why: 'whole' is used again after this, so it can't be handed over
+╰ fix: make the copy on purpose
+  15 │ +     var (u, v) = whole.copy()
+     │                         ^^^^^^^
+
+✖ build failed: 6 errors, 1 warning

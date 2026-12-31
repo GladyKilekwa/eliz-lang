@@ -179,6 +179,7 @@ namespace eliz::sema {
         void check_assign(const ast::AssignStmt &assign);
         void check_condition(const ast::Ptr<ast::Expr> &condition);
         void check_for(const ast::ForStmt &loop);
+        void check_unpack(const ast::UnpackStmt &unpack);
         void explain_constant(Diagnostic &error, const Symbol &constant) const; // why it can't change
         const Type *check_range(const ast::ForStmt &loop);
         const Type *check_list(const ast::ForStmt &loop);

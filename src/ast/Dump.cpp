@@ -224,6 +224,14 @@ namespace eliz::ast {
                         const auto &w = *as<WhileStmt>(s);
                         return node(last, "While", {[&](bool l) { expr(w.condition.get(), l); }, [&](bool l) { stmt(w.body.get(), l); }});
                     }
+                    case Stmt::Kind::Unpack: {
+                        const auto &u = *as<UnpackStmt>(s);
+                        std::string names;
+                        for (const auto &variable : u.variables) names += (names.empty() ? "" : ", ") + std::string(variable.name);
+                        const bool is_const = !u.variables.empty() && u.variables.front().is_const;
+                        return node(last, std::format("{} ({})", is_const ? "Const" : "Var", names),
+                                    {[&](bool l) { expr(u.value.get(), l); }});
+                    }
                     case Stmt::Kind::For: {
                         const auto &f = *as<ForStmt>(s);
                         std::string names = f.index ? std::format("{}, ", f.index->name) : "";
