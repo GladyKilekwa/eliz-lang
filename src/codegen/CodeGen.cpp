@@ -1,6 +1,8 @@
 #include "codegen/CodeGen.h"
 #include "lexer/Token.h"
 #include <llvm/IR/MDBuilder.h>
+#include <llvm/TargetParser/Host.h>
+#include <llvm/TargetParser/Triple.h>
 #include <algorithm>
 #include <cstdlib>
 #include <format>
@@ -109,7 +111,11 @@ namespace eliz::codegen {
                 if (const auto *function = ast::as<ast::FunctionDecl>(decl.get())) {
                     const bool is_builtin = std::ranges::any_of(function->attributes, [](const auto &a) { return a.name == "builtin"; });
                     const bool from_c = !function->body && !is_builtin;
-                    const std::string name = from_c ? std::string(function->name) : prefix + std::string(function->name);
+                    std::string name = from_c ? std::string(function->name) : prefix + std::string(function->name);
+                    // #(c_name: "exit"): C's exit, under another name in Eliz
+                    for (const auto &attribute : function->attributes)
+                        if (const auto *text = attribute.name == "c_name" ? ast::as<ast::StringExpr>(attribute.value.get()) : nullptr)
+                            name = string_value(text->text);
                     if (can_generate(*function)) declare_function(*function, name);
                     name_prefixes_[function] = prefix;
                 }
@@ -264,16 +270,48 @@ namespace eliz::codegen {
         return found != instance_functions_.end() ? found->second : nullptr;
     }
 
+    // main(args @[]str): each of C's argv as a str, borrowing its text. args[0] is the program.
+    llvm::Value *CodeGen::program_arguments(llvm::Value *count, llvm::Value *values) {
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        auto *pointer = llvm::PointerType::getUnqual(context_);
+        llvm::Type *text_type = llvm::StructType::get(context_, {pointer, i64}); // a str
+        llvm::Value *total = builder_.CreateZExt(count, i64);
+        llvm::Value *texts = builder_.CreateAlloca(text_type, total, "args");
+
+        llvm::Function *function = builder_.GetInsertBlock()->getParent();
+        llvm::BasicBlock *entry = builder_.GetInsertBlock();
+        auto *loop = llvm::BasicBlock::Create(context_, "arg", function);
+        auto *body = llvm::BasicBlock::Create(context_, "arg_body", function);
+        auto *done = llvm::BasicBlock::Create(context_, "args_done", function);
+        builder_.CreateBr(loop);
+        builder_.SetInsertPoint(loop);
+        llvm::PHINode *at = builder_.CreatePHI(i64, 2, "at");
+        at->addIncoming(builder_.getInt64(0), entry);
+        builder_.CreateCondBr(builder_.CreateICmpULT(at, total), body, done);
+        builder_.SetInsertPoint(body);
+        llvm::Value *c_string = builder_.CreateLoad(pointer, builder_.CreateGEP(pointer, values, at));
+        builder_.CreateStore(c_string_to_str(c_string), builder_.CreateGEP(text_type, texts, at));
+        at->addIncoming(builder_.CreateAdd(at, builder_.getInt64(1)), builder_.GetInsertBlock());
+        builder_.CreateBr(loop);
+        builder_.SetInsertPoint(done);
+
+        llvm::Value *slice = llvm::UndefValue::get(llvm::StructType::get(context_, {pointer, i64}));
+        slice = builder_.CreateInsertValue(slice, texts, {0});
+        return builder_.CreateInsertValue(slice, total, {1});
+    }
+
     // The program's real main: run eliz.init, then the Eliz main, and give the system its exit code
     void CodeGen::emit_program_main(const ast::FunctionDecl &main) {
         const auto found = functions_.find(&main);
         if (found == functions_.end()) return;
         const auto &type = static_cast<const sema::FunctionType &>(*type_of(main));
 
-        // main(), or C's main(argc @i32, argv @**u8)
+        // main(), main(args @[]str), or C's main(argc @i32, argv @**u8)
         const bool takes_nothing = type.params.empty();
         const bool takes_c_arguments = type.params.size() == 2 && type.params[0]->kind == Type::Kind::Integer &&
                                        type.params[1]->kind == Type::Kind::Pointer;
+        const bool takes_args = type.params.size() == 1 && type.params[0]->kind == Type::Kind::Slice &&
+                                static_cast<const sema::SliceType *>(type.params[0])->element->kind == Type::Kind::Str;
         // main can fail: the error is shown, and the program exits with 1
         const auto *failing = type.result->kind == Type::Kind::Union ? static_cast<const sema::UnionType *>(type.result) : nullptr;
         const Type *value_part = type.result;
@@ -284,10 +322,12 @@ namespace eliz::codegen {
             if (failing->errors.empty()) value_part = nullptr;
         }
         const bool returns_number = value_part && value_part->kind == Type::Kind::Integer;
-        if ((!takes_nothing && !takes_c_arguments) || !value_part || (!returns_number && value_part->kind != Type::Kind::Void)) {
+        if ((!takes_nothing && !takes_c_arguments && !takes_args) || !value_part ||
+            (!returns_number && value_part->kind != Type::Kind::Void)) {
             diags_.report(Diagnostic::error("bad-main", "main can't be called by the system like this")
                               .primary(main.name_location)
-                              .because("main takes nothing, or argc @i32 and argv @**u8, and returns nothing or an integer, and may fail")
+                              .because("main takes nothing, args @[]str, or argc @i32 and argv @**u8, and returns nothing or an "
+                                       "integer, and may fail")
                               .suggest("funct main() @i32 { ... }"));
             return;
         }
@@ -304,6 +344,7 @@ namespace eliz::codegen {
             args.push_back(builder_.CreateIntCast(program_main->getArg(0), types_.lower(*type.params[0]), true));
             args.push_back(program_main->getArg(1));
         }
+        if (takes_args) args.push_back(program_arguments(program_main->getArg(0), program_main->getArg(1)));
         llvm::Value *result = builder_.CreateCall(found->second, args);
         if (failing) {
             auto *i64 = llvm::Type::getInt64Ty(context_);
@@ -1826,6 +1867,15 @@ namespace eliz::codegen {
             llvm::Value *text = llvm::UndefValue::get(into->getReturnType());
             text = build.CreateInsertValue(text, into->getArg(0), {0});
             build.CreateRet(build.CreateInsertValue(text, length, {1}));
+            return;
+        }
+        if (function.name == "last_error") {
+            // errno is a macro in C; each C library keeps it behind a function of its own
+            const llvm::Triple host(llvm::sys::getProcessTriple());
+            const char *where = host.isOSDarwin() ? "__error" : host.isOSWindows() ? "_errno" : "__errno_location";
+            auto *pointer = llvm::PointerType::getUnqual(context_);
+            llvm::Value *address = build.CreateCall(c_function(where, pointer, {}), {});
+            build.CreateRet(build.CreateLoad(llvm::Type::getInt32Ty(context_), address));
             return;
         }
         diags_.report(Diagnostic::error("unknown-builtin", std::format("'{}' isn't a builtin the compiler knows", function.name))

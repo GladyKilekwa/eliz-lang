@@ -1,0 +1,21 @@
+// The program and the system it runs on
+#(no_prelude)
+module os
+
+funct getenv(name @*u8) @*u8;
+#(c_name: "exit") funct c_exit(code @i32);
+
+// Stops the program at once, giving the system code; defers and drops don't run
+pub funct exit(code @i32) {
+    c_exit(code)
+}
+
+// An environment variable, such as HOME; null if it isn't set
+pub funct env(name @str) @?str {
+    const c_name = name.to_c()
+    const value = getenv(c_name.ptr)
+    if value == null {
+        return null
+    }
+    return @str(value).copy()
+}

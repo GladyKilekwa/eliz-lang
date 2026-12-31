@@ -107,6 +107,7 @@ namespace eliz::codegen {
         void begin_temporaries();
         void end_temporaries();
         void keep_temporaries();
+        llvm::Value *program_arguments(llvm::Value *count, llvm::Value *values);
         void check_in_range(llvm::Value *at, llvm::Value *length, SourceLocation where);
 
         // ---- expressions ----

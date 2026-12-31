@@ -274,6 +274,16 @@ pub funct join(pieces @[]str, between @str) @str {
 extend str {
     pub funct is_empty(self) @bool = self.len == 0
 
+    // A copy with a \0 after it, so its .ptr can go to C as a C string
+    pub funct to_c(self) @str {
+        var text = Builder::new()
+        text.add(self)
+        if text.len == 0 {
+            return ""
+        }
+        return text.finish()
+    }
+
     // Where part first starts, in bytes; null if it isn't there
     pub funct find(self, part @str) @?u64 {
         return self.find_from(part, 0)

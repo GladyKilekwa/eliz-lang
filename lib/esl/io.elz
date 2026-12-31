@@ -3,11 +3,15 @@
 #(no_prelude) // the prelude is built from this module, so it can't use the prelude
 module io
 
+import "esl/string"
+
 // The system's own way to write bytes, from its C library: macOS and Linux have it, and so does
 // Windows through its C runtime. A program can't skip it on macOS: there, only the C library
 // may talk to the system directly.
 funct write(file @i32, bytes @*u8, count @u64) @i64;
+funct read(file @i32, bytes @*u8, count @u64) @i64;
 
+const STDIN @i32 = 0
 const STDOUT @i32 = 1
 const STDERR @i32 = 2
 
@@ -40,4 +44,60 @@ funct write_all(file @i32, bytes @*u8, count @u64) {
         }
         done += @u64(written)
     }
+}
+
+// What's been read from the input but not handed out yet
+global waiting @[4096]u8
+global waiting_from @u64 = 0
+global waiting_to @u64 = 0
+
+// The next byte of the input; null at its end
+funct next_byte() @?u8 {
+    if waiting_from == waiting_to {
+        const got = read(STDIN, &waiting[0], 4096)
+        if got <= 0 {
+            return null
+        }
+        waiting_from = 0
+        waiting_to = @u64(got)
+    }
+    const byte = waiting[waiting_from]
+    waiting_from += 1
+    return byte
+}
+
+// The next line of the input, without its \n or \r\n; null when there's no more
+pub funct read_line() @?str {
+    var line = string::Builder::new()
+    var any = false
+    while true {
+        const byte = next_byte() else {
+            break
+        }
+        any = true
+        if byte == '\n' {
+            break
+        }
+        line.add_byte(byte)
+    }
+    if !any {
+        return null
+    }
+    const text = line.finish()
+    if text.ends_with("\r") {
+        return text.part(0, text.len - 1)
+    }
+    return text
+}
+
+// All the rest of the input
+pub funct read_all() @str {
+    var text = string::Builder::new()
+    while true {
+        const byte = next_byte() else {
+            break
+        }
+        text.add_byte(byte)
+    }
+    return text.finish()
 }

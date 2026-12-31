@@ -1,0 +1,27 @@
+// Files with esl/fs, the environment with esl/os, and main's arguments
+
+import "esl/fs"
+import "esl/os"
+
+funct main(args @[]str) fails fs::FileError {
+    println(f"{args.len} argument, the program")
+
+    const path = "files_test.txt"
+    try fs::write(path, "first\n")
+    try fs::append(path, f"second {2}\n")
+    const text = try fs::read(path)
+    for i, line in text.lines().all() {
+        println(f"{i}: {line}")
+    }
+    println(f"{fs::exists(path)}")
+    try fs::delete(path)
+    println(f"{fs::exists(path)}")
+
+    println(os::env("ELIZ_SURELY_NOT_SET") else "not set")
+
+    const missing = fs::read("no/such/file.txt") else as e {
+        println(f"couldn't read {e.path}: {e.why}")
+        return
+    }
+    println(missing)
+}

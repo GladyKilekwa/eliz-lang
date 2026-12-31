@@ -1,0 +1,88 @@
+// Files, through the C library: read and write them whole, by path.
+#(no_prelude)
+module fs
+
+import "esl/string"
+
+funct fopen(path @*u8, mode @*u8) @*u8;
+funct fclose(file @*u8) @i32;
+funct fread(into @*u8, size @u64, count @u64, file @*u8) @u64;
+funct fwrite(from @*u8, size @u64, count @u64, file @*u8) @u64;
+funct ferror(file @*u8) @i32;
+funct remove(path @*u8) @i32;
+funct access(path @*u8, mode @i32) @i32;
+funct strerror(code @i32) @*u8;
+
+#(builtin) funct last_error() @i32; // C's errno
+
+// What went wrong, as the system says it: "No such file or directory"
+pub struct FileError {
+    pub path @str,
+    pub why @str
+}
+
+pub funct read(path @str) @str fails FileError {
+    const c_path = path.to_c()
+    const file = fopen(c_path.ptr, "rb")
+    if file == null {
+        fail problem(path)
+    }
+    defer fclose(file)
+
+    var text = string::Builder::new()
+    var chunk @[4096]u8
+    while true {
+        const got = fread(&chunk[0], 1, 4096, file)
+        if got > 0 {
+            text.add(@str(&chunk[0], got))
+        }
+        if got < 4096 {
+            break
+        }
+    }
+    if ferror(file) != 0 {
+        fail problem(path)
+    }
+    return text.finish()
+}
+
+// Makes the file hold just text, making it first if it isn't there
+pub funct write(path @str, text @str) fails FileError {
+    try write_with(path, text, "wb")
+}
+
+// Adds text to the end of the file, making it first if it isn't there
+pub funct append(path @str, text @str) fails FileError {
+    try write_with(path, text, "ab")
+}
+
+pub funct exists(path @str) @bool {
+    const c_path = path.to_c()
+    return access(c_path.ptr, 0) == 0
+}
+
+pub funct delete(path @str) fails FileError {
+    const c_path = path.to_c()
+    if remove(c_path.ptr) != 0 {
+        fail problem(path)
+    }
+}
+
+funct write_with(path @str, text @str, mode @*u8) fails FileError {
+    const c_path = path.to_c()
+    const file = fopen(c_path.ptr, mode)
+    if file == null {
+        fail problem(path)
+    }
+    const written = fwrite(text.ptr, 1, text.len, file)
+    const closed = fclose(file)
+    if written < text.len || closed != 0 {
+        fail problem(path)
+    }
+}
+
+// The error C's errno says, for the path
+funct problem(path @str) @FileError {
+    const why = @str(strerror(last_error()))
+    return @FileError { path: path.copy(), why: why.copy() }
+}
