@@ -1,5 +1,6 @@
 #include "driver/NewPackage.h"
 #include "support/Console.h"
+#include "support/String.h"
 #include <cctype>
 #include <format>
 #include <fstream>
@@ -19,21 +20,6 @@ namespace eliz {
             diags.report(Diagnostic::error("bad-package-name", std::format("'{}' can't be a package name", name))
                              .because("a package name has letters, digits, '-' and '_', and starts with a letter")
                              .suggest("for example: eliz new my-app"));
-        }
-
-        // my-math_lib becomes MyMathLib, the way modules are named
-        std::string module_name(std::string_view package) {
-            std::string result;
-            bool start_of_word = true;
-            for (const char c : package) {
-                if (c == '-' || c == '_') {
-                    start_of_word = true;
-                    continue;
-                }
-                result += start_of_word ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
-                start_of_word = false;
-            }
-            return result;
         }
 
         std::vector<NewFile> package_files(std::string_view name, PackageKind kind) {
@@ -56,10 +42,8 @@ output = "build/{}"
                                                       name, is_app ? "app" : "lib", entry, name)});
 
             if (is_app) {
-                files.push_back({entry, std::format(R"(import "ESL/IO"
-
-funct main() @i32 {{
-    IO::println("Hello from {}!")
+                files.push_back({entry, std::format(R"(funct main() @i32 {{
+    println("Hello from {}!")
     return 0
 }}
 )",
@@ -69,7 +53,7 @@ funct main() @i32 {{
 
 pub funct add(a @i32, b @i32) @i32 = a + b
 )",
-                                                    module_name(name))});
+                                                    to_snake_case(name))});
             }
 
             files.push_back({".gitignore", "build/\n"});

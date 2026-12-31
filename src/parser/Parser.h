@@ -57,7 +57,7 @@ namespace eliz {
         ast::Ptr<ast::Expr> parse_primary();
         ast::Ptr<ast::Expr> parse_lambda(); // funct(a @i32) @i32 = a * 2
         void set_span(ast::Expr &expr, const SourceLocation &start); // from start to the token just read
-        ast::Ptr<ast::Expr> parse_name();        // x, IO::println, max!<i64>
+        ast::Ptr<ast::Expr> parse_name();        // x, io::println, max!<i64>
         // Each of these is called after its first token (@, if, (, {) has been consumed.
         ast::Ptr<ast::Expr> parse_typed_value(); // @i64(0), @Point { ... }
         ast::Ptr<ast::Expr> parse_if_expr();     // if c { a } else { b }

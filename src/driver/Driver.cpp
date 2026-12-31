@@ -1,6 +1,7 @@
 #include "driver/Driver.h"
 #include "driver/NewPackage.h"
 #include "driver/Package.h"
+#include "driver/Loader.h"
 #include "driver/SourceFile.h"
 #include "driver/Toolchain.h"
 #include "ast/Dump.h"
@@ -127,51 +128,43 @@ namespace eliz {
     }
 
     int compile(const Options &options, Diagnostics &diags) {
-        // read the files
-        std::deque<SourceFile> file_contents;
         diags.set_highlighter(highlight_line);
 
-        for (const auto &f : options.inputs) {
-            if (!std::filesystem::exists(f)) {
-                diags.error("file-not-found", std::format("there's no file or folder '{}'", f));
+        Loader loader(options, diags);
+        for (const auto &input : options.inputs) {
+            if (!loader.load(input)) {
+                diags.flush();
                 return 1;
             }
-
-            if (!std::filesystem::is_regular_file(f)) {
-                diags.error("not-a-file", std::format("'{}' is not a regular file", f));
-                return 1;
-            }
-            auto &file = file_contents.emplace_back(SourceFile{.path = f, .name = f, .text = eliz::read_file(f)});
-            diags.add_source(file.name, file.text);
-            const auto errors_before = diags.error_count();
-            // lex
-            eliz::Lexer lexer(file.text, file.name, diags);
-            auto tokens = lexer.tokenise();
-            if (options.dump_tokens) {
-                std::for_each(tokens.begin(), tokens.end(), [&](eliz::Token t) {
-                    eliz::console::print(std::format("Tk ({}:{}:{}): {}     [{}]\n", t.location.file, t.location.line,
-                                                     t.location.column, t.text, eliz::to_string(t.kind)),
-                                         eliz::Colour::Blue);
-                });
-            }
-            // parse
-            eliz::Parser parser(tokens, diags);
-            const auto ast = parser.parse_file();
-            if (options.dump_ast) ast::dump(ast, file.name);
-            // check: only a file that parsed cleanly, or half-parsed code causes bogus errors
-            if (diags.error_count() == errors_before) {
-                sema::Checker checker(diags);
-                checker.check(ast);
-            }
-            diags.flush(); // all of this file's messages, in source order and numbered together
-            // generate LLVM IR
-            // write the object file
-            // link
         }
+        if (options.prelude && !loader.load_prelude()) {
+            diags.flush();
+            diags.print_summary();
+            return 1;
+        }
+
+        // Only files that parsed cleanly are checked: half-parsed code gives bogus errors. An
+        // import of one that didn't is left out, like one that couldn't be found.
+        std::vector<sema::SourceUnit> units;
+        for (const LoadedFile &file : loader.files()) {
+            if (!file.parsed_cleanly) continue;
+            sema::SourceUnit unit{.ast = &file.ast, .is_prelude = file.is_prelude};
+            for (const LoadedFile *imported : file.imports) {
+                const bool usable = imported && imported->parsed_cleanly;
+                unit.imports.push_back(usable ? &imported->ast : nullptr);
+            }
+            units.push_back(std::move(unit));
+        }
+        sema::Checker checker(diags);
+        checker.check(units);
+        diags.flush(); // every file's messages, grouped by file and numbered together
+
+        // generate LLVM IR
+        // write the object file
+        // link
 
         diags.print_summary();
         if (diags.has_errors()) return 1;
-
         return 0;
     }
 } // namespace eliz

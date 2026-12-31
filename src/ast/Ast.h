@@ -11,14 +11,17 @@
 
 namespace eliz::ast {
     struct Import {
-        std::string_view path;  // "ESL/IO"
-        std::string_view alias; // io in: import "ESL/IO" as io; empty when not renamed
+        std::string_view path;  // "esl/io"
+        std::string_view alias; // out in: import "esl/io" as out; empty when not renamed
         SourceLocation location;
+        SourceLocation path_location; // the path, with its quotes
+        SourceLocation alias_location;
     };
 
     // One parsed .elz file.
     struct File {
-        std::string_view module_name;
+        std::string_view module_name; // empty without a module line: then it can't be imported
+        SourceLocation module_location;
         std::vector<Attribute> attributes; // the #(...) before module
         std::vector<Import> imports;
         std::vector<Ptr<Decl>> decls;

@@ -42,9 +42,16 @@ namespace eliz::sema {
         // If accept is given, only symbols it says yes to are considered.
         const Symbol *closest(std::string_view name, const std::function<bool(const Symbol &)> &accept = {}) const;
 
+        // Only this scope, not the ones around it: what a module itself declares
+        const Symbol *find_here(std::string_view name) const;
+        const Symbol *closest_here(std::string_view name, const std::function<bool(const Symbol &)> &accept = {}) const;
+
         const Scope *parent() const { return parent_; }
 
     private:
+        const Symbol *closest_in_this_scope(std::string_view name, const std::function<bool(const Symbol &)> &accept,
+                                            std::size_t &best_distance) const;
+
         const Scope *parent_;
         bool is_lambda_edge_;
         std::unordered_map<std::string_view, Symbol> symbols_;

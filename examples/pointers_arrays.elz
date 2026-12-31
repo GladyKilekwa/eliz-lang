@@ -1,5 +1,4 @@
 // Pointers, arrays and tuples
-import "ESL/IO"
 
 funct swap(a @*i32, b @*i32) {
     var tmp = *a
@@ -16,14 +15,14 @@ funct main() @i32 {
     var x @i32 = 1
     var y @i32 = 2
     swap(&x, &y)                          // & takes the address
-    IO::println("{d} {d}", x, y)          // 2 1
+    println("{x} {y}")          // 2 1
 
     var numbers @[4]i32 = {10, 20, 30, 40}
     numbers[0] = 5
-    IO::println("{d}", numbers[0] + numbers[3])
+    println("{numbers[0] + numbers[3]}")
 
     var qr = divmod(17, 5)
     var args @**u8 = null                 // pointer to pointer
-    IO::println("{d} bytes", sizeof @i64)
+    println("{sizeof @i64} bytes")
     return 0
 }

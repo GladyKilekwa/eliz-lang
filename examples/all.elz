@@ -2,15 +2,15 @@
 // the other examples cover one topic each.
 
 #(no_prelude)                              // attributes before `module` apply to the whole file
-module Tour
-import "ESL/IO"
-import "ESL/String" as text
+module tour
+import "esl/io"
+import "esl/string" as text
 import "./geometry"
 
 // ---- Types ---------------------------------------------------------------------
 alias int = @i32                           // another name for a type
-alias Vec = @Geometry::Vec2
-alias print = IO::println                  // ... or for a function
+alias Vec = @geometry::Vec2
+alias print = io::println                  // ... or for a function
 
 struct Point {
     pub x @i32,
@@ -146,19 +146,19 @@ funct main(argc @i32, argv @**u8) @i32 {
         } else if i == 5 {
             shout()
         } else {
-            print("odd {d}", i)
+            print("odd {i}")
         }
     }
 
-    defer print("done after {d} calls", calls)
+    defer print("done after {calls} calls")
 
     // A line that ends with an operator carries on to the next one
     var sum = add(2, 3) + square(4) +
         factorial(5)
 
     // Semicolons are optional; these lines use them
-    print("{s} has {d} bytes", name, name.len);
-    print("{d} {f} {f}", sum, PI, area);
+    print("{name} has {name.len} bytes");
+    print("{sum} {PI} {area}");
 
     return 0
 }

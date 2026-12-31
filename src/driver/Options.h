@@ -17,6 +17,7 @@ namespace eliz {
         std::string output;              // -o
         std::vector<std::string> program_args; // eliz run main.elz -- these
         bool library = false;            // eliz new --lib
+        std::vector<std::string> library_paths; // --lib-path <dir>: more places for imports such as "esl/io"
         bool prelude = true;             // off with --no-prelude, or prelude = false in eliz.toml
         bool dump_tokens = false;
         bool dump_ast = false;

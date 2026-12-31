@@ -1,5 +1,4 @@
 // Functions
-import "ESL/IO"
 
 // The return type comes after the parameters
 funct add(a @i32, b @i32) @i32 {
@@ -11,11 +10,11 @@ funct square(x @i32) @i32 = x * x
 
 // No return type: returns nothing
 funct greet(who @str) {
-    IO::println("Hi, {s}!", who)
+    println("Hi, {who}!")
 }
 
 // `= expression` also works when the expression returns nothing
-funct shout() = IO::println("HEY")
+funct shout() = println("HEY")
 
 // `if` gives a value when used as an expression
 funct factorial(n @i32) @i32 {
@@ -41,6 +40,6 @@ funct printf(fmt @*u8, ...) @i32;
 funct main() @i32 {
     greet("Eliz")
     shout()
-    IO::println("{d} {d} {d} {d}", add(2, 3), square(4), factorial(5), sum(1, 2, 3))
+    println("{add(2, 3)} {square(4)} {factorial(5)} {sum(1, 2, 3)}")
     return 0
 }

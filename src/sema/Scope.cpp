@@ -23,37 +23,50 @@ namespace eliz::sema {
         return nullptr;
     }
 
+    const Symbol *Scope::find_here(std::string_view name) const {
+        const auto found = symbols_.find(name);
+        return found != symbols_.end() ? &found->second : nullptr;
+    }
+
+    // The closest name in this scope alone that's closer than best_distance, which it lowers.
+    // A tie goes to the alphabetically first name: a hash map has no fixed order, and the message
+    // shouldn't change from run to run.
+    const Symbol *Scope::closest_in_this_scope(std::string_view name, const std::function<bool(const Symbol &)> &accept,
+                                               std::size_t &best_distance) const {
+        const Symbol *best = nullptr;
+        std::size_t best_here_distance = best_distance;
+        for (const auto &[candidate_name, symbol] : symbols_) {
+            if (accept && !accept(symbol)) continue;
+            const std::size_t distance = edit_distance(name, candidate_name);
+            const bool closer = distance < best_here_distance;
+            const bool same_but_earlier_alphabetically = best && distance == best_here_distance && candidate_name < best->name;
+            if (closer || same_but_earlier_alphabetically) {
+                best = &symbol;
+                best_here_distance = distance;
+            }
+        }
+        if (best) best_distance = best_here_distance;
+        return best;
+    }
+
     const Symbol *Scope::closest(std::string_view name, const std::function<bool(const Symbol &)> &accept) const {
         const std::size_t max_distance = max_typo_distance(name);
         if (max_distance == 0) return nullptr;
 
+        // Inside out, and only a strictly closer name replaces the best, so on a tie the
+        // innermost name wins.
         const Symbol *best = nullptr;
         std::size_t best_distance = max_distance + 1;
-
-        // Scopes are searched inside out and only a strictly closer name replaces the best, so on
-        // a tie the innermost name wins. Within one scope, a tie goes to the alphabetically first
-        // name, because a hash map has no fixed order and the message shouldn't change from run to run.
         for (const Scope *scope = this; scope != nullptr; scope = scope->parent_) {
-            const Symbol *best_here = nullptr;
-            std::size_t best_here_distance = best_distance;
-
-            for (const auto &[candidate_name, symbol] : scope->symbols_) {
-                if (accept && !accept(symbol)) continue;
-                const std::size_t distance = edit_distance(name, candidate_name);
-                const bool closer = distance < best_here_distance;
-                const bool same_but_earlier_alphabetically =
-                    best_here && distance == best_here_distance && candidate_name < best_here->name;
-                if (closer || same_but_earlier_alphabetically) {
-                    best_here = &symbol;
-                    best_here_distance = distance;
-                }
-            }
-
-            if (best_here && best_here_distance < best_distance) {
-                best = best_here;
-                best_distance = best_here_distance;
-            }
+            if (const Symbol *better = scope->closest_in_this_scope(name, accept, best_distance)) best = better;
         }
         return best;
+    }
+
+    const Symbol *Scope::closest_here(std::string_view name, const std::function<bool(const Symbol &)> &accept) const {
+        const std::size_t max_distance = max_typo_distance(name);
+        if (max_distance == 0) return nullptr;
+        std::size_t best_distance = max_distance + 1;
+        return closest_in_this_scope(name, accept, best_distance);
     }
 } // namespace eliz::sema

@@ -30,6 +30,13 @@ namespace eliz {
                     options.dump_tokens = true;
                 } else if (arg == "dump-ast") {
                     options.dump_ast = true;
+                } else if (arg == "lib-path") {
+                    if (std::next(i) == args.end()) {
+                        diags.error("missing-value", "--lib-path needs a folder after it");
+                        return std::nullopt;
+                    }
+                    ++i;
+                    options.library_paths.push_back(*i);
                 } else if (arg == "no-prelude") {
                     options.prelude = false;
                 } else if (arg == "lib") {

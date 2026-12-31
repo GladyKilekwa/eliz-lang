@@ -84,7 +84,10 @@ namespace eliz {
             attributes.clear();
 
             const Token &name = peek();
-            if (expect(TokenKind::Identifier, "a module name")) file.module_name = name.text;
+            if (expect(TokenKind::Identifier, "a module name")) {
+                file.module_name = name.text;
+                file.module_location = name.location;
+            }
             expect_statement_end();
         }
 
@@ -216,12 +219,16 @@ namespace eliz {
         ast::Import import{.location = advance().location}; // the import
 
         const Token &path = peek();
-        if (!expect(TokenKind::String, "a module path such as \"ESL/IO\"")) return import;
+        if (!expect(TokenKind::String, "a module path such as \"esl/io\"")) return import;
         import.path = path.text.substr(1, path.text.size() - 2); // without the quotes
+        import.path_location = path.location;
 
         if (match(TokenKind::As)) {
             const Token &alias = peek();
-            if (expect(TokenKind::Identifier, "a name after 'as'")) import.alias = alias.text;
+            if (expect(TokenKind::Identifier, "a name after 'as'")) {
+                import.alias = alias.text;
+                import.alias_location = alias.location;
+            }
         }
         expect_statement_end();
         return import;
@@ -452,7 +459,7 @@ namespace eliz {
             decl->type = parse_type(); // alias int = @i32
             if (!decl->type) return nullptr;
         } else if (check(TokenKind::Identifier)) {
-            auto target = parse_name(); // alias print = IO::println
+            auto target = parse_name(); // alias print = io::println
             if (!target) return nullptr;
             decl->target.reset(static_cast<ast::NameExpr *>(target.release())); // parse_name always makes a NameExpr
         } else {

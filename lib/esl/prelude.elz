@@ -1,0 +1,11 @@
+// What every file can use without an import. Turned off with #(no_prelude) in a file,
+// --no-prelude for a whole build, or prelude = false in eliz.toml.
+#(no_prelude)
+module prelude
+
+import "esl/io"
+
+pub alias print = io::print
+pub alias println = io::println
+pub alias eprint = io::eprint
+pub alias eprintln = io::eprintln

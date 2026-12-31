@@ -1,5 +1,4 @@
 // Interfaces
-import "ESL/IO"
 
 const PI @f64 = 3.141_592
 
@@ -24,7 +23,7 @@ extend Rect: Shape {
 
 // Works for any T that implements Shape
 funct<T: Shape> describe(shape @T) {
-    IO::println("a {s} with an area of {f}", shape.name(), shape.area())
+    println("a {shape.name()} with an area of {shape.area()}")
 }
 
 funct main() @i32 {

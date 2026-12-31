@@ -1,5 +1,4 @@
 // Variables, constants, types and literals
-import "ESL/IO"
 
 global counter @i32 = 0              // a mutable global: global, never var
 const PI @f64 = 3.141_592            // constants must have a value
@@ -20,7 +19,7 @@ funct main() @i32 {
     a += b                           // also -=, *=, /=
     counter = a * 2
 
-    IO::println("{d} {d} {d}", hex, bin, dec)
-    IO::println("{s} {d} {f}", name, counter, PI)
+    println("{hex} {bin} {dec}")
+    println("{name} {counter} {PI}")
     return 0
 }

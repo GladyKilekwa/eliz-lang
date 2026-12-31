@@ -1,0 +1,151 @@
+// Printing, written in Eliz. The one thing it borrows is `write`, which hands bytes to the
+// operating system; turning numbers into text and everything else happens here.
+#(no_prelude) // the prelude is built from this module, so it can't use the prelude
+module io
+
+// The system's own way to write bytes, from its C library: macOS and Linux have it, and so does
+// Windows through its C runtime. A program can't skip it on macOS: there, only the C library
+// may talk to the system directly.
+funct write(file @i32, bytes @*u8, count @u64) @i64;
+
+const STDOUT @i32 = 1
+const STDERR @i32 = 2
+
+pub funct print(text @str) {
+    write_all(STDOUT, text.ptr, text.len)
+}
+
+pub funct println(text @str) {
+    write_all(STDOUT, text.ptr, text.len)
+    write_all(STDOUT, "\n", 1)
+}
+
+// to the error output, which stays on screen when the normal output goes to a file
+pub funct eprint(text @str) {
+    write_all(STDERR, text.ptr, text.len)
+}
+
+pub funct eprintln(text @str) {
+    write_all(STDERR, text.ptr, text.len)
+    write_all(STDERR, "\n", 1)
+}
+
+pub funct print_int(n @i64) {
+    write_int(STDOUT, n)
+}
+
+pub funct print_uint(n @u64) {
+    write_uint(STDOUT, n, 1)
+}
+
+pub funct print_bool(value @bool) {
+    if value {
+        print("true")
+    } else {
+        print("false")
+    }
+}
+
+// x with the given number of decimals: print_float(3.14159, 2) prints 3.14
+pub funct print_float(x @f64, decimals @u32) {
+    write_float(STDOUT, x, decimals)
+}
+
+// write can take fewer bytes than it was given, such as when a pipe is full, so this keeps going
+funct write_all(file @i32, bytes @*u8, count @u64) {
+    var done @u64 = 0
+    while done < count {
+        const written = write(file, &bytes[done], count - done)
+        if written <= 0 {
+            return // the output was closed: there's nowhere left to write
+        }
+        done += @u64(written)
+    }
+}
+
+funct write_int(file @i32, n @i64) {
+    if n < 0 {
+        write_all(file, "-", 1)
+        // Counting down from 0 as a u64 wraps around to the number's size. Unlike -n, that also
+        // works for the smallest i64, which has no positive i64 to match it.
+        write_uint(file, 0 - @u64(n), 1)
+    } else {
+        write_uint(file, @u64(n), 1)
+    }
+}
+
+// n in base 10, with zeros in front up to min_digits: 5 with 2 is "05"
+funct write_uint(file @i32, n @u64, min_digits @u32) {
+    // the digits come out last first, so they're put in from the end of the buffer
+    var digits @[20]u8 // a u64 has at most 20 digits
+    var start @u64 = 20
+    var rest = n
+    var count @u32 = 0
+    while true {
+        start -= 1
+        digits[start] = @u8(rest % 10) + '0'
+        rest /= 10
+        count += 1
+
+        const finished = rest == 0 && count >= min_digits
+        if finished || start == 0 {
+            break
+        }
+    }
+    write_all(file, &digits[start], 20 - start)
+}
+
+funct write_float(file @i32, x @f64, decimals @u32) {
+    if x != x {
+        write_all(file, "nan", 3) // the only value that isn't equal to itself
+        return
+    }
+
+    var value = x
+    if value < 0.0 {
+        write_all(file, "-", 1)
+        value = -value
+    }
+    if value - value != 0.0 {
+        write_all(file, "inf", 3) // infinity minus infinity is nan; any other number gives 0
+        return
+    }
+
+    // Past what a u64 holds, it's written as 1.5e+20: made smaller than 10, counting the steps.
+    // Each step can lose a little precision; an exact method comes later.
+    var exponent @i64 = 0
+    if value >= 1_000_000_000_000_000_000.0 {
+        while value >= 10.0 {
+            value /= 10.0
+            exponent += 1
+        }
+    }
+
+    // the fraction as a whole number of decimals, rounded: 0.125 with 2 decimals is 13 hundredths
+    var places = decimals
+    if places > 18 {
+        places = 18 // 10 to the 19th wouldn't fit in a u64
+    }
+    var scale @f64 = 1.0
+    var i @u32 = 0
+    while i < places {
+        scale *= 10.0
+        i += 1
+    }
+    var whole = @u64(value)
+    var fraction = @u64((value - @f64(whole)) * scale + 0.5)
+    if @f64(fraction) >= scale {
+        whole += 1 // 0.999 with 2 decimals rounds up to 1.00
+        fraction = 0
+    }
+
+    write_uint(file, whole, 1)
+    if places > 0 {
+        write_all(file, ".", 1)
+        write_uint(file, fraction, places) // 5 hundredths is .05, not .5
+    }
+    if exponent > 0 {
+        write_all(file, "e+", 2)
+        write_int(file, exponent)
+    }
+}

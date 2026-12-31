@@ -72,6 +72,12 @@ file(GLOB_RECURSE ELIZ_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 add_executable(eliz ${ELIZ_SOURCES})
 
 target_include_directories(eliz PRIVATE src)
+
+# The standard library goes next to the binary, where `import "ESL/IO"` looks for it. Copied on
+# every build, so editing only lib/ still updates it.
+add_custom_target(eliz_lib ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/lib $<TARGET_FILE_DIR:eliz>/lib)
+add_dependencies(eliz eliz_lib)
 target_include_directories(eliz SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
 separate_arguments(_llvm_definitions NATIVE_COMMAND ${LLVM_DEFINITIONS})
 target_compile_definitions(eliz PRIVATE

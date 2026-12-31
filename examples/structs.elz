@@ -1,5 +1,4 @@
 // Structures and methods
-import "ESL/IO"
 
 struct Point {
     pub x @i32,                           // pub: visible to modules that import this one
@@ -30,6 +29,6 @@ funct main() @i32 {
     var o = Point::origin()
 
     a.move(10, 10)
-    IO::println("{d} {d} {d} {d}", a.sum(), b.sum(), c.sum(), o.sum())
+    println("{a.sum()} {b.sum()} {c.sum()} {o.sum()}")
     return 0
 }

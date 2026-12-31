@@ -5,25 +5,45 @@
 #include <format>
 
 namespace eliz::sema {
-    void Checker::check(const ast::File &file) {
-        Scope file_scope;
-        file_scope_ = &file_scope;
-        scope_ = &file_scope;
+    void Checker::check(std::span<const SourceUnit> units) {
+        // The prelude first: the scope of every file that uses it sits inside its pub names.
+        for (const auto &unit : units) {
+            if (!unit.is_prelude) continue;
+            const FileState &prelude = add_file(unit, nullptr);
+            for (const auto &decl : unit.ast->decls) {
+                if (!decl || !decl->is_pub) continue;
+                if (const Symbol *symbol = prelude.scope.find_here(decl->name)) prelude_scope_.declare(*symbol);
+            }
+        }
+        for (const auto &unit : units)
+            if (!unit.is_prelude) add_file(unit, uses_prelude(unit) ? &prelude_scope_ : nullptr);
 
-        // In passes, so nothing depends on the order of the file: a function can call one declared
-        // further down, and a struct can hold a struct declared after it.
-        declare_top_level(file);
+        for (auto &file : files_) bind_imports(file);
+        for (const auto &file : files_) warn_about_naming(*file.unit->ast);
 
-        for (const auto &decl : file.decls)
-            if (const auto *structure = ast::as<ast::StructDecl>(decl.get())) resolve_struct_fields(*structure);
+        // In passes, so nothing depends on the order of the files or of what's in them: a
+        // function can call one declared further down, and a struct can hold a struct declared
+        // in another file.
+        const auto in_every_file = [&](const auto &pass) {
+            for (auto &file : files_) {
+                const InFile in_file(*this, file);
+                for (const auto &decl : file.unit->ast->decls)
+                    if (decl) pass(*decl);
+            }
+        };
 
-        for (const auto &decl : file.decls)
-            if (const auto *alias = ast::as<ast::AliasDecl>(decl.get())) alias_type(*alias);
+        in_every_file([&](const ast::Decl &decl) {
+            if (const auto *structure = ast::as<ast::StructDecl>(&decl)) resolve_struct_fields(*structure);
+        });
 
-        for (const auto &decl : file.decls) {
-            if (const auto *function = ast::as<ast::FunctionDecl>(decl.get())) resolve_signature(*function, nullptr);
+        in_every_file([&](const ast::Decl &decl) {
+            if (const auto *alias = ast::as<ast::AliasDecl>(&decl); alias && alias->type) alias_type(*alias);
+        });
 
-            if (const auto *extend = ast::as<ast::ExtendDecl>(decl.get())) {
+        in_every_file([&](const ast::Decl &decl) {
+            if (const auto *function = ast::as<ast::FunctionDecl>(&decl)) resolve_signature(*function, nullptr);
+
+            if (const auto *extend = ast::as<ast::ExtendDecl>(&decl)) {
                 const Type *self_type = extend->type ? resolve_type(*extend->type) : types_.error();
                 if (extend->interface) resolve_type(*extend->interface);
                 for (const auto &function : extend->functions) {
@@ -33,31 +53,199 @@ namespace eliz::sema {
                 }
             }
 
-            if (const auto *interface = ast::as<ast::InterfaceDecl>(decl.get())) {
+            if (const auto *interface = ast::as<ast::InterfaceDecl>(&decl)) {
                 for (const auto &function : interface->functions)
                     if (function) resolve_signature(*function, types_.error()); // self's type depends on who implements it
             }
-        }
+        });
 
-        for (const auto &decl : file.decls)
-            if (const auto *structure = ast::as<ast::StructDecl>(decl.get())) check_contains_itself(*structure);
+        in_every_file([&](const ast::Decl &decl) {
+            if (const auto *structure = ast::as<ast::StructDecl>(&decl)) check_contains_itself(*structure);
+        });
 
-        for (const auto &decl : file.decls)
-            if (const auto *global = ast::as<ast::VarDecl>(decl.get())) global_type(*global);
+        in_every_file([&](const ast::Decl &decl) {
+            if (const auto *global = ast::as<ast::VarDecl>(&decl)) global_type(*global);
+            if (const auto *alias = ast::as<ast::AliasDecl>(&decl); alias && alias->target) alias_value(*alias);
+        });
 
-        for (const auto &decl : file.decls) {
-            if (const auto *function = ast::as<ast::FunctionDecl>(decl.get())) check_function(*function);
+        in_every_file([&](const ast::Decl &decl) {
+            if (const auto *function = ast::as<ast::FunctionDecl>(&decl)) check_function(*function);
 
-            if (const auto *extend = ast::as<ast::ExtendDecl>(decl.get()))
+            if (const auto *extend = ast::as<ast::ExtendDecl>(&decl))
                 for (const auto &function : extend->functions)
                     if (function) check_function(*function);
+        });
+    }
 
-            if (const auto *alias = ast::as<ast::AliasDecl>(decl.get()); alias && alias->target)
-                check_name(*alias->target); // alias add2 = Math::add
+    // ---- files and modules ------------------------------------------------------------------
+
+    Checker::InFile::InFile(Checker &checker, FileState &file)
+        : checker_(checker), outer_file_(checker.file_), outer_scope_(checker.scope_) {
+        checker.file_ = &file;
+        checker.scope_ = &file.scope;
+    }
+
+    Checker::InFile::~InFile() {
+        checker_.file_ = outer_file_;
+        checker_.scope_ = outer_scope_;
+    }
+
+    Checker::FileState &Checker::add_file(const SourceUnit &unit, const Scope *parent) {
+        FileState &file = files_.emplace_back(FileState{.unit = &unit, .scope = Scope(parent)});
+        file_states_[unit.ast] = &file;
+
+        const InFile in_file(*this, file);
+        declare_top_level(*unit.ast);
+        return file;
+    }
+
+    // every file but the prelude itself, unless it says #(no_prelude) before its module line
+    bool Checker::uses_prelude(const SourceUnit &unit) const {
+        if (unit.is_prelude) return false;
+        for (const auto &attribute : unit.ast->attributes)
+            if (attribute.name == "no_prelude") return false;
+        return true;
+    }
+
+    void Checker::bind_imports(FileState &file) {
+        const auto &imports = file.unit->ast->imports;
+        for (std::size_t i = 0; i < imports.size(); ++i) {
+            const ast::Import &import = imports[i];
+            const ast::File *target = i < file.unit->imports.size() ? file.unit->imports[i] : nullptr;
+            const auto state = target ? file_states_.find(target) : file_states_.end();
+
+            // not found, or it had errors of its own: both already reported
+            if (state == file_states_.end()) {
+                file.has_failed_import = true;
+                if (!import.alias.empty()) file.imports[import.alias].failed = true;
+                continue;
+            }
+
+            // import "./shapes" as geo: written geo:: here, whatever the module calls itself
+            const std::string_view name = import.alias.empty() ? target->module_name : import.alias;
+            auto &module = file.imports[name];
+            if (std::ranges::find(module.files, state->second) == module.files.end()) module.files.push_back(state->second);
+        }
+    }
+
+    // modules are snake_case and types PascalCase, so io::println and Point::origin can be told apart
+    void Checker::warn_about_naming(const ast::File &file) {
+        if (!file.module_name.empty() && !is_snake_case(file.module_name)) {
+            const std::string better = to_snake_case(file.module_name);
+            diags_.report(Diagnostic::warning("naming", "module names are snake_case")
+                              .primary(file.module_location, std::format("this would be '{}'", better))
+                              .because("then a module, as in io::println, never looks like a type, as in Point::origin")
+                              .suggest(std::format("rename it, and write {}:: where it's used", better),
+                                       {{file.module_location, better}}));
         }
 
-        scope_ = nullptr; // file_scope dies here
-        file_scope_ = nullptr;
+        for (const auto &decl : file.decls) {
+            const bool is_type = decl && (decl->kind == ast::Decl::Kind::Struct || decl->kind == ast::Decl::Kind::Interface);
+            if (!is_type || is_pascal_case(decl->name)) continue;
+
+            const std::string better = to_pascal_case(decl->name);
+            diags_.report(Diagnostic::warning("naming", "type names are PascalCase")
+                              .primary(decl->name_location, std::format("this would be '{}'", better))
+                              .suggest("rename it, and where it's used", {{decl->name_location, better}}));
+        }
+    }
+
+    Checker::FileState &Checker::owner_of(const ast::Decl &decl) {
+        const auto found = owners_.find(&decl);
+        return found != owners_.end() ? *found->second : *file_;
+    }
+
+    bool Checker::is_in_this_file(const ast::Decl &decl) {
+        return &owner_of(decl) == file_;
+    }
+
+    // geometry.elz:12, for messages about a declaration in another file
+    std::string Checker::where_declared(const ast::Decl &decl) {
+        return std::format("{}:{}", decl.name_location.file, decl.name_location.line);
+    }
+
+    Checker::ModuleMember Checker::find_in_module(std::string_view module, std::string_view member, SourceLocation at) {
+        const auto found = file_->imports.find(module);
+        if (found == file_->imports.end()) return {.is_module = false};
+        const ImportedModule &imported = found->second;
+        if (imported.failed) return {.is_module = true}; // its file couldn't be loaded
+
+        // the module's files each have their own names; together they make the module
+        const Symbol *match = nullptr;
+        const Symbol *hidden = nullptr; // one that's there, but not pub
+        for (const FileState *file : imported.files) {
+            const Symbol *symbol = file->scope.find_here(member);
+            if (!symbol) continue;
+            if (!symbol->decl || !symbol->decl->is_pub) {
+                hidden = symbol;
+                continue;
+            }
+            if (match) {
+                diags_.report(Diagnostic::error("ambiguous-name", std::format("'{}::{}' could mean two things", module, member))
+                                  .primary(at)
+                                  .because(std::format("both {} and {} declare a pub '{}' in module {}",
+                                                       where_declared(*match->decl), where_declared(*symbol->decl), member,
+                                                       module)));
+                return {.is_module = true};
+            }
+            match = symbol;
+        }
+        if (match) return {.is_module = true, .symbol = match};
+
+        if (hidden) {
+            diags_.report(Diagnostic::error("private-name", std::format("'{}' isn't pub, so only its own file can use it", member))
+                              .primary(at)
+                              .because(std::format("it's declared without pub at {}", where_declared(*hidden->decl)))
+                              .suggest(std::format("if other files should use it, write pub in front of its declaration")));
+            return {.is_module = true};
+        }
+
+        auto unknown = Diagnostic::error("unknown-name", std::format("'{}' has no pub '{}'", module, member)).primary(at);
+        const auto is_pub = [](const Symbol &symbol) { return symbol.decl && symbol.decl->is_pub; };
+        for (const FileState *file : imported.files) {
+            if (const Symbol *close = file->scope.closest_here(member, is_pub)) {
+                if (at.length > 0)
+                    unknown.suggest(std::format("did you mean '{}'?", close->name),
+                                    {{at, std::format("{}::{}", module, close->name)}});
+                break;
+            }
+        }
+        diags_.report(std::move(unknown));
+        return {.is_module = true};
+    }
+
+    void Checker::report_unknown_module(std::string_view module, SourceLocation at) {
+        if (file_->has_failed_import) return; // most likely the import that wasn't found
+
+        auto error = Diagnostic::error("unknown-module", std::format("'{}' isn't a type or an imported module", module))
+                         .primary(at);
+
+        // a misspelt import or type: the closest of either
+        std::string_view closest;
+        std::size_t best = max_typo_distance(module) + 1;
+        for (const auto &[name, imported] : file_->imports) {
+            // IO for io is the likeliest mistake of all, so a difference only in case comes first
+            const bool same_but_case = to_lower(module) == to_lower(name);
+            const std::size_t distance = same_but_case ? 0 : edit_distance(module, name);
+            if (distance < best) {
+                best = distance;
+                closest = name;
+            }
+        }
+        const auto is_type = [](const Symbol &symbol) {
+            return symbol.kind == Symbol::Kind::Struct || symbol.kind == Symbol::Kind::Alias;
+        };
+        if (const Symbol *type = scope_->closest(module, is_type);
+            type && edit_distance(module, type->name) < best)
+            closest = type->name;
+
+        if (!closest.empty()) {
+            error.suggest(std::format("did you mean '{}'?", closest), {{at, std::string(closest)}});
+        } else {
+            error.suggest(std::format("import it at the top of the file, as in import \"./{}\" or import \"esl/{}\"",
+                                      module, module));
+        }
+        diags_.report(std::move(error));
     }
 
     // ---- names ------------------------------------------------------------------------------
@@ -103,8 +291,14 @@ namespace eliz::sema {
                 case ast::Decl::Kind::Interface: kind = Symbol::Kind::Interface; break;
                 case ast::Decl::Kind::Alias: kind = Symbol::Kind::Alias; break;
                 case ast::Decl::Kind::Var: kind = Symbol::Kind::Global; break;
-                case ast::Decl::Kind::Extend: continue; // adds methods to a type; declares no name
+                case ast::Decl::Kind::Extend: kind = Symbol::Kind::Function; break; // skipped below
             }
+            owners_[decl.get()] = file_;
+            if (const auto *extend = ast::as<ast::ExtendDecl>(decl.get()))
+                for (const auto &function : extend->functions)
+                    if (function) owners_[function.get()] = file_; // methods, for privacy
+            if (decl->kind == ast::Decl::Kind::Extend) continue; // adds methods to a type; declares no name
+
             const auto *global = ast::as<ast::VarDecl>(decl.get());
             const bool is_const = global && global->variable.is_const;
             declare(*scope_, Symbol{.kind = kind,
@@ -230,17 +424,35 @@ namespace eliz::sema {
             return types_.error();
         }
 
-        // an alias means the same wherever it's used, so it's resolved among the top-level names
-        Scope *outer = scope_;
-        scope_ = file_scope_;
+        // an alias means the same wherever it's used, so it's resolved among its own file's names
+        const InFile in_owner(*this, owner_of(alias));
         aliases_being_resolved_.insert(&alias);
 
         const Type *type = types_.error();
         if (alias.type) type = resolve_type(*alias.type);
 
         aliases_being_resolved_.erase(&alias);
-        scope_ = outer;
+        decl_types_[&alias] = type;
+        return type;
+    }
 
+    const Type *Checker::alias_value(const ast::AliasDecl &alias) {
+        const auto known = decl_types_.find(&alias);
+        if (known != decl_types_.end()) return known->second;
+
+        if (aliases_being_resolved_.contains(&alias)) {
+            diags_.report(Diagnostic::error("alias-cycle", std::format("'{}' is defined in terms of itself", alias.name))
+                              .primary(alias.name_location)
+                              .because("following the aliases leads back here, so they never reach a function"));
+            return types_.error();
+        }
+
+        const InFile in_owner(*this, owner_of(alias));
+        aliases_being_resolved_.insert(&alias);
+
+        const Type *type = alias.target ? check_expression(*alias.target) : types_.error();
+
+        aliases_being_resolved_.erase(&alias);
         decl_types_[&alias] = type;
         return type;
     }
@@ -290,7 +502,20 @@ namespace eliz::sema {
 
         if (named.path.size() > 1) {
             const Symbol *owner = scope_->find(named.path[0]);
-            if (!owner) return types_.error(); // most likely a module: those come with imports
+            if (!owner) {
+                // geometry::Vec2: a type from a module
+                const SourceLocation module_at{.file = named.location.file,
+                                               .line = named.location.line,
+                                               .column = named.location.column,
+                                               .length = static_cast<std::uint32_t>(named.path[0].size())};
+                const ModuleMember member = find_in_module(named.path[0], named.path[1], named.location);
+                if (!member.is_module) {
+                    report_unknown_module(named.path[0], module_at);
+                    return types_.error();
+                }
+                if (!member.symbol || named.path.size() > 2) return types_.error();
+                return type_named_by(*member.symbol, named);
+            }
 
             diags_.report(Diagnostic::error("not-a-type", std::format("'{}::{}' isn't a type", named.path[0], named.path[1]))
                               .primary(named.location)
@@ -307,15 +532,18 @@ namespace eliz::sema {
             report_unknown_type(named);
             return types_.error();
         }
+        return type_named_by(*symbol, named);
+    }
 
-        switch (symbol->kind) {
+    const Type *Checker::type_named_by(const Symbol &symbol, const ast::NamedType &named) {
+        switch (symbol.kind) {
             case Symbol::Kind::Struct: {
-                const auto *decl = ast::as<ast::StructDecl>(symbol->decl);
+                const auto *decl = ast::as<ast::StructDecl>(symbol.decl);
                 if (!decl->generic_params.empty()) return types_.error(); // generics come later
                 return struct_types_.at(decl);
             }
             case Symbol::Kind::Alias: {
-                const auto *alias = ast::as<ast::AliasDecl>(symbol->decl);
+                const auto *alias = ast::as<ast::AliasDecl>(symbol.decl);
                 if (!alias->type) break; // alias print = io::println names a function
                 return alias_type(*alias);
             }
@@ -328,7 +556,7 @@ namespace eliz::sema {
             case Symbol::Kind::Function:
                 break;
         }
-        report_not_a_type(named, *symbol);
+        report_not_a_type(named, symbol);
         return types_.error();
     }
 
@@ -408,9 +636,8 @@ namespace eliz::sema {
             return types_.error();
         }
 
-        // a global's value is checked among the top-level names, wherever it's first needed from
-        Scope *outer = scope_;
-        scope_ = file_scope_;
+        // a global's value is checked among its own file's names, wherever it's first needed from
+        const InFile in_owner(*this, owner_of(global));
         globals_being_resolved_.insert(&global);
 
         const auto &variable = global.variable;
@@ -423,7 +650,6 @@ namespace eliz::sema {
         if (!type) type = types_.error(); // the parser already said it needs a type or a value
 
         globals_being_resolved_.erase(&global);
-        scope_ = outer;
 
         decl_types_[&global] = type;
         return type;
@@ -841,13 +1067,7 @@ namespace eliz::sema {
         for (const auto &arg : name.generic_args)
             if (arg) resolve_type(*arg); // max!<i32>
 
-        // Point::origin names a function of a type. Anything else with :: is inside a module, and
-        // those come with imports.
-        if (name.path.size() == 2) {
-            const Symbol *owner = scope_->find(name.path[0]);
-            if (owner) return check_type_path(name, *owner);
-        }
-        if (name.path.size() != 1) return types_.error();
+        if (name.path.size() > 1) return check_qualified_name(name);
 
         const std::string_view text = name.path[0];
         bool outside_lambda = false;
@@ -864,33 +1084,60 @@ namespace eliz::sema {
             return types_.error();
         }
 
-        switch (symbol->kind) {
+        return value_of(*symbol, name, outside_lambda);
+    }
+
+    const Type *Checker::check_qualified_name(const ast::NameExpr &name) {
+        const auto &path = name.path;
+
+        // Point::origin: a function of a type declared here
+        if (const Symbol *owner = scope_->find(path[0])) {
+            if (path.size() == 2) return check_type_path(name, *owner, path[1]);
+            return types_.error();
+        }
+
+        // io::println, and geometry::Vec2::new: from a module this file imports
+        const ModuleMember member = find_in_module(path[0], path[1], name.span);
+        if (!member.is_module) {
+            report_unknown_module(path[0], name.location);
+            return types_.error();
+        }
+        if (!member.symbol) return types_.error();
+        if (path.size() == 2) return value_of(*member.symbol, name, false);
+        if (path.size() == 3) return check_type_path(name, *member.symbol, path[2]);
+        return types_.error();
+    }
+
+    // What a name means when it's used as a value
+    const Type *Checker::value_of(const Symbol &symbol, const ast::NameExpr &name, bool outside_lambda) {
+        const std::string_view text = symbol.name;
+        switch (symbol.kind) {
             case Symbol::Kind::Variable:
             case Symbol::Kind::Parameter:
                 if (outside_lambda) {
                     diags_.report(Diagnostic::error("lambda-capture",
                                                     std::format("a lambda can't use '{}' from the code around it", text))
                                       .primary(name.location)
-                                      .related(symbol->location, "declared outside the lambda")
+                                      .related(symbol.location, "declared outside the lambda")
                                       .because("lambdas are plain functions for now: they can only use their own "
                                                "parameters, globals and other functions")
                                       .suggest(std::format("pass '{}' in as a parameter", text)));
                     return types_.error();
                 }
-                return symbol->type;
+                return symbol.type;
             case Symbol::Kind::Global:
-                return global_type(*ast::as<ast::VarDecl>(symbol->decl));
+                return global_type(*ast::as<ast::VarDecl>(symbol.decl));
             case Symbol::Kind::Function:
-                return decl_types_.at(symbol->decl);
+                return decl_types_.at(symbol.decl);
             case Symbol::Kind::Alias:
-                if (!ast::as<ast::AliasDecl>(symbol->decl)->type) return types_.error(); // aliases of functions come with modules
+                if (const auto *alias = ast::as<ast::AliasDecl>(symbol.decl); !alias->type) return alias_value(*alias);
                 [[fallthrough]];
             case Symbol::Kind::Struct:
             case Symbol::Kind::Interface:
             case Symbol::Kind::TypeParameter:
                 diags_.report(Diagnostic::error("type-as-value", std::format("'{}' is a type, not a value", text))
                                   .primary(name.location)
-                                  .related(symbol->location, "declared here")
+                                  .related(symbol.location, "declared here")
                                   .suggest(std::format("to make one, write @{}(...) or @{} {{ ... }}", text, text)));
                 return types_.error();
         }
@@ -1159,9 +1406,20 @@ namespace eliz::sema {
         // p.x works the same when p is a pointer to the struct
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
 
-        if (owner->kind == Type::Kind::Struct)
-            for (const auto &field : static_cast<const StructType *>(owner)->fields)
-                if (field.name == member.member) return field.type;
+        if (owner->kind == Type::Kind::Struct) {
+            const auto &structure = static_cast<const StructType &>(*owner);
+            for (const auto &field : structure.fields) {
+                if (field.name != member.member) continue;
+                if (!field.is_pub && !is_in_this_file(structure.decl)) {
+                    diags_.report(Diagnostic::error("private-field", std::format("'{}' isn't pub, so only {} can use it",
+                                                                                 field.name, structure.decl.name_location.file))
+                                      .primary(member.member_location)
+                                      .because(std::format("the field is declared without pub at {}:{}",
+                                                           field.location.file, field.location.line)));
+                }
+                return field.type;
+            }
+        }
 
         if (member.member == "len" && has_len(owner)) return types_.builtin("u64");
         if (member.member == "ptr" && owner->kind == Type::Kind::Str) return types_.pointer_to(types_.builtin("u8"));
@@ -1229,6 +1487,7 @@ namespace eliz::sema {
                                            const ast::FunctionDecl &method) {
         const auto *function = static_cast<const FunctionType *>(decl_types_.at(&method));
         const Type *owner = object->kind == Type::Kind::Pointer ? static_cast<const PointerType *>(object)->pointee : object;
+        check_method_is_visible(method, member.member_location);
 
         // Point::origin() belongs to the type: there's no value for self
         if (!has_self(method)) {
@@ -1271,9 +1530,7 @@ namespace eliz::sema {
     }
 
     // Point::origin and Point::sum: a function in the type's extend blocks
-    const Type *Checker::check_type_path(const ast::NameExpr &name, const Symbol &owner) {
-        const std::string_view function = name.path[1];
-
+    const Type *Checker::check_type_path(const ast::NameExpr &name, const Symbol &owner, std::string_view function) {
         const Type *type = nullptr;
         switch (owner.kind) {
             case Symbol::Kind::Struct: {
@@ -1309,7 +1566,10 @@ namespace eliz::sema {
         }
         if (is_error(type)) return type;
 
-        if (const ast::FunctionDecl *method = find_method(type, function)) return decl_types_.at(method);
+        if (const ast::FunctionDecl *method = find_method(type, function)) {
+            check_method_is_visible(*method, name.span);
+            return decl_types_.at(method);
+        }
 
         auto error = Diagnostic::error("unknown-member", std::format("'{}' has no function '{}'", to_string(*type), function))
                          .primary(name.span);
@@ -1332,10 +1592,32 @@ namespace eliz::sema {
             if (closest)
                 error.related(closest->name_location, std::format("'{}' is declared here", closest->name))
                     .suggest(std::format("did you mean '{}'?", closest->name),
-                             {{name.span, std::format("{}::{}", name.path[0], closest->name)}});
+                             {{name.span, std::format("{}::{}", owner.name, closest->name)}});
         }
         diags_.report(std::move(error));
         return types_.error();
+    }
+
+    // A struct with a field this file can't see can only be built in its own file; elsewhere it's
+    // made through a function that file provides, so the hidden field can't be set to anything.
+    void Checker::check_can_build(const StructType &type, SourceLocation at) {
+        if (is_in_this_file(type.decl)) return;
+        for (const auto &field : type.fields) {
+            if (field.is_pub) continue;
+            diags_.report(Diagnostic::error("private-field", std::format("'{}' can't be built here", type.decl.name))
+                              .primary(at)
+                              .because(std::format("its field '{}' isn't pub, so only {} can build one directly", field.name,
+                                                   type.decl.name_location.file))
+                              .suggest("make one with a function its module provides"));
+            return;
+        }
+    }
+
+    void Checker::check_method_is_visible(const ast::FunctionDecl &method, SourceLocation at) {
+        if (method.is_pub || is_in_this_file(method)) return;
+        diags_.report(Diagnostic::error("private-name", std::format("'{}' isn't pub, so only its own file can use it", method.name))
+                          .primary(at)
+                          .because(std::format("it's declared without pub at {}", where_declared(method))));
     }
 
     const Type *Checker::check_index(const ast::IndexExpr &index) {
@@ -1454,6 +1736,7 @@ namespace eliz::sema {
         }
 
         if (type->kind == Type::Kind::Struct) {
+            check_can_build(static_cast<const StructType &>(*type), construct.span);
             const auto &fields = static_cast<const StructType *>(type)->fields;
             if (construct.args.size() != fields.size()) {
                 wrong_count(fields.size());
@@ -1507,6 +1790,7 @@ namespace eliz::sema {
         }
 
         if (type->kind == Type::Kind::Struct) {
+            check_can_build(static_cast<const StructType &>(*type), list.span);
             const auto &fields = static_cast<const StructType *>(type)->fields;
             const bool by_name = !list.elements.empty() && !list.elements[0].field.empty();
             std::unordered_set<std::string_view> given;

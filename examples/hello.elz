@@ -1,7 +1,6 @@
 // Hello world in Eliz
-import "ESL/IO"
 
 funct main() @i32 {
-    IO::println("Hello, world!")
+    println("Hello, world!")
     return 0
 }

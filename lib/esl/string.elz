@@ -1,0 +1,3 @@
+// Working with text. Its functions come with the standard library.
+#(no_prelude)
+module string

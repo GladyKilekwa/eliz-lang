@@ -1,5 +1,5 @@
 // A module for modules.elz to import. Only pub names are visible outside it.
-module Geometry
+module geometry
 
 pub struct Vec2 {
     pub x @f64,

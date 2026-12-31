@@ -1,6 +1,7 @@
 #include "String.h"
 
 #include <algorithm>
+#include <cctype>
 #include <vector>
 
 namespace eliz {
@@ -35,5 +36,56 @@ namespace eliz {
         const std::size_t third = std::max<std::size_t>(1, name.size() / 3);
         if (third >= name.size()) return 0;
         return third;
+    }
+
+    std::string to_pascal_case(std::string_view text) {
+        std::string result;
+        bool start_of_word = true;
+        for (const char c : text) {
+            if (c == '-' || c == '_') {
+                start_of_word = true;
+                continue;
+            }
+            result += start_of_word ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+            start_of_word = false;
+        }
+        return result;
+    }
+
+    std::string to_snake_case(std::string_view text) {
+        const auto is_upper = [](char c) { return std::isupper(static_cast<unsigned char>(c)) != 0; };
+        const auto is_lower_or_digit = [](char c) {
+            return std::islower(static_cast<unsigned char>(c)) != 0 || std::isdigit(static_cast<unsigned char>(c)) != 0;
+        };
+
+        std::string result;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            const char c = text[i];
+            if (c == '-') {
+                result += '_';
+                continue;
+            }
+            // a new word starts at a capital after a small letter (myFile), or at the last capital
+            // of a run that's followed by a small letter (the C of HTTPClient)
+            const bool after_small = i > 0 && is_lower_or_digit(text[i - 1]);
+            const bool ends_run = i > 0 && is_upper(text[i - 1]) && i + 1 < text.size() && is_lower_or_digit(text[i + 1]);
+            if (is_upper(c) && (after_small || ends_run) && !result.empty() && result.back() != '_') result += '_';
+            result += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return result;
+    }
+
+    bool is_pascal_case(std::string_view name) {
+        if (name.empty() || !std::isupper(static_cast<unsigned char>(name[0]))) return false;
+        return name.find('_') == std::string_view::npos;
+    }
+
+    bool is_snake_case(std::string_view name) {
+        if (name.empty() || !std::islower(static_cast<unsigned char>(name[0]))) return false;
+        for (const char c : name) {
+            const bool allowed = std::islower(static_cast<unsigned char>(c)) || std::isdigit(static_cast<unsigned char>(c)) || c == '_';
+            if (!allowed) return false;
+        }
+        return true;
     }
 }
