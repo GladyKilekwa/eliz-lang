@@ -1,0 +1,24 @@
+╭─ [warning] 1/2  'result' is never used [never-used]                           unused.elz:4:11
+│
+│ 4 │     const result = save()
+│   │           ━━━━━━
+│
+╰ try: call it _ if it's there on purpose, or remove it
+  4 │ -     const result = save()
+    │             ^^^^^^
+  4 │ +     const _ = save()
+    │             ^
+
+
+╭─ [warning] 2/2  'first' is never used [never-used]                            unused.elz:8:10
+│
+│ 8 │     var (first, second) = (1, 2)
+│   │          ━━━━━
+│
+╰ try: call it _ if it's there on purpose, or remove it
+  8 │ -     var (first, second) = (1, 2)
+    │            ^^^^^
+  8 │ +     var (_, second) = (1, 2)
+    │            ^
+
+▲ built with 2 warnings

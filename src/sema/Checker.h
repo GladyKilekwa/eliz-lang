@@ -509,6 +509,7 @@ namespace eliz::sema {
         };
         Body body_;
         std::unordered_set<const ast::Variable *> warned_unchanged_;
+        std::unordered_set<const ast::Variable *> used_; // locals read anywhere, lambdas included
 
         // const label @str, given its value later: whether it's set at the point being checked
         struct Late {

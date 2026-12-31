@@ -1,0 +1,14 @@
+funct save() @i32 = 3
+
+funct main() {
+    const result = save()
+    const _ = save()
+    const _ = save()
+    const _kept = save()
+    var (first, second) = (1, 2)
+    println(f"{second}")
+    const shown = 5
+    const show = funct() = println(f"{shown}")
+    show()
+    for i in 0..3 { }
+}

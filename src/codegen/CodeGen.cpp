@@ -536,6 +536,10 @@ namespace eliz::codegen {
         // the value first: in var x = x + 1, the x on the right is the one from outside
         llvm::Value *value = variable.value ? emit_value_as(*variable.value, type) : llvm::Constant::getNullValue(lowered);
         builder_.CreateStore(value, address);
+        if (ast::is_skipped(variable)) { // const _ = save(): dropped straight away
+            if (checker_.needs_drop(&type)) drop(address, type);
+            return;
+        }
         declare_local(variable.name, address, &type);
         if (checker_.needs_drop(&type)) current_->scopes.back().cleanups.push_back(Cleanup{.address = address, .type = &type});
     }

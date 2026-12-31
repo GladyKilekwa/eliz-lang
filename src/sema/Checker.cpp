@@ -929,7 +929,8 @@ namespace eliz::sema {
             case ast::Stmt::Kind::Var: {
                 const auto &variable = ast::as<ast::VarStmt>(&stmt)->variable;
                 check_variable(variable);
-                if (!variable.is_const && variable.value && !body_.in_typeof) body_.vars.emplace_back(&variable, stmt.location);
+                if (!variable.is_const && variable.value && !body_.in_typeof && !ast::is_skipped(variable))
+                    body_.vars.emplace_back(&variable, stmt.location);
                 break;
             }
             case ast::Stmt::Kind::Assign:
@@ -1005,6 +1006,7 @@ namespace eliz::sema {
 
         const bool is_literal = !variable.value || variable.value->kind == ast::Expr::Kind::String ||
                                 variable.value->kind == ast::Expr::Kind::Construct;
+        if (ast::is_skipped(variable)) return; // const _ = save(): only what it does matters, and the value goes straight away
         body_.locals[&variable] = Body::Local{.loop_depth = body_.loop_depth, .may_own = !is_literal, .reads = {}};
         const bool is_late = variable.is_const && !variable.value;
         declare_local(Symbol{.kind = Symbol::Kind::Variable,
@@ -1737,6 +1739,7 @@ namespace eliz::sema {
         switch (symbol.kind) {
             case Symbol::Kind::Variable:
             case Symbol::Kind::Parameter:
+                if (symbol.variable) used_.insert(symbol.variable);
                 if (outside_lambda) return capture(symbol, name);
                 if (symbol.is_late && !body_.in_typeof) check_late_read(symbol, name);
                 if (symbol.variable && !body_.in_typeof) {
@@ -2417,6 +2420,14 @@ namespace eliz::sema {
             if (const auto *member = ast::as<ast::MemberExpr>(part)) {
                 path = "." + std::string(member->member) + path;
                 part = member->object.get();
+            } else if (const auto *index = ast::as<ast::IndexExpr>(part)) {
+                // args[1] or row[i]; anything longer inside the [] isn't worth spelling out
+                const auto *number = ast::as<ast::IntegerExpr>(index->index.get());
+                const auto *name = ast::as<ast::NameExpr>(index->index.get());
+                if (number) path = std::format("[{}]", number->text) + path;
+                else if (name && name->path.size() == 1) path = std::format("[{}]", name->path[0]) + path;
+                else return "";
+                part = index->object.get();
             } else if (const auto *name = ast::as<ast::NameExpr>(part); name && name->path.size() == 1) {
                 return std::string(name->path[0]) + path;
             } else {
@@ -3389,7 +3400,24 @@ namespace eliz::sema {
 
     // var total = 0 that never changes: const says so, and keeps it from changing by mistake
     void Checker::warn_unchanged_vars() {
+        // the order they're written in, so the warnings are too
+        std::vector<const ast::Variable *> unused;
+        for (const auto &[variable, local] : body_.locals)
+            if (!used_.contains(variable) && !variable->name.starts_with('_')) unused.push_back(variable);
+        std::ranges::sort(unused, [](const ast::Variable *a, const ast::Variable *b) {
+            return std::pair(a->name_location.line, a->name_location.column) < std::pair(b->name_location.line, b->name_location.column);
+        });
+        for (const ast::Variable *variable : unused) {
+            if (!warned_unchanged_.insert(variable).second) continue;
+            SourceLocation name = variable->name_location;
+            name.length = static_cast<std::uint32_t>(variable->name.size());
+            diags_.report(Diagnostic::warning("never-used", std::format("'{}' is never used", variable->name))
+                              .primary(variable->name_location)
+                              .suggest("call it _ if it's there on purpose, or remove it", {Edit{name, "_"}}));
+        }
+
         for (const auto &[variable, keyword] : body_.vars) {
+            if (!used_.contains(variable)) continue; // never used says enough
             // a generic body is checked once for each set of types, but warned about once
             if (body_.changed.contains(variable) || !warned_unchanged_.insert(variable).second) continue;
             SourceLocation var = keyword;

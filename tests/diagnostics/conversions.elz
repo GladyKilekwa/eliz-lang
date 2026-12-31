@@ -7,11 +7,11 @@ funct main() @i32 {
     const byte @u8 = 200
     const single @f32 = 1.5
     const big = takes_wide(small)
-    const wider = takes_wide(byte)
-    const exact = takes_double(single)
-    const counted = takes_double(small)
-    const lost = takes_small(small)
-    const sign @u64 = small
-    const rounded @f32 = big
+    const _wider = takes_wide(byte)
+    const _exact = takes_double(single)
+    const _counted = takes_double(small)
+    const _lost = takes_small(small)
+    const _sign @u64 = small
+    const _rounded @f32 = big
     return 0
 }
