@@ -127,6 +127,21 @@ namespace eliz::ast {
             using Child = std::function<void(bool last)>;
             std::string prefix_;
 
+            // in quotes, with quotes, backslashes and line breaks escaped (std::format's {:?} isn't in GCC 14)
+            static std::string quoted(std::string_view text) {
+                std::string out = "\"";
+                for (const char c : text) {
+                    switch (c) {
+                        case '"': out += "\\\""; break;
+                        case '\\': out += "\\\\"; break;
+                        case '\n': out += "\\n"; break;
+                        case '\t': out += "\\t"; break;
+                        default: out += c;
+                    }
+                }
+                return out + "\"";
+            }
+
             void print_children(const std::vector<Child> &children) {
                 for (std::size_t i = 0; i < children.size(); i++) children[i](i + 1 == children.size());
             }
@@ -179,7 +194,6 @@ namespace eliz::ast {
                     case Decl::Kind::Enum: {
                         const auto &e = *as<EnumDecl>(d);
                         for (const auto &member : e.members) {
-                            // the text is made out here: inside the lambda, Clang with libstdc++ refuses std::format
                             const std::string tag = std::format("{} = ", member.name);
                             if (member.value) children.push_back([&, tag](bool l) { expr(member.value.get(), l, tag); });
                             else children.push_back([&](bool l) { node(l, std::string(member.name)); });
@@ -403,7 +417,7 @@ namespace eliz::ast {
                         std::vector<Child> children;
                         for (const auto &part : as<FormatExpr>(e)->parts) {
                             if (!part.value) {
-                                const std::string text = std::format("Text {:?}", part.text);
+                                const std::string text = "Text " + quoted(part.text);
                                 children.push_back([&, text](bool l) { node(l, text); });
                                 continue;
                             }

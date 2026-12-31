@@ -43,10 +43,11 @@ frame([[{"jsonrpc":"2.0","method":"exit"}]] input)
 set(input_file ${CMAKE_CURRENT_BINARY_DIR}/${name}.lsp-input)
 file(WRITE ${input_file} "${input}")
 
-execute_process(COMMAND ${ELIZ} lsp INPUT_FILE ${input_file} OUTPUT_VARIABLE replies RESULT_VARIABLE result)
+execute_process(COMMAND ${ELIZ} lsp INPUT_FILE ${input_file} OUTPUT_VARIABLE replies ERROR_VARIABLE errors
+    RESULT_VARIABLE result)
 file(REMOVE ${input_file})
 if(NOT result EQUAL 0)
-    message(FATAL_ERROR "eliz lsp exited with ${result}")
+    message(FATAL_ERROR "eliz lsp exited with ${result}, having replied:\n${replies}\n${errors}")
 endif()
 
 # execute_process may turn the headers' \r\n into \n; a JSON body never holds a raw \r
