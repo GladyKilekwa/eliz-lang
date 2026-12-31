@@ -41,6 +41,13 @@ namespace eliz::sema {
         const Instance *instance;
     };
 
+    // One part's method, for a call on a union whose every part has it
+    struct PartMethod {
+        const ast::FunctionDecl *method;
+        const Instance *instance; // for a generic struct
+        const FunctionType *type;
+    };
+
     // funct to_text(self) @str, which says how a struct looks in an f-string
     struct TextMethod {
         const ast::FunctionDecl *method;
@@ -64,6 +71,8 @@ namespace eliz::sema {
         std::unordered_map<const ast::NameExpr *, const Instance *> instances_called; // max(3, 9) is max<i32>
         std::unordered_map<const ast::CallExpr *, const Instance *> method_instances; // p.swap() on a Pair<i32, f64>
         std::unordered_map<const ast::ForStmt *, LoopSource> loop_sources; // for x in names, through names.all()
+        // s.area() on a Circle | Rect: each part's own area, in the union's order
+        std::unordered_map<const ast::CallExpr *, std::vector<PartMethod>> union_calls;
         std::unordered_map<const ast::Expr *, Store> stores; // a variable, field or element stored elsewhere
         // new values that own memory and aren't stored anywhere: dropped after their statement
         std::unordered_set<const ast::Expr *> temporaries;
@@ -108,6 +117,7 @@ namespace eliz::sema {
         LoopTypes loop_types(const ast::ForStmt &loop, const Instance *in = nullptr) const;
         std::optional<LoopSource> loop_source(const ast::ForStmt &loop, const Instance *in = nullptr) const;
         std::optional<TextMethod> text_method(const Type *type) const;
+        const std::vector<PartMethod> *union_call(const ast::CallExpr &call, const Instance *in = nullptr) const;
         std::optional<std::uint64_t> enum_value(const ast::Expr &expr, const Instance *in = nullptr) const;
         bool owns_subject(const ast::SwitchExpr &switch_expr, const Instance *in = nullptr) const;
         const Type *case_name_type(const ast::SwitchCase &arm, const Instance *in = nullptr) const; // null without one
@@ -352,6 +362,8 @@ namespace eliz::sema {
         const Type *check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                       const ast::FunctionDecl &method);
         void check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method);
+        const Type *check_union_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
+                                            const UnionType &owner);
         // Point::origin: function is the name after the type's
         const Type *check_type_path(const ast::NameExpr &name, const Symbol &owner, std::string_view function);
         void check_can_build(const StructType &type, SourceLocation at);

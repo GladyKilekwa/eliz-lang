@@ -1243,6 +1243,8 @@ namespace eliz::codegen {
             return builder_.CreateCall(copy_function(owner), {address});
         }
 
+        if (const auto *parts = checker_.union_call(call, instance_)) return emit_union_call(call, *parts);
+
         // p.move(1, 2): the value before the dot is self
         if (const ast::FunctionDecl *method = method_called(call)) {
             const auto &member = *ast::as<ast::MemberExpr>(call.callee.get());
@@ -1389,6 +1391,41 @@ namespace eliz::codegen {
         for (std::size_t i = 0; i < tuple.elements.size(); ++i)
             value = builder_.CreateInsertValue(value, emit_value_as(*tuple.elements[i], *type.elements[i]), {static_cast<unsigned>(i)});
         return value;
+    }
+
+    // s.area() on a Circle | Rect: the arguments once, then the area of whichever part s holds
+    llvm::Value *CodeGen::emit_union_call(const ast::CallExpr &call, const std::vector<sema::PartMethod> &parts) {
+        const auto &member = *ast::as<ast::MemberExpr>(call.callee.get());
+        const Type &object = *type_of(*member.object);
+        const bool through_pointer = object.kind == Type::Kind::Pointer;
+        const auto &whole = static_cast<const sema::UnionType &>(through_pointer ? *static_cast<const sema::PointerType &>(object).pointee
+                                                                                 : object);
+        llvm::Value *address = through_pointer ? emit_value(*member.object) : emit_address(*member.object);
+        const std::vector<llvm::Value *> args = emit_arguments(call, *parts.front().type, 1);
+        const Type &result_type = *parts.front().type->result;
+        const bool gives_value = result_type.kind != Type::Kind::Void;
+        llvm::AllocaInst *result = gives_value ? create_local(types_.lower(result_type), "result") : nullptr;
+
+        llvm::Value *tag = builder_.CreateLoad(builder_.getInt32Ty(), builder_.CreateStructGEP(types_.lower(whole), address, 0));
+        auto *after = llvm::BasicBlock::Create(context_, "after_call", current_->function);
+        llvm::SwitchInst *pick = builder_.CreateSwitch(tag, after);
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            auto *block = llvm::BasicBlock::Create(context_, "call_part", current_->function);
+            pick->addCase(builder_.getInt32(static_cast<std::uint32_t>(i)), block);
+            builder_.SetInsertPoint(block);
+            const sema::PartMethod &part = parts[i];
+            llvm::Value *payload = payload_address(address, whole);
+            llvm::Value *self = part.method->params.front().by_reference ? payload
+                                                                          : builder_.CreateLoad(types_.lower(*whole.parts[i]), payload);
+            std::vector<llvm::Value *> part_args{self};
+            part_args.insert(part_args.end(), args.begin(), args.end());
+            llvm::Function *callee = part.instance ? instance_functions_.at(part.instance) : functions_.at(part.method);
+            llvm::Value *value = builder_.CreateCall(callee, part_args);
+            if (result) builder_.CreateStore(value, result);
+            builder_.CreateBr(after);
+        }
+        builder_.SetInsertPoint(after);
+        return result ? builder_.CreateLoad(result->getAllocatedType(), result) : nullptr;
     }
 
     llvm::Value *CodeGen::emit_construct(const ast::ConstructExpr &construct) {

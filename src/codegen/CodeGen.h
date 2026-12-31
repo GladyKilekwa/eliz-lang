@@ -142,6 +142,7 @@ namespace eliz::codegen {
         void emit_format_text(llvm::Value *text_builder, llvm::Value *value, const sema::Type &type, std::optional<std::uint32_t> decimals,
                               bool inside = false);
         llvm::Function *format_function(const sema::Type &type);
+        llvm::Value *emit_union_call(const ast::CallExpr &call, const std::vector<sema::PartMethod> &parts);
         llvm::Function *builder_method(std::string_view name); // string::Builder's, for f-strings
         llvm::Value *make_slice(const sema::Type &element, std::span<llvm::Value *const> values);
         llvm::Value *make_str(llvm::Value *bytes, llvm::Value *count);

@@ -1,0 +1,41 @@
+// A method every part of a union has is called on the part it holds
+
+struct Circle { radius @f64 }
+struct Rect { width @f64, height @f64 }
+alias Shape = @Circle | Rect
+
+extend Circle {
+    funct area(self) @f64 = 3.0 * self.radius * self.radius
+    funct grow(&self, by @f64) { self.radius += by }
+    funct name(self) @str = f"circle {self.radius}"
+}
+extend Rect {
+    funct area(self) @f64 = self.width * self.height
+    funct grow(&self, by @f64) {
+        self.width += by
+        self.height += by
+    }
+    funct name(self) @str = "rect"
+}
+
+funct make(n @i32) @Shape {
+    if n > 0 {
+        return @Circle { radius: 1.0 }
+    }
+    return @Rect { width: 2.0, height: 3.0 }
+}
+
+funct main() {
+    var shapes @List<Shape> = List::new()
+    shapes.push(@Circle { radius: 2.0 })
+    shapes.push(@Rect { width: 1.0, height: 4.0 })
+    var total = 0.0
+    for s in shapes {
+        total += s.area()
+        println(s.name())
+    }
+    println(f"{total}")
+    var one @Shape = @Rect { width: 1.0, height: 1.0 }
+    one.grow(1.0)
+    println(f"{one.area()} {make(1).area()} {make(0).name()}")
+}

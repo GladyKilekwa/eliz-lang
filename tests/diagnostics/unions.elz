@@ -62,3 +62,16 @@ funct names(l @Light, s @Shape | Label) {
     var shape @?Shape = null
     const said = f"{s} {shape}"
 }
+
+struct Dot {}
+struct Line { length @f64 }
+extend Dot {
+    funct size(self) @i32 = 0
+}
+extend Line {
+    funct size(self) @f64 = self.length
+}
+
+funct sizes(mark @Dot | Line) {
+    const size = mark.size()
+}

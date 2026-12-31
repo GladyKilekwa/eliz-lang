@@ -1907,6 +1907,9 @@ namespace eliz::sema {
                 facts_->methods_called[&call] = method;
                 return check_method_call(call, *member, object, *method);
             }
+            if (owner->kind == Type::Kind::Union)
+                if (const Type *result = check_union_method_call(call, *member, object, static_cast<const UnionType &>(*owner)))
+                    return result;
             callee = member_type(*member, object); // a field that holds a function
             facts_->expression_types[member] = callee;
         } else {
@@ -2315,6 +2318,55 @@ namespace eliz::sema {
         if (method.params.front().by_reference && object->kind != Type::Kind::Pointer) check_self_can_change(member, method);
         check_arguments(call, *function, 1, method.name_location);
         return function->result;
+    }
+
+    // s.area() on a Circle | Rect, when each has an area(self) with the same parameters and result:
+    // the one for the part s holds is called. Null when a part doesn't have it, which is reported
+    // as for any member a union might not have.
+    const Type *Checker::check_union_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
+                                                 const UnionType &owner) {
+        std::vector<PartMethod> parts;
+        for (const Type *part : owner.parts) {
+            const ast::FunctionDecl *method = find_method(part, member.member);
+            if (!method || !has_self(*method) || !method->generic_params.empty()) return nullptr;
+            const Instance *instance = generic_extends_.contains(method) ? instantiate_method(*method, part, member.member_location) : nullptr;
+            if (generic_extends_.contains(method) && !instance) return types_.error();
+            const auto *type = instance ? instance->type : static_cast<const FunctionType *>(decl_types_.at(method));
+            parts.push_back(PartMethod{.method = method, .instance = instance, .type = type});
+        }
+
+        const PartMethod &first = parts.front();
+        const auto *name = ast::as<ast::NameExpr>(member.object.get());
+        const std::string what = name ? std::string(name->path.back()) : "it";
+        for (const PartMethod &part : parts) {
+            const bool same = part.type->result == first.type->result && part.type->params.size() == first.type->params.size() &&
+                              std::equal(part.type->params.begin() + 1, part.type->params.end(), first.type->params.begin() + 1);
+            if (same) continue;
+            diags_.report(Diagnostic::error("parts-differ", std::format("each part of '{}' has its own '{}', but they don't match",
+                                                                        to_string(owner), member.member))
+                              .primary(member.member_location)
+                              .related(first.method->name_location, "this one")
+                              .related(part.method->name_location, "and this one")
+                              .because("to call it on any of them, they need the same parameters and result")
+                              .suggest(std::format("check which it is first with if {} is {}, or switch on it",
+                                                   what, to_string(*owner.parts.front()))));
+            for (const auto &arg : call.args) check_child(arg);
+            return types_.error();
+        }
+
+        for (const PartMethod &part : parts) check_method_is_visible(*part.method, member.member_location);
+        const bool changes = std::ranges::any_of(parts, [](const PartMethod &part) { return part.method->params.front().by_reference; });
+        if (changes && object->kind != Type::Kind::Pointer) check_self_can_change(member, *first.method);
+        facts_->union_calls[&call] = parts;
+        facts_->expression_types[&member] = first.type;
+        check_arguments(call, *first.type, 1, first.method->name_location);
+        return first.type->result;
+    }
+
+    const std::vector<PartMethod> *Checker::union_call(const ast::CallExpr &call, const Instance *in) const {
+        const auto &calls = facts_for(in).union_calls;
+        const auto found = calls.find(&call);
+        return found != calls.end() ? &found->second : nullptr;
     }
 
     // a.move(1, 2), with move(&self, ...), changes a: so a must be a place that can change
