@@ -1205,7 +1205,8 @@ namespace eliz::sema {
                 if (loop.by_reference) {
                     const Symbol *constant = nullptr;
                     mark_changed(list);
-                    if (!is_assignable(list, &constant)) {
+                    const bool in_const_field = report_const_field(list, std::format("&{}", loop.value.name));
+                    if (!in_const_field && !is_assignable(list, &constant)) {
                         auto error = Diagnostic::error("cant-change", "the elements can't be changed here, so &x doesn't work")
                                          .primary(list.span);
                         if (constant) error.related(constant->location, std::format("'{}' is a const", constant->name));
@@ -1362,6 +1363,7 @@ namespace eliz::sema {
 
         const Symbol *constant = nullptr;
         mark_changed(*assign.target);
+        if (report_const_field(*assign.target, "this")) return;
         if (!is_assignable(*assign.target, &constant)) {
             auto error = Diagnostic::error("not-assignable", "can't assign to this").primary(assign.target->span);
             if (constant) {
@@ -2691,11 +2693,48 @@ namespace eliz::sema {
         return found != calls.end() ? &found->second : nullptr;
     }
 
+    const ast::StructDecl::Field *Checker::const_field_in(const ast::Expr &place, const StructType **owner) const {
+        if (const auto *member = ast::as<ast::MemberExpr>(&place); member && member->object) {
+            const Type *type = checked_type(*member->object);
+            const bool through_pointer = type->kind == Type::Kind::Pointer;
+            if (through_pointer) type = static_cast<const PointerType *>(type)->pointee;
+            if (type->kind == Type::Kind::Struct) {
+                const auto *structure = static_cast<const StructType *>(type);
+                for (const auto &field : structure->decl.fields) {
+                    if (field.name != member->member || !field.is_const) continue;
+                    *owner = structure;
+                    return &field;
+                }
+            }
+            // what a pointer points to isn't part of the value holding the pointer
+            return through_pointer ? nullptr : const_field_in(*member->object, owner);
+        }
+        if (const auto *index = ast::as<ast::IndexExpr>(&place); index && index->object) {
+            const Type::Kind kind = checked_type(*index->object)->kind;
+            if (kind == Type::Kind::Pointer || kind == Type::Kind::Slice) return nullptr;
+            return const_field_in(*index->object, owner);
+        }
+        return nullptr;
+    }
+
+    bool Checker::report_const_field(const ast::Expr &place, std::string_view what_changes) {
+        const StructType *owner = nullptr;
+        const ast::StructDecl::Field *field = const_field_in(place, &owner);
+        if (!field) return false;
+        diags_.report(Diagnostic::error("const-field", std::format("'{}' is a const field, so {} can't change it", field->name, what_changes))
+                          .primary(place.span)
+                          .related(field->location, "made const here")
+                          .because(std::format("a const field is given when the {} is made, and never changes after", owner->decl.name))
+                          .suggest(std::format("make a new {} with the value wanted, or remove const from the field", owner->decl.name)));
+        return true;
+    }
+
     // a.move(1, 2), with move(&self, ...), changes a: so a must be a place that can change
     void Checker::check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method) {
         const Symbol *constant = nullptr;
         mark_changed(*member.object);
         if (member.object) forget_fields(*member.object);
+        if (report_const_field(*member.object, std::format("'{}'", method.name))) return;
         if (is_assignable(*member.object, &constant)) return;
 
         const SourceLocation self = method.params.front().location;

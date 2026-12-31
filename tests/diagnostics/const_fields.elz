@@ -1,0 +1,26 @@
+struct App {
+    pub const name @str,
+    pub const sizes @[2]i32 = {1, 2},
+    pub const tags @List<str>,
+    pub version @str
+}
+
+extend App {
+    funct rename(&self, to @str) {
+        self.name = to
+    }
+}
+
+funct main() {
+    var a = @App { name: "eliz", tags: List::new(), version: "0.1" }
+    a.version = "0.2"
+    a.name = "changed"
+    a.sizes[0] = 5
+    a.tags.push("x")
+    for &s in a.sizes {
+        s = 0
+    }
+    const p = &a
+    p.name = "through a pointer"
+    a.rename("x")
+}

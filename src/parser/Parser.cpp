@@ -377,6 +377,7 @@ namespace eliz {
         while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
             ast::StructDecl::Field field;
             field.is_pub = match(TokenKind::Pub);
+            field.is_const = match(TokenKind::Const);
 
             const Token &field_name = peek();
             if (!expect(TokenKind::Identifier, "a field name")) return nullptr;

@@ -1,0 +1,18 @@
+// A const field is given when its struct is made, read freely, and never changed after
+
+struct App {
+    pub const name @str,
+    pub const retries @i32 = 3,
+    pub version @str
+}
+
+funct describe(app @App) = f"{app.name} {app.version}, {app.retries} retries"
+
+funct main() {
+    var app = @App { name: "eliz".copy(), version: "0.1" }
+    app.version = "0.2"
+    println(describe(app))
+    println(app.name.to_upper())
+    app = @App { name: "other".copy(), retries: 5, version: "1.0" } // a whole new App is fine
+    println(describe(app))
+}

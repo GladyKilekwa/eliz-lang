@@ -405,6 +405,10 @@ namespace eliz::sema {
         const Type *member_type(const ast::MemberExpr &member, const Type *object);
         const Type *check_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                       const ast::FunctionDecl &method);
+        // The const field that place is in, if any: app.name, app.items[0] and a.b.c all are when
+        // name, items or b is const. Null otherwise.
+        const ast::StructDecl::Field *const_field_in(const ast::Expr &place, const StructType **owner) const;
+        bool report_const_field(const ast::Expr &place, std::string_view what_changes); // true if it was one
         void check_self_can_change(const ast::MemberExpr &member, const ast::FunctionDecl &method);
         const Type *check_generic_method_call(const ast::CallExpr &call, const ast::MemberExpr &member, const Type *object,
                                               const ast::FunctionDecl &method);

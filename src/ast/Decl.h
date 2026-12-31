@@ -83,6 +83,7 @@ namespace eliz::ast {
             Ptr<TypeExpr> type;
             Ptr<Expr> default_value; // level @i32 = 1, for when it's left out
             bool is_pub = false;
+            bool is_const = false;   // given when the struct is made, and never changed after
             SourceLocation location;
         };
 

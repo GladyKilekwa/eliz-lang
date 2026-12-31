@@ -1,0 +1,72 @@
+╭─ [error] 1/6  'name' is a const field, so this can't change it [const-field]  const_fields.elz:10:9
+│
+│  2 │     pub const name @str,
+│    │               ──── made const here
+│  ⋮ │ 
+│ 10 │         self.name = to
+│    │         ━━━━━━━━━
+│
+├ why: a const field is given when the App is made, and never changes after
+╰ try: make a new App with the value wanted, or remove const from the field
+
+
+╭─ [error] 2/6  'name' is a const field, so this can't change it [const-field]  const_fields.elz:17:5
+│
+│  2 │     pub const name @str,
+│    │               ──── made const here
+│  ⋮ │ 
+│ 17 │     a.name = "changed"
+│    │     ━━━━━━
+│
+├ why: a const field is given when the App is made, and never changes after
+╰ try: make a new App with the value wanted, or remove const from the field
+
+
+╭─ [error] 3/6  'sizes' is a const field, so this can't change it [const-field]  const_fields.elz:18:5
+│
+│  3 │     pub const sizes @[2]i32 = {1, 2},
+│    │               ───── made const here
+│  ⋮ │ 
+│ 18 │     a.sizes[0] = 5
+│    │     ━━━━━━━━━━
+│
+├ why: a const field is given when the App is made, and never changes after
+╰ try: make a new App with the value wanted, or remove const from the field
+
+
+╭─ [error] 4/6  'tags' is a const field, so 'push' can't change it [const-field]  const_fields.elz:19:5
+│
+│  4 │     pub const tags @List<str>,
+│    │               ──── made const here
+│  ⋮ │ 
+│ 19 │     a.tags.push("x")
+│    │     ━━━━━━
+│
+├ why: a const field is given when the App is made, and never changes after
+╰ try: make a new App with the value wanted, or remove const from the field
+
+
+╭─ [error] 5/6  'sizes' is a const field, so &s can't change it [const-field]   const_fields.elz:20:15
+│
+│  3 │     pub const sizes @[2]i32 = {1, 2},
+│    │               ───── made const here
+│  ⋮ │ 
+│ 20 │     for &s in a.sizes {
+│    │               ━━━━━━━
+│
+├ why: a const field is given when the App is made, and never changes after
+╰ try: make a new App with the value wanted, or remove const from the field
+
+
+╭─ [error] 6/6  'name' is a const field, so this can't change it [const-field]  const_fields.elz:24:5
+│
+│  2 │     pub const name @str,
+│    │               ──── made const here
+│  ⋮ │ 
+│ 24 │     p.name = "through a pointer"
+│    │     ━━━━━━
+│
+├ why: a const field is given when the App is made, and never changes after
+╰ try: make a new App with the value wanted, or remove const from the field
+
+✖ build failed: 6 errors

@@ -243,6 +243,23 @@ funct main() {
 Fields and functions are private to their file unless marked `pub`. A struct with fields hidden
 from a file can only be built in its own file.
 
+A `const` field is given when the struct is made and never changes after, even inside its own
+methods. With `pub`, anyone can read it, with no getter and no copy:
+
+```eliz
+struct App {
+    pub const name @str
+    pub const retries @i32 = 3    // const fields can have defaults too
+    pub version @str
+}
+
+funct main() {
+    var app = @App { name: "eliz", version: "0.1" }
+    app.version = "0.2"           // app.name = "x" would be an error
+    println(f"{app.name} {app.version} {app.retries}")
+}
+```
+
 ## Enums
 
 ```eliz
