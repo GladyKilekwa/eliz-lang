@@ -1,4 +1,6 @@
 #include "driver/Driver.h"
+#include "lsp/Server.h"
+#include "driver/Analysis.h"
 #include "driver/NewPackage.h"
 #include "driver/Package.h"
 #include "driver/Loader.h"
@@ -54,6 +56,8 @@ namespace eliz {
                 diags.flush();
                 return result;
             }
+            case Command::Lsp:
+                return lsp::serve();
             case Command::Help:
                 return print_help(options.help_topic, diags);
             case Command::Version: {
@@ -201,42 +205,16 @@ namespace eliz {
                                                              std::optional<std::filesystem::path> executable) {
             diags.set_highlighter(highlight_line);
 
-            Loader loader(options, diags);
-            for (const auto &input : options.inputs) {
-                if (!loader.load(input)) {
-                    diags.flush();
-                    return std::nullopt;
-                }
-            }
-            if (options.prelude && !loader.load_prelude()) {
+            Analysis analysis(options, diags);
+            if (!analysis.run()) {
                 diags.flush();
                 diags.print_summary();
                 return std::nullopt;
             }
-            const LoadedFile *runtime = loader.load_runtime();
-            if (!runtime) {
-                diags.flush();
-                diags.print_summary();
-                return std::nullopt;
-            }
-
-            // Only files that parsed cleanly are checked: half-parsed code gives bogus errors. An
-            // import of one that didn't is left out, like one that couldn't be found.
-            std::vector<sema::SourceUnit> units;
-            for (const LoadedFile &file : loader.files()) {
-                if (!file.parsed_cleanly) continue;
-                sema::SourceUnit unit{.ast = &file.ast, .is_prelude = file.is_prelude};
-                for (const LoadedFile *imported : file.imports) {
-                    const bool usable = imported && imported->parsed_cleanly;
-                    unit.imports.push_back(usable ? &imported->ast : nullptr);
-                }
-                units.push_back(std::move(unit));
-            }
-            sema::Checker checker(diags);
-            checker.check(units);
             diags.flush(); // every file's messages, grouped by file and numbered together
 
-            const LoadedFile &entry = loader.files().front();
+            const LoadedFile &entry = analysis.loader().files().front();
+            const LoadedFile *runtime = analysis.runtime();
             std::optional<std::filesystem::path> built;
             if (!diags.has_errors()) {
                 const bool running = executable.has_value(); // eliz run builds to a temporary file
@@ -250,7 +228,7 @@ namespace eliz {
                 } else {
                     if (!executable) executable = default_executable(options);
                     const ast::File *runtime_ast = runtime->parsed_cleanly ? &runtime->ast : nullptr;
-                    if (generate_executable(checker, units, entry.ast, runtime_ast, options, *executable, diags)) built = executable;
+                    if (generate_executable(analysis.checker(), analysis.units(), entry.ast, runtime_ast, options, *executable, diags)) built = executable;
                 }
             }
 

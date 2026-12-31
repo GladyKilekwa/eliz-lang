@@ -96,6 +96,7 @@ namespace eliz {
 
         void set_highlighter(Highlighter highlighter) { highlighter_ = std::move(highlighter); }
         void clear(); // forgets everything reported so far, without printing it
+        std::vector<Diagnostic> take(); // everything reported so far, which is then forgotten unprinted
 
         // Keeps a copy, for showing lines. Returns its copy of the name, which lives as long as this
         // object, so a SourceLocation can point at it.

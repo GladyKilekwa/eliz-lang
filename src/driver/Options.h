@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace eliz {
-    enum class Command { None, Build, Run, New, Init, Help, Version };
+    enum class Command { None, Build, Run, New, Init, Lsp, Help, Version };
 
     struct Options {
         Command command = Command::None;

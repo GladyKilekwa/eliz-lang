@@ -83,6 +83,8 @@ namespace eliz {
                         options.command = Command::New;
                     } else if (arg == "init") {
                         options.command = Command::Init;
+                    } else if (arg == "lsp") {
+                        options.command = Command::Lsp;
                     } else if (arg == "help") {
                         options.command = Command::Help;
                     } else {
@@ -130,6 +132,7 @@ namespace eliz {
             {"run", "eliz run [file or folder] [flags] [-- program arguments]", "Build it, then run it; what comes after -- goes to the program"},
             {"new", "eliz new <name> [--lib]", "Make a package in a new folder"},
             {"init", "eliz init [--lib]", "Make the current folder a package"},
+            {"lsp", "eliz lsp", "Answer an editor over stdin and stdout, as a language server"},
             {"help", "eliz help [command]", "Show help, or a command's help"},
         };
 

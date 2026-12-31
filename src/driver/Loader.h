@@ -15,6 +15,7 @@ namespace eliz {
         SourceFile source;
         ast::File ast;
         bool parsed_cleanly = false;
+        bool in_library = false; // found in a library folder, such as esl/io
         bool is_prelude = false;
         std::vector<const LoadedFile *> imports; // one for each ast.imports; null where it couldn't be found
     };
@@ -36,6 +37,9 @@ namespace eliz {
         // Null, with an error, if it isn't in the library folders.
         const LoadedFile *load_runtime();
 
+        // Text to use instead of what's on disk, such as a file being edited and not yet saved
+        void set_unsaved(std::map<std::filesystem::path, std::string> texts);
+
         // In the order they were loaded: the entry first
         const std::deque<LoadedFile> &files() const { return files_; }
 
@@ -56,5 +60,6 @@ namespace eliz {
         std::deque<LoadedFile> files_; // a deque, so a file never moves: its AST points into its text
         std::map<std::filesystem::path, LoadedFile *> by_path_;
         std::size_t next_to_resolve_ = 0; // files before this one have had their imports found
+        std::map<std::filesystem::path, std::string> unsaved_; // by key_of the path
     };
 } // namespace eliz

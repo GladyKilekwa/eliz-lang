@@ -157,6 +157,7 @@ endif()
 # tests/stops/*.elz must build, then stop with exit code 1 and the error output in <name>.err.
 # examples/*.elz with a main must run and exit with 0.
 # docs/*.md: each ```eliz example must build cleanly.
+# tests/lsp/*.elz: opened in eliz lsp, what it publishes must match <name>.out.
 # Files in their subfolders are helpers to import, not tests.
 # ELIZ_UPDATE=1 ctest --preset debug rewrites the expected files.
 enable_testing()
@@ -179,6 +180,14 @@ foreach(_doc ${_docs})
     add_test(NAME docs/${_name}
         COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DDOC=${_doc} -DOUT=${_out}
             -P ${CMAKE_SOURCE_DIR}/tests/check_docs.cmake)
+endforeach()
+
+# tests/lsp/*.elz: what eliz lsp publishes for the file must match <name>.out
+file(GLOB _lsp_tests CONFIGURE_DEPENDS tests/lsp/*.elz)
+foreach(_test ${_lsp_tests})
+    get_filename_component(_name ${_test} NAME_WE)
+    add_test(NAME lsp/${_name}
+        COMMAND ${CMAKE_COMMAND} -DELIZ=$<TARGET_FILE:eliz> -DTEST=${_test} -P ${CMAKE_SOURCE_DIR}/tests/check_lsp.cmake)
 endforeach()
 
 file(GLOB _examples CONFIGURE_DEPENDS examples/*.elz)

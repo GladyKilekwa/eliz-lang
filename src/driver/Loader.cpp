@@ -90,6 +90,11 @@ namespace eliz {
         return &first;
     }
 
+    void Loader::set_unsaved(std::map<fs::path, std::string> texts) {
+        unsaved_.clear();
+        for (auto &[path, text] : texts) unsaved_[key_of(path)] = std::move(text);
+    }
+
     std::optional<fs::path> Loader::find_in_library(const fs::path &name) const {
         for (const auto &folder : library_folders_)
             if (fs::is_regular_file(folder / name)) return folder / name;
@@ -137,7 +142,13 @@ namespace eliz {
 
     LoadedFile &Loader::read_and_parse(const fs::path &path, std::string display_name) {
         LoadedFile &file = files_.emplace_back();
-        file.source = SourceFile{.path = path, .name = std::move(display_name), .text = read_file(path)};
+        const auto unsaved = unsaved_.find(key_of(path));
+        std::string text = unsaved != unsaved_.end() ? unsaved->second : read_file(path);
+        file.source = SourceFile{.path = path, .name = std::move(display_name), .text = std::move(text)};
+        for (const auto &folder : library_folders_) {
+            const fs::path inside = fs::proximate(key_of(path), key_of(folder));
+            if (!inside.empty() && *inside.begin() != "..") file.in_library = true;
+        }
         by_path_[key_of(path)] = &file;
         diags_.add_source(file.source.name, file.source.text);
 

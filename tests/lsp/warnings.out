@@ -1,0 +1,6 @@
+3:11-17 warning [never-used] 'unused' is never used
+    try: call it _ if it's there on purpose, or remove it
+    quick fix: call it _ if it's there on purpose, or remove it: '_' at 3:11
+2:9-14 warning [never-changed] 'count' never changes, so it can be a const
+    fix: make it a const
+    quick fix: make it a const: 'const' at 2:5

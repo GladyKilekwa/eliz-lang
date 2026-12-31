@@ -1,0 +1,4 @@
+// The editor counts columns in UTF-16, so the emoji is two of them, and the é one
+funct main() {
+    const word = "é 🎉"; const total = word + nme
+}

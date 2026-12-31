@@ -29,6 +29,12 @@ namespace eliz {
         warning_count_ = 0;
     }
 
+    std::vector<Diagnostic> Diagnostics::take() {
+        std::vector<Diagnostic> taken = std::move(pending_);
+        clear();
+        return taken;
+    }
+
     void Diagnostics::report(Diagnostic diagnostic) {
         // The same message twice in one place says nothing new. It happens when a generic
         // function's body is checked once for each set of types.
