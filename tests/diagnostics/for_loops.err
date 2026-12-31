@@ -32,12 +32,13 @@
 ╰ try: store it in a var first, and loop over that
 
 
-╭─ [error] 5/10  'str' can't be looped over yet [cant-loop]                     for_loops.elz:8:14
+╭─ [error] 5/10  a str's characters can't be changed in place [cant-change]     for_loops.elz:8:10
 │
-│ 8 │     for c in "text" { }
-│   │              ━━━━━━
+│ 8 │     for &c in "text" { }
+│   │          ━
 │
-╰ try: go through its bytes by position: for i in 0..text.len
+├ why: a character takes 1 to 4 bytes, so one can't always be swapped for another
+╰ try: build a new str with a string::Builder
 
 
 ╭─ [error] 6/10  'i32' can't be looped over [cant-loop]                         for_loops.elz:10:14

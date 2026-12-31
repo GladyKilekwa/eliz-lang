@@ -6,7 +6,19 @@ funct total(values @[]i32) @i32 {
     return sum
 }
 
+funct runes() {
+    const text = "héllo €!"
+    var count = 0
+    for r in text { count += 1 }
+    println(f"{text.len} bytes, {count} runes")
+    for i, r in text {
+        print(f"{i}:{r} ")
+    }
+    println("")
+}
+
 funct main() @i32 {
+    runes()
     var line = ""
     for i in 0..5 { line = f"{line}{i} " }
     println(line)

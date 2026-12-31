@@ -1051,14 +1051,14 @@ namespace eliz::sema {
             case Type::Kind::Slice:
                 return static_cast<const SliceType *>(type)->element;
             case Type::Kind::Str:
-            {
-                const auto *name = ast::as<ast::NameExpr>(&list);
-                const std::string_view text = name ? name->path.back() : "text";
-                diags_.report(Diagnostic::error("cant-loop", "'str' can't be looped over yet")
-                                  .primary(list.span)
-                                  .suggest(std::format("go through its bytes by position: for i in 0..{}.len", text)));
-                return types_.error();
-            }
+                // each character as a rune, and with for i, r, the byte it starts at
+                if (loop.by_reference) {
+                    diags_.report(Diagnostic::error("cant-change", "a str's characters can't be changed in place")
+                                      .primary(loop.value.location)
+                                      .because("a character takes 1 to 4 bytes, so one can't always be swapped for another")
+                                      .suggest("build a new str with a string::Builder"));
+                }
+                return types_.rune();
             default:
                 diags_.report(Diagnostic::error("cant-loop", std::format("'{}' can't be looped over", to_string(*type)))
                                   .primary(list.span)

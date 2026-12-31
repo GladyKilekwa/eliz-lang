@@ -599,6 +599,7 @@ namespace eliz::codegen {
     // for i, x in list: x is the element itself, read or changed where it is, never copied
     void CodeGen::emit_list_loop(const ast::ForStmt &loop) {
         const Type &list = *type_of(*loop.iterable);
+        if (list.kind == Type::Kind::Str) return emit_text_loop(loop);
         llvm::Type *element = types_.lower(*loop_types(loop).value);
         auto *i64 = llvm::Type::getInt64Ty(context_);
 
@@ -642,6 +643,59 @@ namespace eliz::codegen {
 
     // The loop's names live in a scope of their own around the body. A name is the place its value
     // is kept, so for &x in list writes straight into the list.
+    // for r in text: a rune at a time, decoded by string::rune_at; i is the byte it starts at
+    void CodeGen::emit_text_loop(const ast::ForStmt &loop) {
+        auto *i64 = llvm::Type::getInt64Ty(context_);
+        llvm::Function *rune_at = runtime_function("rune_at");
+        if (!rune_at) return;
+
+        begin_temporaries();
+        llvm::Value *text = emit_value(*loop.iterable);
+        end_temporaries();
+        llvm::Value *count = str_length(text);
+
+        llvm::AllocaInst *position = create_local(i64, loop.index ? loop.index->name : "position");
+        llvm::AllocaInst *following = create_local(i64, "following");
+        llvm::AllocaInst *character = create_local(llvm::Type::getInt32Ty(context_), loop.value.name);
+        builder_.CreateStore(llvm::ConstantInt::get(i64, 0), position);
+
+        auto *check = llvm::BasicBlock::Create(context_, "for", current_->function);
+        auto *body = llvm::BasicBlock::Create(context_, "for_body", current_->function);
+        auto *next = llvm::BasicBlock::Create(context_, "for_next", current_->function);
+        auto *after = llvm::BasicBlock::Create(context_, "after_for", current_->function);
+        builder_.CreateBr(check);
+
+        builder_.SetInsertPoint(check);
+        llvm::Value *at = builder_.CreateLoad(i64, position);
+        builder_.CreateCondBr(builder_.CreateICmpULT(at, count), body, after);
+
+        builder_.SetInsertPoint(body);
+        llvm::Value *decoded = builder_.CreateCall(rune_at, {text, at});
+        builder_.CreateStore(builder_.CreateExtractValue(decoded, 0), character);
+        builder_.CreateStore(builder_.CreateAdd(at, builder_.CreateExtractValue(decoded, 1)), following);
+        emit_loop_body(loop, next, after, character, position);
+
+        builder_.SetInsertPoint(next);
+        builder_.CreateStore(builder_.CreateLoad(i64, following), position);
+        builder_.CreateBr(check);
+
+        builder_.SetInsertPoint(after);
+    }
+
+    // a top-level function of esl/string, which the compiler's own code calls
+    llvm::Function *CodeGen::runtime_function(std::string_view name) {
+        if (runtime_) {
+            for (const auto &decl : runtime_->decls) {
+                const auto *function = ast::as<ast::FunctionDecl>(decl.get());
+                if (!function || function->name != name) continue;
+                if (const auto found = functions_.find(function); found != functions_.end()) return found->second;
+            }
+        }
+        diags_.report(Diagnostic::error("internal", std::format("string::{} is missing, and the compiler needs it", name))
+                          .because("esl/string.elz didn't load, or is from another version of eliz"));
+        return nullptr;
+    }
+
     void CodeGen::emit_loop_body(const ast::ForStmt &loop, llvm::BasicBlock *next, llvm::BasicBlock *after, llvm::Value *value,
                                  llvm::Value *position) {
         const sema::LoopTypes types = loop_types(loop);

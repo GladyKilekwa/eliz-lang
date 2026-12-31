@@ -219,3 +219,35 @@ extend Builder {
         self.capacity = capacity
     }
 }
+
+// The character that starts at byte at, and how many bytes it takes. for r in text uses it.
+// Broken UTF-8 gives U+FFFD, the replacement character, one byte at a time.
+pub funct rune_at(text @str, at @u64) @(rune, u64) {
+    const first = @u32(text[at])
+    if first < 0x80 {
+        return (@rune(first), 1)
+    }
+    var width @u64 = 0
+    var value @u32 = 0
+    if first >= 0xF0 && first < 0xF8 {
+        width = 4
+        value = first & 0x07
+    } else if first >= 0xE0 && first < 0xF0 {
+        width = 3
+        value = first & 0x0F
+    } else if first >= 0xC0 && first < 0xE0 {
+        width = 2
+        value = first & 0x1F
+    }
+    if width == 0 || at + width > text.len {
+        return (@rune(0xFFFD), 1)
+    }
+    for i in 1..width {
+        const next = @u32(text[at + i])
+        if (next & 0xC0) != 0x80 {
+            return (@rune(0xFFFD), 1)
+        }
+        value = (value << 6) | (next & 0x3F)
+    }
+    return (@rune(value), width)
+}

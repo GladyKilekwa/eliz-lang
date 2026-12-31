@@ -95,6 +95,8 @@ namespace eliz::codegen {
         void emit_unpack(const ast::UnpackStmt &unpack);
         void emit_range_loop(const ast::ForStmt &loop);
         void emit_list_loop(const ast::ForStmt &loop);
+        void emit_text_loop(const ast::ForStmt &loop);
+        llvm::Function *runtime_function(std::string_view name);
         void emit_loop_body(const ast::ForStmt &loop, llvm::BasicBlock *next, llvm::BasicBlock *after, llvm::Value *value,
                             llvm::Value *position);
         void emit_return(const ast::ReturnStmt &stmt);
